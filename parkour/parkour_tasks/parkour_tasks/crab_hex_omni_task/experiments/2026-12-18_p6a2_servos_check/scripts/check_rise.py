@@ -29,11 +29,12 @@ Envs (``--set check``, the same rows and draws for either servo at one seed):
 dead band in ``--sweep-gains`` x ``--sweep-bands``.
 
 Servos (``--servo``): ``priv`` = ``duty_servo.PrivilegedServo`` (true rods, pins and law, on the teacher's per-leg
-heights: the floor offsets and the tilt integral); ``posture`` = ``duty_servo.PostureServo`` (q(h_lim) alone, rods
+heights: the floor offsets and sn3's tilt integral); ``posture`` = ``duty_servo.PostureServo`` (q(h_lim) alone, rods
 read from ``ContractSampler.evaluate()``: the contract's delayed 20 Hz board frames through the nominal calibration);
 ``posture_floors`` = the same posture servo on the teacher's per-leg heights (``TeacherRule.heights``, as the
 privileged servo uses them). ``--teacher-rule`` picks how the teacher brings in the floor offsets
-(``duty_servo.TEACHER_RULES``; sn3's touchdown ramp by default, Nick's choice open after PR #52's review).
+(``duty_servo.TEACHER_RULES``: ``from_start`` by default, Nick 12-19; ``sn3``, the touchdown ramp, for the record's
+earlier runs).
 ``--repeats K`` runs the centre, the mount and every corner K times (their verdicts' noise: the contract's own draws,
 board phase and noise, differ between copies).
 
@@ -109,8 +110,9 @@ ap.add_argument("--out", required=True)
 ap.add_argument("--seed", type=int, default=4242)
 ap.add_argument("--servo", choices=("priv", "posture", "posture_floors"), required=True,
                 help="posture_floors: the posture servo on the teacher's per-leg heights (floor offsets, tilt integral)")
-ap.add_argument("--teacher-rule", choices=("sn3", "from_start", "contact_search"), default="sn3",
-                help="how the teacher brings in the floor offsets (priv and posture_floors); Nick's choice is open")
+ap.add_argument("--teacher-rule", choices=("from_start", "sn3"), default="from_start",
+                help="how the teacher brings in the floor offsets (priv and posture_floors): from the start (Nick "
+                     "12-19) or sn3's ramp from touchdown")
 ap.add_argument("--repeats", type=int, default=1,
                 help="--set check: run the centre, the mount and every corner this many times (the noise of a verdict)")
 ap.add_argument("--set", dest="rowset", choices=("check", "sweep"), default="check")
@@ -151,7 +153,7 @@ def _load(path, name):
 
 KIT = _load(SN3_DIR / "sn3_kit.py", "_check_sn3_kit")
 GATES = _load(HERE / "check_gates.py", "_check_gates")
-assert tuple(ds.TEACHER_RULES) == ("sn3", "from_start", "contact_search"), ds.TEACHER_RULES
+assert set(ds.TEACHER_RULES) == {"from_start", "sn3"} and ds.TEACHER_RULE_DEFAULT == "from_start", ds.TEACHER_RULES
 UNLOADED_FRAC, TOP_WINDOW_S = GATES.UNLOADED_FRAC, GATES.TOP_WINDOW_S
 SN3W = _load(SN3_DIR / "sn3_wrapper.py", "_check_sn3_wrapper")
 SN3RP = _load(SN3_DIR / "sn3_replay.py", "_check_sn3_replay")

@@ -4,6 +4,11 @@ P6a2 PR D (branch `p6a2-servos-check`, cut from main @ `65168955`). No training.
 (below). Phase 2, after Nick's 12-18 answers: the 256-draw table-rise check with both servos, the posture servo's
 gains, and the replays ([The check](#the-check-phase-2), [Replays](#replays)). **The check runs without leg slop:**
 slop's constants are the hw1124 leg's and refuse the SLA08 plant; SLA08 slop is its own PR after PR D (Nick 12-18).
+After PR #52's first review and Nick's 12-18/19 decisions (the teacher's floor offsets from the start, G3 after
+lift-off plus six legs loaded at the top, the posture servo's jump law kept, a posture servo with floors), [the final
+check](#the-final-check-review-round-1-nicks-1218-19-decisions): the privileged servo passes G2 (99.6 %), six-loaded,
+G4 and tilt and **misses G3 (3.1 % against 2 %)**, the rigid legs' known limit until the SLA08 slop PR (Nick); neither
+posture servo passes.
 
 - **Built** (PR D's first commit): duty mode takes the hip pin draws (rod window, load lever and damping arm read the
   drawn pins); the contract's calibration view carries the drawn pins; u's default half-width is 1.25 in, which covers
@@ -185,19 +190,50 @@ its own; G3 can't see a leg that never touches down); **G4** no env past 15° of
 corners, gains 50-800 /m × bands 0.5-3 mm, on the same floors. No setting passed all four. 200 /m with a 3 mm band
 (the sweep's widest) passed three, every rise within 1 in; the fourth (24-in table, 4-in rise) tilted 5.1° and
 unloaded a leg 1.9 s. 50 /m stopped 1.2-1.8 in short; 400 /m and up unloaded legs at the 24-in table. Pinned in
-`duty_servo.POSTURE_GAIN_PER_M` / `POSTURE_DEAD_BAND_M` and a test. **Re-swept in review round 1**
-(`results/posture_sweep_smooth.json`) after the dead band's edge was smoothed (below), with G3 after lift-off and
-six-loaded: the picture held, so the pick stands. Still no setting passes all four; six settings pass three (100 /m
-at 0.5 and 1 mm, 200 /m at 1 and 3 mm, 400 /m at 3 mm, 800 /m at 2 mm), and in every one the miss is the 24-in table
-with the 4-in rise, on tilt (5.4-6.8°). 200 /m × 3 mm: rises -0.65 / -0.95 / -0.52 / -1.23 in, no leg unloaded after
-lift-off, six loaded at the top in all four, tilt 2.5 / 3.8 / 2.6 / 6.4°. 200 /m × 1 mm stops nearer the drawn rise
-(-0.28 to -0.86 in) at the same count; with four cases per setting the sweep can't tell these apart, so the
-smallest change (none) is kept. 50 /m still stops 1.3-2.1 in short.
+`duty_servo.POSTURE_GAIN_PER_M` / `POSTURE_DEAD_BAND_M` and a test. **Re-swept in review round 1, with a smoothed band edge that
+was then dropped:** `results/posture_sweep_smooth.json` is the same sweep with duty = gain × (error - band) outside the
+band (no jump at its edge), with G3 after lift-off and six-loaded. At these four centre cases it looked unchanged
+(200 /m × 3 mm still passed three, the fourth tilting 6.4°), and the round's first write-up said the picture held.
+**That was wrong on the random draws:** on the same 256 draws (K = 4), the smoothed law rose within 1 in on 40.2 %
+and 124 draws never lifted off, against 64.1 % and 59 with the jump law (the legs near their targets pushed too
+weakly to lift the body; adding the motor's nominal dead band at the edge did not help: 41.0 %, 123). Nick kept the
+jump law (12-19); the sweep file stays as the record of the rejected law.
 
-### Results at `28ba2df1` (`results/check_summary.md`, from `results/check_{priv,posture}.json`)
+### The final check (review round 1, Nick's 12-18/19 decisions)
 
-These are the run PR #52's first review read, before its round-1 changes (below); G3 here is counted from touchdown.
-They are replaced by the rerun once Nick picks the teacher's rule.
+`results/check_summary.md`, from `results/check_{priv,posture,posture_floors}.json`: the teacher's floor offsets from
+the start, the posture servo's jump law, G3 after lift-off plus six-loaded (`scripts/check_gates.py`); the 256 random
+draws once, the centre, the mount and the 162 corners × 4 (912 envs, seed 4242). Corners count as passing when every
+copy passes G2, G3, six-loaded and G4 (tilt is a pass number only at the centre; with tilt counted on corners too, in
+brackets).
+
+| pass number | privileged servo (kp 35/s, no force feed-forward) | posture servo with floors (200 /m, 3 mm) | posture-only servo (200 /m, 3 mm) |
+|---|---|---|---|
+| G2 rise within ±1 in, ≥ 90 % | yes: 99.6 % (one miss, -1.21 in) | **NO**: 62.5 % | **NO**: 64.1 % |
+| G3 leg unloaded ≥ 0.5 s after lift-off, ≤ 2 % | **NO: 3.1 %** (8 of 256: ML 6, FR 2; 1.5-5.2 s) | **NO**: 60.9 % | **NO**: 58.2 % |
+| six legs loaded at the top, failing on ≤ 2 % | yes: 0.0 % | **NO**: 87.1 % | **NO**: 85.5 % |
+| G4 no fall | yes: 0 of 912 | **NO**: 59 of 912, all random draws | **NO**: 69 of 912 (68 random, 1 corner) |
+| tilt change ≤ 4° at the centre (4 copies) | yes: 2.6° | yes: 2.6-2.8° | **NO**: 2.4-4.4° (2 of 4 over) |
+| corners passing | 160 of 162 (160): knee I_lim low (-1.12 in) and clearance +25 mm (-1.29 in) miss G2 | 137 (107) | 103 (19) |
+| never lifted off (random) | 0 | 66 | 59 |
+
+**The privileged servo misses G3:** 3.1 % of the random draws leave a leg unloaded ≥ 0.5 s after lift-off, against a
+2 % bar. It passes every other pass number. Nick set this miss aside on 12-18 as the rigid legs' known limit (no slop
+on the SLA08 plant: a rigid six-legged stance doesn't share load), until the SLA08 slop PR; the miss stands until
+that PR's check shows otherwise. Its copies are not bit-identical (GPU physics) but agree to 0.11 in of rise and
+0.02° of tilt, with no pass flag differing between copies.
+
+**Neither posture servo passes:** with or without the floor offsets, about 60 % of the draws rise within 1 in and a
+quarter never lift off. The posture servo drives targets through the nominal calibration from the contract's 20 Hz
+reads, with no integral; the hips of the legs that carry the load sit at their duty cap while legs near their
+targets sit in the dead band. The floor offsets fix the centre (tilt 2.6-2.8°) and most corners, not the random draws.
+
+The same-seed check at this head (300 steps, knobs unset) matches main (below).
+
+### Results at `28ba2df1` (superseded; the run PR #52's first review read)
+
+G3 here is counted from touchdown, with sn3's teacher rule and before the round-1 changes; the files were replaced by
+the final check above.
 
 | pass number | privileged servo (kp 35/s, no force feed-forward) | posture servo (200 /m, 3 mm) |
 |---|---|---|
@@ -240,34 +276,55 @@ uniform hover the floors came out up to 2.7 in apart, and the robot rose 0.75 in
 floor sat 1.13 in above the ground q's height is measured from); privileged: G2 85.9 %, G3 38.3 %, tilt 5.7° at the
 centre. The runs above use sn3's hover.
 
-## Review round 1 (PR #52): what changed, and what waits on Nick
+## Review round 1 (PR #52): changes and Nick's decisions
 
 The review (the PR body's "Review round 1"; its evidence in
 `plans/orin-stand-net/P6-duty-retrain/review-evidence/prD/review1/`) found that the teacher's rule leaves a leg in
 the air on this rigid, no-slop plant, that the posture-only verdicts sat inside their own noise, and two record
-defects. Changes on this branch, no check rerun yet:
+defects. Changes on this branch:
 
 - **G3 after lift-off, plus six loaded at the top** (Nick 12-18): `scripts/check_gates.py`, used by `check_rise.py`
-  and `check_table.py`, and `tests/unit/test_p6a2_check_gates.py`. The 2 % bar is unchanged; if the rerun still
-  misses it, that is a known limit until the SLA08 slop PR (Nick).
-- **The posture servo's band edge** (`duty_servo.PostureServo`): duty = gain × (error - band) outside the band, so it
-  starts from 0 at the band's edge; it was gain × error, a jump from 0 to 0.6 at 200 /m × 3 mm. The gains were
-  re-swept (above): unchanged.
-- **A posture servo with floors** (Nick: "add floors, keep posture-only too"): `check_rise.py --servo posture_floors`
-  hands the posture servo the teacher's per-leg heights (`TeacherRule.heights`, the floor offsets and the tilt
-  integral, the same the privileged servo follows), so it follows whatever rule the teacher uses. Rods, read rate and
-  gains are the posture-only servo's. `--servo posture` is unchanged apart from the band edge.
+  and `check_table.py`, and `tests/unit/test_p6a2_check_gates.py`. The 2 % bar is unchanged; a miss is a known limit
+  until the SLA08 slop PR (Nick).
+- **The teacher's floor offsets apply from the start** (Nick 12-19; `duty_servo.TEACHER_RULE_DEFAULT = "from_start"`,
+  pinned by a test). sn3's ramp from touchdown stays selectable (`TeacherRule(rule="sn3")`, `check_rise.py
+  --teacher-rule sn3`) so the run at `28ba2df1` reproduces. What it implies: the teacher uses each floor's height
+  before the leg touches it, which the robot can't sense until P6d's cameras, so P6c's student may copy it
+  imperfectly before touchdown.
+- **A posture servo with floors** (Nick 12-18: "add floors, keep posture-only too"): `check_rise.py --servo
+  posture_floors` hands the posture servo the teacher's per-leg heights (`TeacherRule.heights`), so it follows the
+  teacher's rule. Rods, read rate and gains are the posture-only servo's. `--servo posture` is unchanged.
+- **The posture servo keeps its jump at the band edge** (Nick 12-19): the review asked for it to go; smoothed, the
+  servo got worse on the random draws (above). The review's concern, verdicts inside their own noise, is met by the
+  repeats.
 - **Repeats** (`check_rise.py --repeats K`): the centre, the mount and every corner run K times, the contract's own
-  draws (board phase, noise) differing between copies; the table reports a corner by how many copies miss. The review
-  saw tilt on 48 corners that can't move it spread 1.4-4.8°.
-- **The teacher's rule, Nick's choice open** (`TeacherRule(rule=...)`, `check_rise.py --teacher-rule`; the default is
-  still sn3's ramp, and a test pins it): `sn3` ramps a leg's floor offset in over 1 s from its touchdown (load ≥ 15 %
-  of its share); a leg whose floor is below where q(h_lim) puts its toe gets no offset until it touches, and on rigid
-  legs it may never touch (MR in 113 of 256 in the review). `from_start` applies every floor offset from t = 0 (the
-  review: G2 255 of 256, all six loaded, G3 after lift-off 3.1 %). `contact_search` is a sketch: a leg not yet touched
-  down keeps extending past q(h_lim) at 10 mm/s, up to 100 mm, until it touches; from there sn3's ramp blends from the
-  searched offset to the floor offset. Not run in a check yet.
+  draws (board phase, noise) differing between copies; the table reports a corner by how many copies miss. The
+  privileged servo isn't bit-identical between copies either (GPU physics): over K = 4 its rise spread at most
+  0.11 in and its tilt 0.02°, and no pass flag differed between copies.
 - Defects 4 and 5: the same-seed table and the replay table (below).
+
+**The rules Nick chose among** (scratch runs at `b0734ae4`, before the defaults changed; 256 random draws, the centre,
+the mount and 162 corners, each × K; corners counted passing when every copy passes G2, G3, six-loaded and G4):
+
+| servo | teacher rule | K | G2 (≥ 90 %) | G3 after lift-off (≤ 2 %) | not six-loaded (≤ 2 %) | G4 falls | centre tilt (≤ 4°) | corners passing | never lifted off |
+|---|---|---|---|---|---|---|---|---|---|
+| privileged | sn3 (the run at `28ba2df1`, G3 then from touchdown) | 1 | 89.5 % | 12.9 % | not measured (MR never touched down in 113 draws, the review) | 0/420 | 2.6° | 2 of 162 (old G3) | 1 |
+| privileged | from the start | 4 | 99.6 % | 3.1 % | 0.0 % | 0/912 | 2.6° | 160 | 0 |
+| privileged | contact search, 10 mm/s | 4 | 100 % | 11.7 % | 0.4 % | 0/912 | 2.6° | 161 | 0 |
+| privileged | contact search, 30 mm/s | 4 | 100 % | 16.4 % | 0.0 % | 0/912 | 2.6° | 161 | 0 |
+| posture with floors | from the start | 4 | 41.0 % | 17.6 % | 79.3 % | 43/912 | 2.6-3.2° | 156 | 121 |
+| posture with floors | contact search, 10 mm/s | 4 | 39.5 % | 37.1 % | 78.1 % | 59/912 | 2.6-3.8° | 156 | 123 |
+
+(The posture-with-floors rows used the smoothed band edge, since dropped.)
+
+**The contact search, rejected:** a leg not yet touched down kept extending past q(h_lim), up to 100 mm, until it
+touched; from there sn3's ramp blended to the floor offset. It failed G3 (11.7 %): in 25 of the 31 failing draws the
+leg was ML, on a high floor (median offset -0.44 in), touched down at about 0.3 s and then lifted to its offset, while
+MR, on a low floor (+1.9 in), was still searching (in 35 % of the failing draws it touched down only after
+lift-off); the searching legs extend on top of the rise and lift the body early (lift-off median 2.6 s in the failing
+draws). The 100 mm cap never bound: every leg touched down, the last at 5.9 s. A faster search (30 mm/s) lifted the
+body earlier still (lift-off p10 0.84 s against 2.7 s) and G3 rose to 16.4 %, so no small change to its rate or cap
+fixes it. The sketch is out of the code.
 
 ## Replays
 
@@ -313,7 +370,7 @@ column for rows main was not run on):
 
 | run | branch @ `466328e4` (phase 1) | branch @ `2c44f0a5` (phase 2) | main |
 |---|---|---|---|
-| 300 steps | `0dfcff5c5f566837` | `0dfcff5c5f566837` | `0dfcff5c5f566837`, @ `65168955`, run by PR #52's reviewer; 15 of 15 array hashes equal to the branch's |
+| 300 steps | `0dfcff5c5f566837` | `0dfcff5c5f566837` (and at review round 1's final head: `0dfcff5c5f566837`, 15 of 15 equal to main's) | `0dfcff5c5f566837`, @ `65168955`, run by PR #52's reviewer; 15 of 15 array hashes equal to the branch's |
 | 500 steps, `KRABBY_PLAY_EPISODE_S=4` (128 resets) | `0d492c58fd3379f5` | `0d492c58fd3379f5` | not run |
 | duty mode, pins off (`KRABBY_ACTION_MODE=duty`, 150 steps) | `eea0b74c42c2720c` | `eea0b74c42c2720c` | `eea0b74c42c2720c`, @ `65168955`, run in phase 1; 15 of 15 equal |
 

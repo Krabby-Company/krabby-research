@@ -51,7 +51,8 @@ def table(path: Path) -> list[str]:
     rows = d["rows"]
     rand = [e for e in rows if e["kind"] == "random"]
     cfg = json.dumps(d["servo_cfg"])
-    lines = [f"### `{d['servo']}` servo ({cfg}), teacher rule `{d.get('teacher_rule', 'sn3')}`, {d['num_envs']} envs, "
+    rule = f", teacher rule `{d.get('teacher_rule', 'sn3')}`" if d["servo"] != "posture" else " (no teacher: q(h_lim))"
+    lines = [f"### `{d['servo']}` servo ({cfg}){rule}, {d['num_envs']} envs, "
              f"seed {d['seed']}" + (f", centre / mount / corners × {k}" if k > 1 else ""), "",
              "| pass number | result | pass |", "|---|---|---|",
              f"| G2: rise within ±{pn['G2_in']:g} in on ≥ {pn['G2_share']:.0%} of the random draws | "
