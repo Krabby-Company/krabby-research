@@ -171,18 +171,33 @@ contract armed. Draws (seed 4242; both servos see the same 420 envs):
   corner; creep's probability has no separate corner, its low end never creeps);
 - the measured mount on all six legs.
 
-The pass numbers (sn3's): **G2** the mean belly-corner gap's change over the ramp and the powered top within ±1 in of
-the drawn rise on ≥ 90 % of the random draws; **G3** a leg below 5 % of its share of the load for ≥ 0.5 s after its
-touchdown, over the rise and the powered top, on ≤ 2 % of the random draws; **G4** no env past 15° of roll or
-pitch, nor a belly corner 0.5 in into the table plane; **tilt** change ≤ 4° from the rise's start on the centre draw.
+The pass numbers (sn3's, `scripts/check_gates.py` since review round 1): **G2** the mean belly-corner gap's change
+over the ramp and the powered top within ±1 in of the drawn rise on ≥ 90 % of the random draws; **G3** a leg below
+5 % of its share of the load for ≥ 0.5 s on ≤ 2 % of the random draws, counted **once the belly has left the table**
+(Nick 12-18, after PR #52's review; the run below counted from the leg's touchdown, as sn3 did, and that figure stays
+in the output beside it); **six legs loaded at the top** (added beside G3, Nick 12-18): every leg at ≥ 5 % of its
+share on every tick of the powered top's last 1 s, failing on ≤ 2 % of the random draws (G3's bar: Nick set none of
+its own; G3 can't see a leg that never touches down); **G4** no env past 15° of roll or pitch, nor a belly corner
+0.5 in into the table plane; **tilt** change ≤ 4° from the rise's start on the centre draw (every copy of it, with
+`--repeats`).
 
 **The posture servo's gain and dead band** (`results/posture_sweep.json`): the centre at the four table / rise
 corners, gains 50-800 /m × bands 0.5-3 mm, on the same floors. No setting passed all four. 200 /m with a 3 mm band
 (the sweep's widest) passed three, every rise within 1 in; the fourth (24-in table, 4-in rise) tilted 5.1° and
 unloaded a leg 1.9 s. 50 /m stopped 1.2-1.8 in short; 400 /m and up unloaded legs at the 24-in table. Pinned in
-`duty_servo.POSTURE_GAIN_PER_M` / `POSTURE_DEAD_BAND_M` and a test.
+`duty_servo.POSTURE_GAIN_PER_M` / `POSTURE_DEAD_BAND_M` and a test. **Re-swept in review round 1**
+(`results/posture_sweep_smooth.json`) after the dead band's edge was smoothed (below), with G3 after lift-off and
+six-loaded: the picture held, so the pick stands. Still no setting passes all four; six settings pass three (100 /m
+at 0.5 and 1 mm, 200 /m at 1 and 3 mm, 400 /m at 3 mm, 800 /m at 2 mm), and in every one the miss is the 24-in table
+with the 4-in rise, on tilt (5.4-6.8°). 200 /m × 3 mm: rises -0.65 / -0.95 / -0.52 / -1.23 in, no leg unloaded after
+lift-off, six loaded at the top in all four, tilt 2.5 / 3.8 / 2.6 / 6.4°. 200 /m × 1 mm stops nearer the drawn rise
+(-0.28 to -0.86 in) at the same count; with four cases per setting the sweep can't tell these apart, so the
+smallest change (none) is kept. 50 /m still stops 1.3-2.1 in short.
 
-### Results (`results/check_summary.md`, from `results/check_{priv,posture}.json`)
+### Results at `28ba2df1` (`results/check_summary.md`, from `results/check_{priv,posture}.json`)
+
+These are the run PR #52's first review read, before its round-1 changes (below); G3 here is counted from touchdown.
+They are replaced by the rerun once Nick picks the teacher's rule.
 
 | pass number | privileged servo (kp 35/s, no force feed-forward) | posture servo (200 /m, 3 mm) |
 |---|---|---|
@@ -225,6 +240,35 @@ uniform hover the floors came out up to 2.7 in apart, and the robot rose 0.75 in
 floor sat 1.13 in above the ground q's height is measured from); privileged: G2 85.9 %, G3 38.3 %, tilt 5.7° at the
 centre. The runs above use sn3's hover.
 
+## Review round 1 (PR #52): what changed, and what waits on Nick
+
+The review (the PR body's "Review round 1"; its evidence in
+`plans/orin-stand-net/P6-duty-retrain/review-evidence/prD/review1/`) found that the teacher's rule leaves a leg in
+the air on this rigid, no-slop plant, that the posture-only verdicts sat inside their own noise, and two record
+defects. Changes on this branch, no check rerun yet:
+
+- **G3 after lift-off, plus six loaded at the top** (Nick 12-18): `scripts/check_gates.py`, used by `check_rise.py`
+  and `check_table.py`, and `tests/unit/test_p6a2_check_gates.py`. The 2 % bar is unchanged; if the rerun still
+  misses it, that is a known limit until the SLA08 slop PR (Nick).
+- **The posture servo's band edge** (`duty_servo.PostureServo`): duty = gain × (error - band) outside the band, so it
+  starts from 0 at the band's edge; it was gain × error, a jump from 0 to 0.6 at 200 /m × 3 mm. The gains were
+  re-swept (above): unchanged.
+- **A posture servo with floors** (Nick: "add floors, keep posture-only too"): `check_rise.py --servo posture_floors`
+  hands the posture servo the teacher's per-leg heights (`TeacherRule.heights`, the floor offsets and the tilt
+  integral, the same the privileged servo follows), so it follows whatever rule the teacher uses. Rods, read rate and
+  gains are the posture-only servo's. `--servo posture` is unchanged apart from the band edge.
+- **Repeats** (`check_rise.py --repeats K`): the centre, the mount and every corner run K times, the contract's own
+  draws (board phase, noise) differing between copies; the table reports a corner by how many copies miss. The review
+  saw tilt on 48 corners that can't move it spread 1.4-4.8°.
+- **The teacher's rule, Nick's choice open** (`TeacherRule(rule=...)`, `check_rise.py --teacher-rule`; the default is
+  still sn3's ramp, and a test pins it): `sn3` ramps a leg's floor offset in over 1 s from its touchdown (load ≥ 15 %
+  of its share); a leg whose floor is below where q(h_lim) puts its toe gets no offset until it touches, and on rigid
+  legs it may never touch (MR in 113 of 256 in the review). `from_start` applies every floor offset from t = 0 (the
+  review: G2 255 of 256, all six loaded, G3 after lift-off 3.1 %). `contact_search` is a sketch: a leg not yet touched
+  down keeps extending past q(h_lim) at 10 mm/s, up to 100 mm, until it touches; from there sn3's ramp blends from the
+  searched offset to the floor offset. Not run in a check yet.
+- Defects 4 and 5: the same-seed table and the replay table (below).
+
 ## Replays
 
 PR B's `experiments/tools/duty_replay.py` (no load; not a fit), `results/replay/`:
@@ -240,37 +284,38 @@ PR B's `experiments/tools/duty_replay.py` (no load; not a fit), `results/replay/
   evidence (`~/krabby/desk-e2e/p3a-s1-bench-20261218/`; the folders' `frames.log` are git-ignored, so the script rebuilds
   them from that evidence; their manifests are kept): SET_DUTY from the stroke tool's leg windows, TELEMETRY and
   STATUS from the sitting's extracted traces (4 Hz for run 11, 20 Hz for PS1) or the legs' end counts only (Y18b,
-  Y18c). At 2.96 counts/mm:
+  Y18c). The stroke ends are censored (each leg stops at a switch, a target count or a pot reading 0), so the record
+  compares mid-stroke speeds (PR #52's review, defect 5): the stroke tool's own figure, counts per second between 10 %
+  and 90 % of the leg's travel on the full 20 Hz telemetry, against the law's steady no-load speed at duty 0.5,
+  v_max (0.5 - d0) / (1 - d0):
 
-  | stroke | leg | logged counts | model slow / centre / fast | logged current (mA) | model centre (mA) |
-  |---|---|---|---|---|---|
-  | run 11 | - | -155 | -129 / -162 / -168 | 960 | 1148 |
-  | run 11 | + | +593 | +472 / +609 / +651 | 1084 | 1400 |
-  | Y18b | - | -34 | -36 / -38 / -42 | - | - |
-  | Y18b | + | +296 | +195 / +313 / +578 | - | - |
-  | Y18c | - | -302 | -236 / -306 / -310 | - | - |
-  | Y18c | + | +296 | +202 / +324 / +595 | - | - |
-  | PS1 | - | -301 | -197 / -308 / -329 | 1139 | 1456 |
+  | stroke | + leg (counts/s) | - leg (counts/s) |
+  |---|---|---|
+  | run 11 (Y17) | 163.6 | 176.0 |
+  | run 1 (Y18b) | 169.1 | 194.3 (a 34-count leg) |
+  | run 2 (Y18c) | 162.2 | 172.6 |
+  | run 3 (PS1) | - | 172.0 |
+  | **the law at 2.96 counts/mm** | centre 169, slow corner 122, fast corner 296 | the same |
+  | at 3.00 counts/mm | centre 171, slow 124, fast 300 | the same |
 
-  Every leg's travel falls short of the centre's by 1-11 %, between the slow corner and the centre (Y18b's short
-  minus leg, which ends at the switch, sits just under the slow corner); the current readings sit between the low read scale and the centre.
+  The unloaded SLA08 runs at the law's centre: extending within 4 % below it, retracting 2-4 % above it (15 % on the
+  34-count leg). The replay JSON and plots (`results/replay/*.json`, `*.png`) still carry the end-to-end counts beside
+  the model's; read those as censored. The current readings sit between the low read scale and the centre.
   3.00 counts/mm moves the model by under 1.5 %.
 - **PR B's synthetic desk-rig SLA08** in `duty_replay.py` (16.5 counts/mm) is unchanged: P3a PR 4's desk rig (2-594
   counts over 200 mm, dead zone at the minus end) replaces it only once PR #49 merges, and #49 is still open.
 
 ## Same-seed checks
 
-Main @ `65168955` against this branch, with every new knob unset. `Isaac-Crab-Hex-Omni-Walk-Play-v0`,
-`student_play_hw1124.env`, H19 TDR `model_31990.pt`, seed 4242, 64 envs:
+With every new knob unset. `Isaac-Crab-Hex-Omni-Walk-Play-v0`, `student_play_hw1124.env`, H19 TDR `model_31990.pt`,
+seed 4242, 64 envs. Only what was run (PR #52's review, defect 4: an earlier version of this table filled in a main
+column for rows main was not run on):
 
-| run | branch obs hash | main's |
-|---|---|---|
-| 300 steps | `0dfcff5c5f566837` | `0dfcff5c5f566837` |
-| 500 steps, `KRABBY_PLAY_EPISODE_S=4` (128 resets) | `0d492c58fd3379f5` | `0d492c58fd3379f5` |
+| run | branch @ `466328e4` (phase 1) | branch @ `2c44f0a5` (phase 2) | main |
+|---|---|---|---|
+| 300 steps | `0dfcff5c5f566837` | `0dfcff5c5f566837` | `0dfcff5c5f566837`, @ `65168955`, run by PR #52's reviewer; 15 of 15 array hashes equal to the branch's |
+| 500 steps, `KRABBY_PLAY_EPISODE_S=4` (128 resets) | `0d492c58fd3379f5` | `0d492c58fd3379f5` | not run |
+| duty mode, pins off (`KRABBY_ACTION_MODE=duty`, 150 steps) | `eea0b74c42c2720c` | `eea0b74c42c2720c` | `eea0b74c42c2720c`, @ `65168955`, run in phase 1; 15 of 15 equal |
 
-Duty mode with the pins off (`KRABBY_ACTION_MODE=duty`, 150 steps) matches main's duty mode on every array: obs
-`eea0b74c42c2720c`, 15 of 15 hashes equal.
-
-Rechecked at the PR's head `2c44f0a5` (phase 2, with main @ `0f31dc3b` merged in; #48 changed only a CI workflow): the
-three runs again match on every array, 15 of 15 hashes each (obs `0dfcff5c5f566837`, `0d492c58fd3379f5`,
-`eea0b74c42c2720c`), every module imported from this worktree.
+Each branch run matches the other branch run on 15 of 15 array hashes, and every module was imported from this
+worktree. Main @ `0f31dc3b` (merged in at phase 2) differs from `65168955` only in a CI workflow (#48).

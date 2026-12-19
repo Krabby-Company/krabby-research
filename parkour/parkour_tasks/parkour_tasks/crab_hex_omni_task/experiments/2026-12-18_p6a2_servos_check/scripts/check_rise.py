@@ -28,10 +28,17 @@ Envs (``--set check``, the same rows and draws for either servo at one seed):
 ``--set sweep`` (the posture servo's gain and dead band): the centre at the four table / rise corners, per gain and
 dead band in ``--sweep-gains`` x ``--sweep-bands``.
 
-Servos (``--servo``): ``priv`` = ``duty_servo.PrivilegedServo`` (true rods, pins and law; sn3's teacher rule: floor
-offsets ramped in from touchdown and the tilt integral); ``posture`` = ``duty_servo.PostureServo`` (q(h_lim) alone,
-rods read from ``ContractSampler.evaluate()``: the contract's delayed 20 Hz board frames through the nominal
-calibration).
+Servos (``--servo``): ``priv`` = ``duty_servo.PrivilegedServo`` (true rods, pins and law, on the teacher's per-leg
+heights: the floor offsets and the tilt integral); ``posture`` = ``duty_servo.PostureServo`` (q(h_lim) alone, rods
+read from ``ContractSampler.evaluate()``: the contract's delayed 20 Hz board frames through the nominal calibration);
+``posture_floors`` = the same posture servo on the teacher's per-leg heights (``TeacherRule.heights``, as the
+privileged servo uses them). ``--teacher-rule`` picks how the teacher brings in the floor offsets
+(``duty_servo.TEACHER_RULES``; sn3's touchdown ramp by default, Nick's choice open after PR #52's review).
+``--repeats K`` runs the centre, the mount and every corner K times (their verdicts' noise: the contract's own draws,
+board phase and noise, differ between copies).
+
+The pass numbers and the verdict are ``check_gates.py``'s (G3 counted after lift-off, plus six legs loaded at the top:
+Nick 12-18).
 
 Writes ``check.json`` (per-env rows, the verdict per pass number) and ``trace.npz`` (a per-tick subsample).
 
@@ -68,8 +75,6 @@ SCENARIO = {  # name: (centre, lo, hi): uniform draws; the centre is sn3's nomin
     "tilt_roll_deg": (0.0, -1.0, 1.0), "clear_off_mm": (0.0, -25.0, 25.0), "mass_kg": (159.3, 128.0, 159.3),
     "hover_d_counts": (0.0, -10.0, 10.0)}
 # sn3's pass numbers (Nick 12-18: kept)
-G2_IN, G2_SHARE, G4_DEG, G4_GAP_IN, G3_S, G3_SHARE, TILT_DEG = 1.0, 0.9, 15.0, -0.5, 0.5, 0.02, 4.0
-UNLOADED_FRAC = 0.05
 
 # ---------------------------------------------------------------------------------------------- env, before Kit
 for k in [k for k in os.environ if k.startswith(("KRABBY_", "SH_", "SN_", "P2_", "RT_", "RSD_", "TP_", "HWC_"))]:
@@ -102,7 +107,12 @@ for p in (str(PARKOUR), str(PARKOUR / "parkour_tasks")):
 ap = argparse.ArgumentParser()
 ap.add_argument("--out", required=True)
 ap.add_argument("--seed", type=int, default=4242)
-ap.add_argument("--servo", choices=("priv", "posture"), required=True)
+ap.add_argument("--servo", choices=("priv", "posture", "posture_floors"), required=True,
+                help="posture_floors: the posture servo on the teacher's per-leg heights (floor offsets, tilt integral)")
+ap.add_argument("--teacher-rule", choices=("sn3", "from_start", "contact_search"), default="sn3",
+                help="how the teacher brings in the floor offsets (priv and posture_floors); Nick's choice is open")
+ap.add_argument("--repeats", type=int, default=1,
+                help="--set check: run the centre, the mount and every corner this many times (the noise of a verdict)")
 ap.add_argument("--set", dest="rowset", choices=("check", "sweep"), default="check")
 ap.add_argument("--n-random", type=int, default=256)
 ap.add_argument("--kp", type=float, default=None, help="priv: kp (1/s); default duty_servo.PRIV_KP_PER_S")
@@ -140,11 +150,15 @@ def _load(path, name):
 
 
 KIT = _load(SN3_DIR / "sn3_kit.py", "_check_sn3_kit")
+GATES = _load(HERE / "check_gates.py", "_check_gates")
+assert tuple(ds.TEACHER_RULES) == ("sn3", "from_start", "contact_search"), ds.TEACHER_RULES
+UNLOADED_FRAC, TOP_WINDOW_S = GATES.UNLOADED_FRAC, GATES.TOP_WINDOW_S
 SN3W = _load(SN3_DIR / "sn3_wrapper.py", "_check_sn3_wrapper")
 SN3RP = _load(SN3_DIR / "sn3_replay.py", "_check_sn3_replay")
 imported = {n: str(Path(m.__file__).resolve()) for n, m in (
     ("parkour_actions", parkour_actions), ("duty_actuator", da), ("duty_servo", ds), ("hip_pin_dr", hpd),
-    ("contract_obs", co), ("pin_knobs", pk), ("sn3_kit", KIT), ("sn3_wrapper", SN3W), ("sn3_replay", SN3RP))}
+    ("contract_obs", co), ("pin_knobs", pk), ("sn3_kit", KIT), ("sn3_wrapper", SN3W), ("sn3_replay", SN3RP),
+    ("check_gates", GATES))}
 shared_loaded = sorted({str(getattr(m, "__file__", "") or "") for m in list(sys.modules.values())
                         if str(getattr(m, "__file__", "") or "").startswith(SHARED)})
 print("IMPORTED", json.dumps(imported, indent=1), "SHARED", shared_loaded, flush=True)
@@ -176,8 +190,9 @@ if args.rowset == "check":
                      "clear_off_mm": [float(x) for x in U(-25.0, 25.0, (6,))],
                      "mass_kg": float(U(*SCENARIO["mass_kg"][1:])),
                      "hover_d_counts": [float(x) for x in U(-10.0, 10.0, (12,))]})
-    rows.append({"kind": "centre", "band": None, "end": None, **scen_centre()})
-    rows.append({"kind": "mount", "band": "pins.measured_mount", "end": None, **scen_centre()})
+    for rep_i in range(args.repeats):
+        rows.append({"kind": "centre", "band": None, "end": None, "rep": rep_i, **scen_centre()})
+        rows.append({"kind": "mount", "band": "pins.measured_mount", "end": None, "rep": rep_i, **scen_centre()})
 else:
     gains = [float(x) for x in args.sweep_gains.split(",")]
     bands = [float(x) for x in args.sweep_bands.split(",")]
@@ -233,12 +248,13 @@ for path, b in CBANDS:
 for name, (c, lo, hi) in SCENARIO.items():
     BANDS.append((f"scenario.{name}", "scenario", name, lo, hi))
 if args.rowset == "check":
-    for name, kind, key, lo, hi in BANDS:
-        for end, val in (("lo", lo), ("hi", hi)):
-            r = {"kind": "corner", "band": name, "end": end, "value": val, **scen_centre()}
-            if kind == "scenario":
-                r[key] = [val] * 6 if key == "clear_off_mm" else [val] * 12 if key == "hover_d_counts" else val
-            rows.append(r)
+    for rep_i in range(args.repeats):
+        for name, kind, key, lo, hi in BANDS:
+            for end, val in (("lo", lo), ("hi", hi)):
+                r = {"kind": "corner", "band": name, "end": end, "value": val, "rep": rep_i, **scen_centre()}
+                if kind == "scenario":
+                    r[key] = [val] * 6 if key == "clear_off_mm" else [val] * 12 if key == "hover_d_counts" else val
+                rows.append(r)
 N = len(rows)
 print(f"[CHECK] {N} envs ({len(BANDS)} bands)", flush=True)
 
@@ -495,7 +511,8 @@ floors = toe0 - clear_eff * IN
 f_leg = floors.mean(dim=1, keepdim=True) - floors
 sc.place_pads(ids_all, floors)
 floor_rel = floors - sc.z_ground.reshape(-1)[:, None].to(floors.dtype)       # vs the ground q(h)'s h is measured from
-print(f"[CHECK] floors above the ground, centre env: {[round(float(x) / IN, 2) for x in floor_rel[N_PRE - 2]]} in "
+i_cen = next((i for i, r in enumerate(rows) if r["kind"] == "centre"), 0)
+print(f"[CHECK] floors above the ground, centre env: {[round(float(x) / IN, 2) for x in floor_rel[i_cen]]} in "
       f"(mean {float(floor_rel.mean()) / IN:.2f} in over all envs)", flush=True)
 for _ in range(int(round(PADS_S / dt))):
     uw.step(zero)
@@ -514,7 +531,7 @@ else:
         servo = ds.PostureServo(lk, qmap, gain_per_m=ds.POSTURE_GAIN_PER_M if args.gain is None else args.gain,
                                 dead_band_m=ds.POSTURE_DEAD_BAND_M if args.band_mm is None else args.band_mm / 1000.0)
         servo_cfg = {"gain_per_m": servo.gain, "dead_band_m": servo.band}
-teacher = ds.TeacherRule(N, dev)
+teacher = ds.TeacherRule(N, dev, rule=args.teacher_rule)
 teacher.reset(slice(None), f_leg)
 z0 = robot.data.root_pos_w[:, 2].clone()
 gaps0 = sc.corner_gaps().mean(dim=1)
@@ -526,8 +543,9 @@ n_0 = int(round(DUTY0_S / dt))
 active = torch.ones(N, dtype=torch.bool, device=dev)
 unl_run = torch.zeros((N, 6), device=dev)
 unl_max = torch.zeros((N, 6), device=dev)
-unl_run_lo = torch.zeros((N, 6), device=dev)      # the same, counted only once the belly has left the table (not G3)
+unl_run_lo = torch.zeros((N, 6), device=dev)      # the same, counted only once the belly has left the table: G3
 unl_max_lo = torch.zeros((N, 6), device=dev)
+top_lf_min = torch.full((N, 6), float("inf"), device=dev)   # each leg's least load over the powered top's last 1 s
 tilt_abs = torch.zeros(N, device=dev)
 tilt_dev = torch.zeros(N, device=dev)
 gap_min = torch.full((N,), float("inf"), device=dev)
@@ -553,6 +571,7 @@ for kt in range(n_N + n_0):
     h_lim = torch.minimum(h_start + RATE_M_S * (t + dt), h_cmd)
     h_lim_next = torch.minimum(h_start + RATE_M_S * (t + 2 * dt), h_cmd)
     cap_h, cap_k = duty.duty_cap[:, 0:1], duty.duty_cap[:, 1:2]
+    h_post = teacher.heights(h_lim, t) if args.servo == "posture_floors" else h_lim
     if args.servo == "priv":
         out = servo.duty(teacher.heights(h_lim, t), teacher.heights(h_lim_next, t + dt), term._hip_rod_len,
                          term._knee_rod_len, f_h, f_k, duty.laws["hip"].p, duty.laws["knee"].p, cap_h, cap_k,
@@ -565,7 +584,7 @@ for kt in range(n_N + n_0):
         sat_h = torch.zeros((N, 6), dtype=torch.bool, device=dev)
         sat_k = torch.zeros_like(sat_h)
         for c, sv in servos.items():
-            o = sv.duty(h_lim, read_h, read_k, cap_h, cap_k, mount=mount)
+            o = sv.duty(h_post, read_h, read_k, cap_h, cap_k, mount=mount)
             m = cfg_mask[c]
             dh_raw = torch.where(m, o["hip"]["duty"], dh_raw)
             dk_raw = torch.where(m, o["knee"]["duty"], dk_raw)
@@ -573,7 +592,7 @@ for kt in range(n_N + n_0):
             sat_k = torch.where(m, o["knee"]["saturated"], sat_k)
         out = {"rod_h_tgt": o["rod_h_tgt"], "rod_k_tgt": o["rod_k_tgt"]}
     else:
-        out = servo.duty(h_lim, read_h, read_k, cap_h, cap_k, mount=mount)
+        out = servo.duty(h_post, read_h, read_k, cap_h, cap_k, mount=mount)
         sat_h, sat_k = out["hip"]["saturated"], out["knee"]["saturated"]
         dh_raw, dk_raw = out["hip"]["duty"], out["knee"]["duty"]
     ending = active & (t >= t_end)
@@ -598,6 +617,8 @@ for kt in range(n_N + n_0):
     after_lo = active[:, None] & touched & torch.isfinite(lift_t)[:, None] & (lf < UNLOADED_FRAC)
     unl_run_lo = torch.where(after_lo, unl_run_lo + dt, torch.zeros_like(unl_run_lo))
     unl_max_lo = torch.maximum(unl_max_lo, unl_run_lo)
+    in_top = (active & (t + dt >= t_end - TOP_WINDOW_S))[:, None]
+    top_lf_min = torch.where(in_top, torch.minimum(top_lf_min, lf), top_lf_min)
     rr, pp = sc.roll_pitch()
     tilt_abs = torch.maximum(tilt_abs, torch.maximum(rr.abs(), pp.abs()))
     tilt_dev = torch.where(active, torch.maximum(tilt_dev, torch.maximum((rr - r0).abs(), (pp - p0).abs())), tilt_dev)
@@ -660,6 +681,9 @@ for i, r in enumerate(rows):
          "longest_unloaded_s": float(unl_max[i].max()),
          "longest_unloaded_leg": int(unl_max[i].argmax()),
          "longest_unloaded_after_liftoff_s": float(unl_max_lo[i].max()),
+         "longest_unloaded_after_liftoff_leg": int(unl_max_lo[i].argmax()),
+         "top_load_frac_min": [round(float(x), 4) for x in top_lf_min[i]],
+         "t_touchdown_s": [None if not math.isfinite(float(x)) else round(float(x), 3) for x in teacher.t_td[i]],
          "floors_f_leg_in": [round(float(x) / IN, 3) for x in f_leg[i]],
          "floors_above_ground_in": [round(float(x) / IN, 3) for x in floor_rel[i]],
          "hip_stall_n": round(float(stall_h[i].mean()), 1), "knee_stall_n": round(float(stall_k[i].mean()), 1),
@@ -670,41 +694,22 @@ for i, r in enumerate(rows):
          "contract_truth": {k: [round(float(x), 3) for x in contract.truth[k][i]] for k in ("pot_lo", "pot_hi", "play",
                                                                                           "drift", "dz", "cpm")},
          "stop_bits": sorted(STOP_NAMES[b] for b in STOP_NAMES if int(stop_bits_seen[i]) & b)}
-    e["G2_ok"] = abs(e["rise_err_in"]) <= G2_IN
-    e["G3_unloaded"] = e["longest_unloaded_s"] >= G3_S
-    e["G4_fell"] = e["worst_abs_roll_pitch_deg"] > G4_DEG or e["corner_gap_min_in"] < G4_GAP_IN
-    e["tilt_ok"] = e["tilt_change_deg"] <= TILT_DEG
+    e.update(GATES.env_flags(e))
     res_env.append(e)
-
-
-def verdict(es_rand, es_all, es_centre):
-    n = len(es_rand)
-    if n == 0:
-        return None
-    g2 = sum(e["G2_ok"] for e in es_rand) / n
-    g3 = sum(e["G3_unloaded"] for e in es_rand) / n
-    g3_lo = sum(e["longest_unloaded_after_liftoff_s"] >= G3_S for e in es_rand) / n
-    falls = [e["env"] for e in es_all if e["G4_fell"]]
-    tilt = [e["tilt_change_deg"] for e in es_centre]
-    return {"G2": {"share_within_1in": g2, "pass": g2 >= G2_SHARE, "n": n},
-            "G3": {"share_unloaded_ge_0p5s": g3, "pass": g3 <= G3_SHARE, "n": n,
-                   "not_a_gate_share_after_liftoff": g3_lo},
-            "G4": {"falls": len(falls), "fall_envs": falls, "pass": not falls, "n": len(es_all)},
-            "tilt_centre": {"tilt_change_deg": tilt, "pass": all(x <= TILT_DEG for x in tilt)}}
 
 
 rand = [e for e in res_env if e["kind"] == "random"]
 cen = [e for e in res_env if e["kind"] == "centre"]
 res = {"what": "P6a2 PR D check: sn3's table rise on the duty robot", "servo": args.servo, "servo_cfg": servo_cfg,
-       "set": args.rowset, "verdict": verdict(rand, res_env, cen), "rows": res_env, "bands": [b[:2] + b[3:] for b in BANDS],
+       "set": args.rowset, "verdict": GATES.verdict(rand, res_env, cen),
+       "teacher_rule": args.teacher_rule, "repeats": args.repeats, "rows": res_env, "bands": [b[:2] + b[3:] for b in BANDS],
        "imported": imported, "env_vars": want, "compose_notes": notes, "front": front, "ground": ground,
        "seed": args.seed, "num_envs": N, "step_dt": dt, "physics_dt": pdt, "wall_s": wall_s, "nan_seen": nan_seen,
        "pin_spec": pin_dr.spec, "pin_refused": pin_refused,
-       "teacher": teacher.cfg if args.servo == "priv" else None,
+       "teacher": teacher.cfg if args.servo in ("priv", "posture_floors") else None,
        "scenario": {"hover": "sn3_replay.HOVER + hover_d_counts through sn3_wrapper.CountMaps", "rate_m_s": RATE_M_S, "t_end_s": T_END_S, "duty0_s": DUTY0_S,
                     "bands": SCENARIO, "l1_clear_in": L1_CLEAR_IN, "fit_table_in": FIT_TABLE_IN},
-       "pass_numbers": {"G2_in": G2_IN, "G2_share": G2_SHARE, "G4_deg": G4_DEG, "G4_gap_in": G4_GAP_IN, "G3_s": G3_S,
-                        "G3_share": G3_SHARE, "tilt_change_deg": TILT_DEG, "unloaded_frac": UNLOADED_FRAC}}
+       "pass_numbers": GATES.PASS_NUMBERS}
 (out_dir / "check.json").write_text(json.dumps(res, indent=1))
 sel = sorted(set([i for i, r in enumerate(rows) if r["kind"] != "random"] + list(range(min(32, N)))))
 np.savez_compressed(out_dir / "trace.npz", env_ids=np.array(sel),

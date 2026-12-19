@@ -345,6 +345,19 @@ def test_the_teacher_ramps_its_floor_offsets_from_touchdown_and_integrates_the_t
     assert torch.allclose(tr.weight(5.0)[0], torch.ones(6))
 
 
+class _FlatLk:
+    """Rod lengths that don't depend on the joints: the target rods are 0.55 m (hip) and 0.43 m (knee) everywhere."""
+    DEFAULT_KNEE_MOUNT = "femur"
+
+    @staticmethod
+    def hip_actuator_length(th, pins=None):
+        return 0.55 + 0.0 * th
+
+    @staticmethod
+    def knee_actuator_length(th, tk, mount=None):
+        return 0.43 + 0.0 * tk
+
+
 def test_the_posture_servo_has_a_dead_band_and_the_cap():
     class _Lk:
         DEFAULT_KNEE_MOUNT = "femur"
@@ -361,7 +374,7 @@ def test_the_posture_servo_has_a_dead_band_and_the_cap():
     sv = ds.PostureServo(_Lk, q, gain_per_m=100.0, dead_band_m=0.001)
     rod_h = torch.tensor([[0.5495, 0.545, 0.50, 0.56, 0.5505, 0.55]])
     out = sv.duty(torch.tensor([0.8]), rod_h, torch.full((1, 6), 0.43), 0.7, 1.0)
-    assert out["hip"]["duty"].tolist()[0] == pytest.approx([0.0, 0.5, 0.7, -0.7, 0.0, 0.0])
+    assert out["hip"]["duty"].tolist()[0] == pytest.approx([0.0, 0.4, 0.7, -0.7, 0.0, 0.0], abs=1e-5)   # 100 x (5 - 1) mm
     assert out["hip"]["saturated"].tolist()[0] == [False, False, True, True, False, False]
 
 
@@ -377,3 +390,60 @@ def test_the_sla08_stall_band_starts_at_700_n():
     """Nick 12-18: the low end went from 450 to 700 N after a 450 N hip never left the table in PR D's pilot."""
     centre, lo, hi = da.STALL_FORCE["sla08"][:3]
     assert (centre, lo, hi) == (1000.0, 700.0, 3000.0)
+
+
+def test_the_posture_servo_duty_starts_from_zero_at_the_band_edge():
+    """PR #52's review: gain x error jumped from 0 to gain x band (0.6 at 200 /m x 3 mm) at the band's edge; the duty
+    is now gain x (error - band), continuous there."""
+    q = ds.QMap([0.5, 1.0], [0.0, 0.0], [0.0, 0.0])
+    sv = ds.PostureServo(_FlatLk, q, gain_per_m=200.0, dead_band_m=0.003)
+    err = torch.tensor([[0.0029, 0.0031, 0.004, -0.0031, -0.004, 0.0]], dtype=torch.float64)
+    out = sv.duty(torch.tensor([0.8]), 0.55 - err, torch.full((1, 6), 0.43, dtype=torch.float64), 1.0, 1.0)
+    assert out["hip"]["duty"].tolist()[0] == pytest.approx([0.0, 0.02, 0.2, -0.02, -0.2, 0.0], abs=1e-5)
+
+
+def test_the_posture_servo_takes_per_leg_heights():
+    """The floors variant hands the servo the teacher's ``(N, 6)`` heights; ``(N,)`` is broadcast to every leg."""
+    seen = []
+
+    class _Lk(_FlatLk):
+        @staticmethod
+        def hip_actuator_length(th, pins=None):
+            seen.append(th.clone())
+            return 0.55 + 0.0 * th
+
+    q = ds.QMap([0.5, 1.0], [0.0, 1.0], [0.0, 0.0])                  # hip angle = 2 (h - 0.5)
+    sv = ds.PostureServo(_Lk, q)
+    rods = torch.full((1, 6), 0.55)
+    sv.duty(torch.tensor([0.8]), rods, torch.full((1, 6), 0.43), 1.0, 1.0)
+    sv.duty(torch.tensor([[0.6, 0.7, 0.8, 0.9, 0.8, 0.7]]), rods, torch.full((1, 6), 0.43), 1.0, 1.0)
+    assert torch.allclose(seen[0].float(), torch.full((1, 6), 0.6))
+    assert torch.allclose(seen[1].float(), torch.tensor([[0.2, 0.4, 0.6, 0.8, 0.6, 0.4]]))
+
+
+def test_the_teacher_rule_defaults_to_sn3_and_knows_two_sketches():
+    """sn3's touchdown ramp stays the default until Nick chooses (PR #52's review); ``from_start`` and
+    ``contact_search`` are the alternatives he is choosing among."""
+    assert ds.TeacherRule(1, "cpu").rule == "sn3"
+    with pytest.raises(ValueError):
+        ds.TeacherRule(1, "cpu", rule="w1")
+    f_leg = torch.tensor([[0.02, -0.02, 0.0, 0.0, 0.0, 0.0]])
+    none = torch.zeros(1, 6)
+    flat = torch.zeros(1, 6)
+    h_lim = torch.tensor([0.8])
+    fs = ds.TeacherRule(1, "cpu", rule="from_start")
+    fs.reset(slice(None), f_leg)
+    fs.step(0.0, none, torch.tensor([False]), flat)
+    assert torch.allclose(fs.heights(h_lim, 0.0), 0.8 + f_leg)                     # the whole offset, untouched
+    cs = ds.TeacherRule(1, "cpu", rule="contact_search", search_rate_m_s=0.01, search_max_m=0.05)
+    cs.reset(slice(None), f_leg)
+    cs.step(0.0, none, torch.tensor([False]), flat)
+    assert torch.allclose(cs.heights(h_lim, 2.0), torch.full((1, 6), 0.82))       # untouched: 10 mm/s x 2 s
+    assert torch.allclose(cs.heights(h_lim, 9.0), torch.full((1, 6), 0.85))       # capped at 50 mm
+    lf = torch.zeros(1, 6)
+    lf[0, 0] = 0.5                                                                 # leg 0 touches down at 3 s
+    cs.step(3.0, lf, torch.tensor([False]), flat)
+    h = cs.heights(h_lim, 3.5)                                                     # halfway down sn3's 1 s ramp
+    assert float(h[0, 0]) == pytest.approx(0.8 + 0.03 + 0.5 * (0.02 - 0.03))
+    assert float(h[0, 1]) == pytest.approx(0.835)                                  # still searching
+    assert float(cs.heights(h_lim, 5.0)[0, 0]) == pytest.approx(0.82)              # the floor offset, ramp done
