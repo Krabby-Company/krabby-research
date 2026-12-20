@@ -23,6 +23,7 @@ TASKS = EXPS.parents[1]
 REPO = TASKS.parents[2]
 MDP = TASKS / "crab_hex_forward_task" / "mdp"
 PIN_KNOBS = TASKS / "crab_hex_omni_task/config/crab_hex/pin_knobs.py"
+SLOP_KNOBS = TASKS / "crab_hex_omni_task/config/crab_hex/slop_knobs.py"
 CONTRACT = REPO / "firmware/stm/obs_contract.json"
 
 #: (part key) -> pilot? : the numbers step 9's pilot reads or bears on (plan step 9: "before the pass numbers and the
@@ -32,6 +33,47 @@ PILOT = {("sla08", "f_stall"): "yes", ("sla08", "k_f"): "yes", ("sla08", "i_lim"
          ("yh8", "i_lim"): "yes", ("yh8", "f_stall"): "maybe", ("yh8", "f_hold"): "maybe",
          ("pins", "u_in"): "yes", ("pins", "d_in"): "yes", ("pins", "r_in"): "maybe", ("pins", "phase_deg"): "maybe",
          ("env", "duty_cap"): "maybe", ("sla08", "v_max"): "maybe"}
+
+
+#: SLA08 slop PR (2026-12-20): the provisional SLA08 slop bands, as the slop knobs the check arms. The leg-slop
+#: campaign's ranges (``2026-11-30_leg_slop/results/slop_centres.md``, "The draw spec"; PLAY in rod-pin mm since its
+#: S2-a), i.e. run 8's stiffness widened (no SLA08 sag log, Nick 12-18). No HOME_HIP (refused on the SLA08 plant: the
+#: pot is absolute, PR C's contract draws its calibration error) and no slew-gate parts (duty refuses them).
+SLOP_ENV = {"KRABBY_DR_SLOP_KV": "2500:10000", "KRABBY_DR_SLOP_RATIO": f"{1 / 3!r}:3",
+            "KRABBY_DR_SLOP_ZETA": "0.1:1", "KRABBY_DR_SLOP_PLAY": "0:7", "KRABBY_DR_SLOP_YAW": "15:40",
+            "KRABBY_DR_SLOP_HOME_KNEE": "0:20", "KRABBY_DR_SLOP_TOE": "0:5.5"}
+#: Their centres (the check's centre robot): the draw spec's (kv, ratio, zeta, yaw, toe), PLAY's midpoint (the spec's
+#: play is in toe inches), no knee home error.
+SLOP_CENTRE = {"kv": 5000.0, "ratio": 1.0, "zeta": 0.5, "play_mm": 3.5, "yaw_counts": 27.0, "home_knee_counts": 0.0,
+               "toe_in": 2.9516666666666667}
+SLOP_WHAT = {"kv": ("series spring, vertical-equivalent [N/m]", "log-uniform, per env and leg",
+                    "run 8's secant 4494-5593 N/m, about 2x either side; above the 2291 N/m stance floor"),
+             "ratio": ("knee / hip rod-axial stiffness", "log-uniform, per env and leg",
+                       "covers the SLA08 rod's unknown stiffness (~1.4x shift at equal toe stiffness)"),
+             "zeta": ("damping ratio", "uniform, per env and joint", "the campaign's range"),
+             "play_mm": ("rod-pin lash, full width [mm]", "uniform, per env and joint",
+                         "S2-a's 0-7 mm; half band = 0.5 lash / the NOMINAL rod arm (not the drawn pins')"),
+             "yaw_counts": ("yaw backlash, full width [counts]", "uniform, per env and leg", "the campaign's range"),
+             "home_knee_counts": ("knee home offset [counts]", "magnitude uniform, random sign, per env and leg",
+                                  "the campaign's +-20; no hip home on the SLA08 (absolute pot)"),
+             "toe_in": ("toe hangs lower [in]", "uniform, per env and leg", "the campaign's range")}
+
+
+def slop_bands(env=None):
+    """``{spec key: (centre, lo, hi)}`` of the armed knobs in ``env`` (default :data:`SLOP_ENV`), parsed by the slop
+    knobs (signed for the knee home); a centre outside its range (a control run's fixed value) is the range's low end."""
+    sk = _load(SLOP_KNOBS, "_bt_slop_knobs")
+    spec = sk.slop_spec(sk.parse_slop_knobs(dict(SLOP_ENV if env is None else env)))
+    out = {}
+    for key, c in SLOP_CENTRE.items():
+        if spec[key] is None:
+            continue
+        lo, hi = spec[key]
+        if key == "home_knee_counts":
+            lo = -hi
+        out[key] = (c if lo <= c <= hi else lo, lo, hi)
+    assert not any(spec[k] for k in ("home_hip_counts", "deadzone_counts", "breakaway_s", "ramp_s", "rod_obs"))
+    return out
 
 
 def _load(path: Path, name: str):
@@ -90,6 +132,10 @@ def rows():
                "phase_deg": "PR A (the measured leg's fit put its hip pin 3.2 deg off the femur axis); not measured"}[key]
         out.append(("hip pins (SLA08 plant)", f"body/femur pin offset {key}", 0.0, -half, half,
                     "uniform, per env and leg", src, PILOT.get(("pins", key), "")))
+    for key, (c, lo, hi) in slop_bands().items():
+        what, shape, src = SLOP_WHAT[key]
+        out.append(("leg slop (SLA08 plant, provisional)", what, c, lo, hi, shape,
+                    "the leg-slop campaign's draw spec (slop_centres.md); " + src, ""))
     contract = json.loads(CONTRACT.read_text())
 
     def walk(node, path):
@@ -128,8 +174,9 @@ def main():
              "P6b replaces the numbers and owns G1. Nick 12-18, after the pilot: keep sn3's pass numbers; the SLA08 "
              "stall band's low end 700 N (was 450); the knee VREF band stays 1000-3000 mV. `pilot?`: yes = the "
              "pilot reads it directly, maybe = the pilot's result bears on it.", "",
-             "Not drawn on the SLA08 plant: leg slop (its knobs refuse the SLA08 geometry), so the check runs "
-             "without slop; SLA08 slop is its own PR after PR D (Nick 12-18).", "",
+             "Leg slop on the SLA08 plant (the SLA08 slop PR, 2026-12-20): the leg-slop campaign's ranges, run 8's "
+             "stiffness widened (no SLA08 sag log, Nick 12-18), drawn through the slop knobs (`SLOP_ENV`); no hip "
+             "home offset and no slew-gate parts. #52's rigid-leg check ran without them.", "",
              "| part | what | centre | low | high | draw | pilot? | source |", "|---|---|---|---|---|---|---|---|"]
     for part, what, c, lo, hi, shape, src, pilot in rows():
         src = " ".join(str(src).split()).replace("|", "/")

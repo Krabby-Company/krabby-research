@@ -219,8 +219,8 @@ class CrabHexDelayedJointPositionAction(DelayedJointPositionAction):
         # NOTE(P6a2 hip pins, 2026-12-18): per-env, per-leg SLA08 hip pin draws (mdp/hip_pin_dr.py, ``KRABBY_DR_HIP_PINS``),
         # DEFAULT OFF -- None unless pin_knobs wrote ``actions.joint_pos.hip_pin_dr``. The hip's PHYSICAL rod <-> angle maps
         # in ``_apply_pitch_linkage`` take its pins and its rod window; the policy's angle -> rod command keeps the nominal
-        # map (the runtime's calibration). Public ``hip_pins``: the true robot, for readers (None while off). Slop cannot
-        # ride along: it refuses every leg geometry but hw_2026_11_24, and the pins every one but hw_2026_11_24_sla08.
+        # map (the runtime's calibration). Public ``hip_pins``: the true robot, for readers (None while off). Leg slop
+        # rides along on hw_2026_11_24_sla08 (SLA08 slop PR): its hip rod <-> angle maps read these pins (slop_dr).
         self._hip_pin_dr = build_hip_pin_dr(cfg, self.num_envs, self.device, getattr(env.cfg, "seed", None),
                                             linkage=linkage)
         cam_scale = getattr(cfg, "stress_cam_scale", None)

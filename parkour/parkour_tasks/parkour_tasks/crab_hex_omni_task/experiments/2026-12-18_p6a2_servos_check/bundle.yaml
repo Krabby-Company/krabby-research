@@ -10,7 +10,10 @@ verdict: 'Final check (review round 1, Nick 12-18/19: the teacher''s floor offse
   SLA08 slop PR, Nick); 160 of 162 corners pass. Neither posture servo passes: with floors G2 62.5 %, G3 60.9 %, 59
   falls; posture-only G2 64.1 %, G3 58.2 %, 69 falls, centre tilt up to 4.4 deg. Rejected along the way: a contact
   search for the teacher (G3 11.7 %), a smoothed posture band edge (G2 40 %). Replays: the unloaded SLA08''s
-  mid-stroke speeds sit at the law''s centre (162-176 counts/s against 169; RECORD.md).'
+  mid-stroke speeds sit at the law''s centre (162-176 counts/s against 169; RECORD.md). With SLA08 leg slop (the
+  SLA08 slop PR, 12-20) the privileged servo fails: G2 4.3 %, 46 falls of 968, 203 of 256 never lift off; the
+  springs'' sag, the per-leg toe-drop spread (counted twice by the teacher''s floor offsets) and pin play, each shown
+  by a control run; not a setup defect (RECORD.md).'
 plant: A15+B_hw1124_sla08
 aliases: []
 records: [RECORD.md]

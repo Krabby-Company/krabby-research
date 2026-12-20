@@ -376,3 +376,98 @@ column for rows main was not run on):
 
 Each branch run matches the other branch run on 15 of 15 array hashes, and every module was imported from this
 worktree. Main @ `0f31dc3b` (merged in at phase 2) differs from `65168955` only in a CI workflow (#48).
+
+## With SLA08 leg slop (the SLA08 slop PR, 2026-12-20)
+
+Branch `p6a2-sla08-slop` (cut from main @ `b3517f01`, main @ `fe0ed672` merged in). Plan:
+`~/krabby/plans/orin-stand-net/P6-duty-retrain/SLA08-SLOP-PLAN.md`. Leg slop now runs on the SLA08 plant with its own
+constants and through the drawn hip pins; this section re-runs the final check above with slop drawn from the
+provisional bands (`band_table.SLOP_ENV`, `results/bands_draft.md`'s "leg slop" rows): kv 2500-10000 N/m and ratio
+1/3-3 log-uniform, zeta 0.1-1, play 0-7 mm, yaw 15-40 counts, knee home +-20 counts, toe drop 0-5.5 in; no hip home,
+no slew gate. `check_rise.py --slop --repeats 4`: the same 256 random draws, plus the centre, mount and corners
+(the slop bands add 14 corners: 968 envs). The random envs keep the slop module's draws; the others sit at the slop
+centres (kv 5000, ratio 1, zeta 0.5, play 3.5 mm, yaw 27, knee home 0, toe 2.95 in). The hover start is sn3's with
+its hanging sag (the hover counts are the encoder pose; the physical joints carry each env's hidden offsets), and sn3's
+own hw1124 slop values are not used. Seed 4242.
+
+**The privileged servo fails G2 and G4 with slop (the plan's stop rule).** `results/check_summary_slop.md`,
+`results/check_slop_{priv,posture_floors,posture}.json`:
+
+| servo | legs | G2 rise ±1 in (≥ 90 %) | G3 after lift-off (≤ 2 %) | not six-loaded (≤ 2 %) | G4 falls | centre tilt (≤ 4°) | corners passing all | random never lifted off |
+|---|---|---|---|---|---|---|---|---|
+| privileged | rigid (#52) | 99.6 % | 3.1 % | 0.0 % | 0 of 912 | 2.6° | 160 of 162 | 0 |
+| privileged | slop | **4.3 %** | 3.5 % | 19.1 % | **46 of 968** | 2.1-2.4° | 0 of 176 | 203 of 256 |
+| posture + floors | rigid (#52) | 62.5 % | 60.9 % | 87.1 % | 59 of 912 | 2.6-2.8° | 137 of 162 | 66 |
+| posture + floors | slop | 25.4 % | 12.1 % | 86.3 % | 124 of 968 | 2.6° | 3 of 176 | 207 |
+| posture only | rigid (#52) | 64.1 % | 58.2 % | 85.5 % | 69 of 912 | 2.4-4.4° | 103 of 162 | 59 |
+| posture only | slop | 20.7 % | 8.2 % | 79.3 % | 120 of 968 | 1.8-3.1° | 1 of 176 | 202 |
+
+G3 after lift-off counts only the robots that lifted off (53 of 256 for the privileged servo), so the rigid legs' G3
+limit is **not** measured by this run: the rise failure comes first.
+
+### Why: three parts of slop, each real, none a setup defect
+
+Control runs, privileged servo, 64 random draws plus the centre, mount and corners once (`check_rise.py --slop
+--slop-env ...`; `results/slop_controls.json`). "Stiff" is kv 100 000 N/m, ratio 1, zeta 0.5:
+
+| run | slop | G2 | G3 | not six-loaded | G4 falls | never lifted off | random rise error p50 |
+|---|---|---|---|---|---|---|---|
+| c1 | stiff, no offsets | 98.4 % | 7.8 % (5 of 64) | 0 % | 0 | 0 | -0.39 in |
+| c2b | stiff + knee home | 100 % | 7.8 % | 0 % | 0 | 0 | -0.39 in |
+| c2c | stiff + play + yaw | 42.2 % | 0 % | 0 % | 0 | 2 | -1.06 in |
+| c2a | stiff + toe drop | 84.4 % | 81.2 % | 73.4 % | 11 | 2 | -0.48 in |
+| c2 | stiff + all four offsets | 62.5 % | 48.4 % | 51.6 % | 13 | 9 | -0.80 in |
+| c3 | soft springs only (the bands' kv, ratio, zeta) | 1.6 % | 0 % | 0 % | 0 | 30 | -1.96 in |
+
+- **Setup ruled out.** c1 (slop armed, stiff, pins drawn, the sag start, the duty law on slop's gains) matches the
+  rigid check (G2 98.4 % against 99.6 %; c1's G3 is 5 of 64, noise on 64 draws). So slop's gains on the implicit
+  drives, the start path and the pins x slop maps are sound; the maps also have a unit test (a re-sync round-trips
+  through each env's drawn pins). The floors are placed from the settled hover toes, so they include the sag and
+  the toe drop (that matters below).
+- **Spring sag (G2).** The privileged servo tracks q(h) in rod (encoder) space. At the centre it holds every rod
+  within 3 mm of its target, the legs carry about 96 % of the weight, and the body sits about 2 in low: the springs'
+  compression under the robot's weight. Over the random draws of the full run, the rise error plus weight / sum of
+  the six kv has median -0.21 in (p10 -0.92, p90 +0.39), and 91.4 % of draws would be within 1 in after that
+  correction; in c3, 100 %. At kv 5000 the sag is 2.05 in; at 2500, 4.1 in, more than the 2-4 in rise.
+- **Toe-drop spread (G3, six-loaded, falls).** The toe drop is drawn per leg (0-5.5 in). The floors follow the
+  dropped toes, so a leg that hangs lower gets a lower floor and the teacher's floor offset tells it to reach
+  further, on top of the drop it already has: the teacher counts the drop twice and the high-drop legs take the
+  load. In c2a every draw with a toe-drop spread over 3 in misses G3, six-loaded or G4 (54 of 54); in the
+  not-six-loaded robots the least-loaded leg has one of the two smallest drops in 28 of 47, one of the two largest
+  in 2. A uniform drop is harmless (c2's toe-drop corners, all six legs equal, pass).
+- **Pin play (about 1 in of rise).** c2c: the rise comes out about 1 in short (play's dead band under load);
+  the play corner at 7 mm misses G2 by 1.24 in.
+
+Not changed (Nick's call): the teacher rule, the servo, the bands and the gates. What would have to change for the
+privileged servo to pass, any of: a sag term in its targets (it is privileged: the load and each leg's kv); the
+teacher's floor offsets taken in the encoder frame (the floor less the leg's hidden offset) or the hidden offsets
+mapped out of the targets; a height loop on the measured body; a narrower or leg-correlated toe-drop band; or a
+G2 read against the commanded height less the expected sag.
+
+### The duty law on soft legs (#45's load-loop checks)
+
+`scripts/slop_load_loop.py` → `results/slop_load_loop.json`. #45's acceptance runs on the SLA08 plant in duty mode
+(no pins, no contract), 64 envs, every hip law call traced per substep, slop armed at the four stiffness corners
+(kv 2500 / 10000 x ratio 1/3 / 3, zeta 0.1, no offsets).
+- **(a) Load trace settles:** in 7 of 8 groups (corner x hip duty 1 / 0.4) no sign flip, no assisting read,
+  current steps over 3 A in 0.17-0.31 % of substeps, the last second's read steady (substep change median under
+  1 N, p99 under 9 N) and the law's speed on its line (p90 deviation 0-1.1 % of v_max). The eighth, kv 2500 x
+  ratio 1/3 at duty 1, did not settle, but both its robots ended their episodes (steps 148 and 156) and were reset
+  mid-trace, so its numbers (0.6 % flips, a 1.6 kN load swing, the body moving 15-36 mm) mix two robots; the
+  substep-alternating signature of #45's D1 (successive changes over 50 N with opposite signs) is 0.26 % there and
+  0 in every other group.
+- **(b) Duty-0 hold:** no hip pegged above 5 kN, no hip chattering (law speed over 50 mm/s on more than half the
+  last second's substeps) in any of the 8 groups. Robots sink with the springs: 2.2-48 mm (median per group) from
+  0.5 s to the end, about weight / sum(kv) as the springs settle; from 2.5 s on, more than 10 mm only at ratio 1/3
+  (1 drawn and 3 forced-creep robots at kv 2500, 3 forced-creep robots at kv 10000, worst 37 mm). Three kv 2500 x
+  ratio 1/3 robots ended their episodes (sagged until they terminated). The largest law speed in a
+  last second, 181 mm/s, is in the kv 2500 x ratio 1/3 forced-creep group, which holds a robot reset at step 193.
+
+### Same-seed checks (this branch)
+
+`student_play_hw1124.env`, H19 TDR `model_31990.pt`, seed 4242, 64 envs, every module from this worktree:
+- 300 steps: 15 of 15 arrays equal to main's (obs `0dfcff5c5f566837`);
+- 500 steps, `KRABBY_PLAY_EPISODE_S=4`: 15 of 15 equal (obs `0d492c58fd3379f5`);
+- duty mode, pins off, 150 steps: 15 of 15 equal (obs `eea0b74c42c2720c`);
+- slop armed on hw1124 (every slop knob, gate and rod obs included; 500 steps with resets, 130 dones): 15 of 15
+  equal to the same run on main @ `b3517f01` (obs `4f3e4a542c7270f0`).

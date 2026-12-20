@@ -22,6 +22,15 @@ Model (stated, not fitted):
   root height, an upper bound on the CoM height).
 
     python -I -B slop_centres.py        -> results/slop_params_v0.json, results/slop_centres.md; exit 0, 3 = STOP flag
+
+``--plant sla08`` (SLA08 slop PR, 2026-12-20) recomputes the GEOMETRY constants ``slop_dr`` holds (run 8's toe levers
+and rod arms, the neutral pose and its toe levers, the toe J^-1, the hanging torques, and the centre joint stiffness
+they give) on plant ``A15+B_hw1124_sla08`` (the same measured leg with the SLA08 hip on its own pins), at run 8's
+per-leg pose as ``slop_params_v0.json`` records it (the hall hip's counts -> angles are the hw1124 hip's, so the pose
+is taken in angles) and at the plant's own neutral (its zero-action settled pose, as hw1124's is), and writes them to ``results/slop_params_sla08.json`` with what moved against v0. The stiffness,
+draws and checks (a)-(c) stay v0's: there is no SLA08 sag log (Nick 12-18).
+
+    python -I -B slop_centres.py --plant sla08   -> results/slop_params_sla08.json
 """
 from __future__ import annotations
 
@@ -29,10 +38,20 @@ import os
 import sys
 
 sys.dont_write_bytecode = True
+PLANT = "hw1124"
+if "--plant" in sys.argv:
+    PLANT = sys.argv[sys.argv.index("--plant") + 1]
+    if PLANT not in ("hw1124", "sla08"):
+        raise SystemExit(f"--plant {PLANT!r}: known hw1124, sla08")
 # THIS process only (never exported): the measured-leg plant, before any crab_hex module loads.
-os.environ["KRABBY_PLANT"] = "A15+B_hw1124"
-os.environ["KRABBY_LEG_GEOMETRY"] = "hw_2026_11_24"
-os.environ["KRABBY_HIP_ACTUATOR"] = "yh8_500"
+if PLANT == "sla08":
+    os.environ["KRABBY_PLANT"] = "A15+B_hw1124_sla08"
+    os.environ["KRABBY_LEG_GEOMETRY"] = "hw_2026_11_24_sla08"
+    os.environ.pop("KRABBY_HIP_ACTUATOR", None)               # the plant's own: the SLA08
+else:
+    os.environ["KRABBY_PLANT"] = "A15+B_hw1124"
+    os.environ["KRABBY_LEG_GEOMETRY"] = "hw_2026_11_24"
+    os.environ["KRABBY_HIP_ACTUATOR"] = "yh8_500"
 
 import csv  # noqa: E402
 import gzip  # noqa: E402
@@ -58,6 +77,8 @@ RUNS_DIR = "firmware/fixround-inputs/2026-11-30/runs"
 RUN8 = "standdrive-20261130-143045"
 OUT_JSON = CAMP / "results" / "slop_params_v0.json"
 OUT_MD = CAMP / "results" / "slop_centres.md"
+OUT_JSON_SLA08 = CAMP / "results" / "slop_params_sla08.json"
+SLOP_DR = TASKS / "crab_hex_forward_task" / "mdp" / "slop_dr.py"
 
 G = 9.81
 IN = 0.0254
@@ -83,7 +104,10 @@ def _load(path: Path, name: str):
 K = _load(SH_KIN, "_slop_sh_kin")
 FK = _load(FOOT_FK, "_slop_foot_fk")
 D = K.dims
-assert D.LEG_GEOMETRY_NAME == "hw_2026_11_24" and abs(K.H_SETTLED - 0.9134) < 1e-9, (D.LEG_GEOMETRY_NAME, K.H_SETTLED)
+if PLANT == "sla08":
+    assert D.LEG_GEOMETRY_NAME == "hw_2026_11_24_sla08" and not K.HW_HIP_FIT, D.LEG_GEOMETRY_NAME
+else:
+    assert D.LEG_GEOMETRY_NAME == "hw_2026_11_24" and abs(K.H_SETTLED - 0.9134) < 1e-9, (D.LEG_GEOMETRY_NAME, K.H_SETTLED)
 
 
 def git_gz(name: str) -> bytes:
@@ -309,6 +333,83 @@ def main() -> int:
     return 3 if stop else 0
 
 
+def toe_jacobian(th: float, tk: float, e: float = 1e-7) -> list:
+    """d(u, z)/d(th, tk) of ``sh_kin.toe_uz`` by central differences (rows u, z; cols th, tk)."""
+    def uz(a, b):
+        u, z = K.toe_uz(a, b)
+        return float(u), float(z)
+    return [[(uz(th + e, tk)[i] - uz(th - e, tk)[i]) / (2 * e), (uz(th, tk + e)[i] - uz(th, tk - e)[i]) / (2 * e)]
+            for i in (0, 1)]
+
+
+def inverse2(j: list) -> list:
+    det = j[0][0] * j[1][1] - j[0][1] * j[1][0]
+    return [[j[1][1] / det, -j[0][1] / det], [-j[1][0] / det, j[0][0] / det]]
+
+
+def main_sla08() -> int:
+    """The SLA08 plant's geometry constants (see the module docstring) and what moved against v0 / ``slop_dr``."""
+    v0 = json.loads(OUT_JSON.read_text())
+    st0 = v0["stiffness"]
+    pose8 = {leg: tuple(math.radians(a) for a in st0["run8_pose_deg"][leg]) for leg in LEGS}
+    jac8 = {leg: jac_z(*pose8[leg]) for leg in LEGS}
+    arm8 = {leg: rod_arms(*pose8[leg]) for leg in LEGS}
+    # the neutral: hw1124's is its zero-action settled pose (0.9134 m = its H_SETTLED); the SLA08 plant's own is at its
+    # settled height (0.9396 m): the SLA08 hip's default rod puts the zero-action hip 3.2 deg lower than hw1124's
+    h_neutral = float(K.H_SETTLED)
+    th_n, tk_n = neutral_angles(h_neutral)
+    jn = toe_jacobian(th_n, tk_n)
+    jinv = inverse2(jn)
+    tau_h, tau_k = (float(x) for x in K.stance_joint_torques(th_n, tk_n, 0.0, leg_weight=True))
+    kc = {leg: joint_k(KV_CENTRE, 1.0, *jac8[leg], *arm8[leg]) for leg in LEGS}
+    box = [joint_k(kv, r, *jac8[leg], *arm8[leg]) for leg in LEGS for kv in KV_RANGE for r in ROD_RATIO]
+    out = {"_what": "SLA08 slop PR: slop_dr's geometry constants on plant A15+B_hw1124_sla08 (sh_kin), at run 8's "
+                    "per-leg pose in angles (slop_params_v0.json); stiffness / draws / checks stay v0's",
+           "inputs": {"plant": os.environ["KRABBY_PLANT"], "leg_geometry": D.LEG_GEOMETRY_NAME,
+                      "hip_actuator": D.HIP_ACTUATOR_NAME, "run8_pose_from": OUT_JSON.name,
+                      "sh_kin": str(SH_KIN.relative_to(REPO)), "neutral_h_m": h_neutral,
+                      "neutral": "the plant's zero-action settled pose, sh_kin.stance_angles(H_SETTLED), as hw1124's "
+                                 "0.9134 m neutral is that plant's"},
+           "stiffness": {"run8_pose_deg": st0["run8_pose_deg"],
+                         "run8_jz_m_per_rad": {leg: list(jac8[leg]) for leg in LEGS},
+                         "run8_rod_arm_m_per_rad": {leg: list(arm8[leg]) for leg in LEGS},
+                         "neutral_pose_deg": [math.degrees(th_n), math.degrees(tk_n)],
+                         "neutral_jz_m_per_rad": list(jn[1]),
+                         "toe_jacobian_neutral": jn, "toe_jinv_neutral": jinv,
+                         "kv_range_n_per_m": KV_RANGE, "kv_centre": KV_CENTRE, "rod_ratio": ROD_RATIO,
+                         "centre_joint_k": {leg: {"kh": kc[leg][0], "kk": kc[leg][1]} for leg in LEGS},
+                         "joint_k_span": {"kh": [min(b[0] for b in box), max(b[0] for b in box)],
+                                          "kk": [min(b[1] for b in box), max(b[1] for b in box)]}},
+           "hanging": {"tau_hip_nm": tau_h, "tau_knee_nm": tau_k}}
+    spec = importlib.util.spec_from_file_location("_slop_centres_slop_dr", str(SLOP_DR))
+    sd = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sd)
+    hw = {"run8_jz": sd.RUN8_JZ, "run8_rod_arm": sd.RUN8_ROD_ARM, "neutral_pose_deg": sd.NEUTRAL_POSE_DEG,
+          "neutral_jz": sd.NEUTRAL_JZ, "toe_jinv": sd.TOE_JINV, "hang_tau_nm": sd.HANG_TAU_NM}
+    new = {"run8_jz": {leg: jac8[leg] for leg in LEGS}, "run8_rod_arm": {leg: arm8[leg] for leg in LEGS},
+           "neutral_pose_deg": (math.degrees(th_n), math.degrees(tk_n)), "neutral_jz": tuple(jn[1]),
+           "toe_jinv": jinv, "hang_tau_nm": (tau_h, tau_k)}
+
+    def flat(x):
+        if isinstance(x, dict):
+            return [v for leg in LEGS for v in flat(x[leg])]
+        if isinstance(x, (list, tuple)) and x and isinstance(x[0], (list, tuple)):
+            return [v for row in x for v in row]
+        return [float(v) for v in x]
+
+    moved = {}
+    for key in hw:
+        a, b = flat(hw[key]), flat(new[key])
+        rel = max(abs(x - y) / max(abs(x), 1e-12) for x, y in zip(a, b))
+        moved[key] = {"max_rel_change": rel, "max_abs_change": max(abs(x - y) for x, y in zip(a, b)),
+                      "moved": rel > 1e-6}
+    out["moved_vs_hw1124"] = moved
+    OUT_JSON_SLA08.write_text(json.dumps(out, indent=1, default=float) + "\n")
+    print(f"SLOP_CENTRES wrote {OUT_JSON_SLA08.name}; moved: "
+          f"{ {k: round(v['max_rel_change'], 4) for k, v in moved.items() if v['moved']} }")
+    return 0
+
+
 def breakaway_from_csv(r8: dict) -> dict:
     """Loaded step-8 moves: seconds from the goal change to the first move of >= 2 counts, and the PWM ramp rate."""
     rows = list(csv.DictReader(io.StringIO(git_gz(f"{RUN8}.csv").decode())))
@@ -400,4 +501,4 @@ def render_md(o: dict) -> str:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main_sla08() if PLANT == "sla08" else main())

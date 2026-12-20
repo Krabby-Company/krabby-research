@@ -48,6 +48,7 @@ SLOP_PY = FWD_MDP / "slop_dr.py"
 ACTIONS_PY = FWD_MDP / "parkour_actions.py"
 OBSERVATIONS_PY = FWD_MDP / "observations.py"
 PARAMS_JSON = OMNI / "experiments" / "2026-11-30_leg_slop" / "results" / "slop_params_v0.json"
+PARAMS_SLA08_JSON = OMNI / "experiments" / "2026-11-30_leg_slop" / "results" / "slop_params_sla08.json"
 SH_KIN = OMNI / "experiments" / "2026-10-13_stand_height" / "scripts" / "sh_kin.py"
 OMNI_EVENTS_PY = OMNI / "mdp" / "omni_events.py"
 
@@ -140,6 +141,75 @@ def hw_kin():
     out = json.loads(r.stdout.strip().splitlines()[-1])
     assert out["geom"] == "hw_2026_11_24"
     return out
+
+
+_SLA08_PROBE = r'''
+import importlib.util, json, math, sys
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("_slop_probe_sh_kin", sys.argv[1])
+K = importlib.util.module_from_spec(spec); sys.modules[spec.name] = K; spec.loader.exec_module(K)
+pose8 = json.loads(sys.argv[2])
+th, tk, ok = K.stance_angles(K.H_SETTLED)
+th, tk = float(th), float(tk)
+e = 1e-7
+def uz(a, b):
+    u, z = K.toe_uz(a, b); return float(u), float(z)
+J = [[(uz(th + e, tk)[i] - uz(th - e, tk)[i]) / (2 * e), (uz(th, tk + e)[i] - uz(th, tk - e)[i]) / (2 * e)] for i in (0, 1)]
+det = J[0][0] * J[1][1] - J[0][1] * J[1][0]
+Jinv = [[J[1][1] / det, -J[0][1] / det], [-J[1][0] / det, J[0][0] / det]]
+tau = [float(x) for x in K.stance_joint_torques(th, tk, 0.0, leg_weight=True)]
+arm, jz = {}, {}
+for leg, (h_deg, k_deg) in pose8.items():
+    a, b = math.radians(h_deg), math.radians(k_deg)
+    arm[leg] = [abs(float(K.dLh_dth(a))), abs(float(K.dLk_dtk(a, b)))]
+    jz[leg] = [-K.FEMUR_LEN_M * math.cos(a) + K.TIBIA_LEN_M * math.sin(a + b), K.TIBIA_LEN_M * math.sin(a + b)]
+print(json.dumps({"geom": K.dims.LEG_GEOMETRY_NAME, "h": float(K.H_SETTLED), "pose_deg": [math.degrees(th), math.degrees(tk)],
+                  "J": J, "Jinv": Jinv, "tau": tau, "arm": arm, "jz": jz}))
+'''
+
+
+@pytest.fixture(scope="module")
+def sla08_kin():
+    """sh_kin on the SLA08 plant (A15+B_hw1124_sla08), in a CHILD process, at run 8's pose (v0's, in angles)."""
+    env = {"PATH": "/usr/bin:/bin", "KRABBY_PLANT": "A15+B_hw1124_sla08", "KRABBY_LEG_GEOMETRY": "hw_2026_11_24_sla08",
+           "CUDA_VISIBLE_DEVICES": ""}
+    pose8 = json.dumps(PARAMS["stiffness"]["run8_pose_deg"])
+    r = subprocess.run([sys.executable, "-I", "-B", "-c", _SLA08_PROBE, str(SH_KIN), pose8], capture_output=True,
+                       text=True, timeout=300, env=env)
+    assert r.returncode == 0, r.stderr[-3000:]
+    out = json.loads(r.stdout.strip().splitlines()[-1])
+    assert out["geom"] == "hw_2026_11_24_sla08"
+    return out
+
+
+def test_the_sla08_constants_are_sh_kins_on_the_sla08_plant_and_the_jsons(sla08_kin):
+    """SLA08 slop PR: the SLA08 set (``GEOMETRY_CONSTANTS["hw_2026_11_24_sla08"]``) matches ``slop_params_sla08.json``
+    and sh_kin on that plant, by tolerance; against hw1124, the hip rod arm and everything taken at the neutral move
+    (the plant's own neutral, 3.2 deg lower at the hip), the toe levers and the knee rod arm at run 8's pose do not."""
+    c = sd.GEOMETRY_CONSTANTS["hw_2026_11_24_sla08"]
+    js = json.loads(PARAMS_SLA08_JSON.read_text())
+    st = js["stiffness"]
+    for leg in sd.LEGS:
+        assert list(c["run8_rod_arm"][leg]) == pytest.approx(st["run8_rod_arm_m_per_rad"][leg], rel=1e-9)
+        assert list(c["run8_rod_arm"][leg]) == pytest.approx(sla08_kin["arm"][leg], rel=1e-9)
+        assert list(c["run8_jz"][leg]) == pytest.approx(sla08_kin["jz"][leg], rel=1e-9)
+        assert c["run8_jz"][leg] == sd.RUN8_JZ[leg]                                     # the same links: unmoved
+        assert c["run8_rod_arm"][leg][1] == pytest.approx(sd.RUN8_ROD_ARM[leg][1], rel=1e-9)   # the knee arm: unmoved
+        assert 0.115 < c["run8_rod_arm"][leg][0] < 0.125 < sd.RUN8_ROD_ARM[leg][0]      # the SLA08 hip's arm: shorter
+    assert list(c["neutral_pose_deg"]) == pytest.approx(sla08_kin["pose_deg"], abs=1e-9)
+    assert list(c["neutral_pose_deg"]) == pytest.approx(st["neutral_pose_deg"], abs=1e-9)
+    assert c["neutral_pose_deg"][0] - sd.NEUTRAL_POSE_DEG[0] == pytest.approx(3.215, abs=1e-3)
+    assert sla08_kin["h"] == pytest.approx(js["inputs"]["neutral_h_m"]) == pytest.approx(0.9396)
+    assert list(c["neutral_jz"]) == pytest.approx(sla08_kin["J"][1], rel=1e-5)
+    for i in (0, 1):
+        for j in (0, 1):
+            assert c["toe_jinv"][i][j] == pytest.approx(sla08_kin["Jinv"][i][j], rel=1e-5, abs=1e-7), (i, j)
+            assert c["toe_jinv"][i][j] == pytest.approx(st["toe_jinv_neutral"][i][j], rel=1e-9)
+    assert list(c["hang_tau_nm"]) == pytest.approx(sla08_kin["tau"], rel=1e-9)
+    assert list(c["hang_tau_nm"]) == pytest.approx([js["hanging"]["tau_hip_nm"], js["hanging"]["tau_knee_nm"]], rel=1e-9)
+    moved = {k for k, v in js["moved_vs_hw1124"].items() if v["moved"]}
+    assert moved == {"run8_rod_arm", "neutral_pose_deg", "neutral_jz", "toe_jinv", "hang_tau_nm"}
+    assert sd.GEOMETRY_CONSTANTS["hw_2026_11_24"]["toe_jinv"] is sd.TOE_JINV                # hw1124: the literals
 
 
 def test_toe_jacobian_inverse_neutral_and_hanging_torque_recomputed_from_sh_kin(hw_kin):
@@ -737,7 +807,54 @@ def test_build_refuses_any_leg_geometry_but_the_measured_legs():
         sd.build_slop_dr(cfg, term, SimpleNamespace(), SimpleNamespace())
     assert sd.build_slop_dr(SimpleNamespace(), term, SimpleNamespace(), linkage) is None    # unarmed: no check at all
     s = sd.build_slop_dr(cfg, term, SimpleNamespace(), HW_LINKAGE_STANDIN)
-    assert isinstance(s, sd.SlopDR) and sd.HW_LEG_GEOMETRY == "hw_2026_11_24"
+    assert isinstance(s, sd.SlopDR) and sd.HW_LEG_GEOMETRY == "hw_2026_11_24" and s.geometry == "hw_2026_11_24"
+    # SLA08 slop PR: the SLA08 plant builds with its own constants, and refuses HOME_HIP (the pot is absolute)
+    sla08 = SimpleNamespace(LEG_GEOMETRY="hw_2026_11_24_sla08")
+    with pytest.raises(ValueError, match="absolute pot"):
+        sd.build_slop_dr(cfg, term, SimpleNamespace(), sla08)
+    s = sd.build_slop_dr(SimpleNamespace(slop_dr=dict(cfg.slop_dr, home_hip_counts=None)), term, SimpleNamespace(), sla08)
+    assert s.geometry == "hw_2026_11_24_sla08" and s._hang == sd.SLA08_HANG_TAU_NM and s._jinv == sd.SLA08_TOE_JINV
+    assert float(s._arm[0][0]) == sd.SLA08_RUN8_ROD_ARM[s.legs[0]][0]
+    with pytest.raises(ValueError, match="no slop constants"):
+        sd.SlopDR(_spec(kv=[5000.0, 5000.0], ratio=[1.0, 1.0], zeta=[0.5, 0.5]), 2, "cpu", 0, legs=sd.LEGS,
+                  linkage=linkage, geometry="legacy")
+
+
+@pytest.mark.parametrize("mount", ["hip_plate", "femur"])
+def test_with_drawn_hip_pins_a_resync_round_trips_each_envs_live_pose_through_its_own_pins(mount):
+    """SLA08 slop PR: with the P6a2 pin draws on, the re-sync's encoder rods, the encoder angles it will give and the
+    physical targets all go through each env's drawn pins, so the action term's target from the re-synced rod (through
+    those pins, ``_apply_pitch_linkage``) is the live pose: no snap. The nominal map would have moved the rods."""
+    n = 8
+    gen = torch.Generator().manual_seed(11)
+    s = _slop(_spec(kv=[2500.0, 10000.0], ratio=[1 / 3, 3.0], zeta=[0.5, 0.5], toe_in=[0.0, 2.0],
+                    home_knee_counts=[0.0, 20.0]), n=n)
+    s.reset(None, None)
+    u0, d0, r0, p0 = linkage.nominal_hip_pins()
+
+    def jitter(x, w):
+        return x + w * (2.0 * torch.rand(n, 6, generator=gen, dtype=torch.float64) - 1.0)
+
+    pins = linkage.HipPins(jitter(u0, 0.03), jitter(d0, 0.04), jitter(r0, 0.006), jitter(p0, 0.03))
+    pin_dr = SimpleNamespace(pins=pins, rows=lambda r: linkage.HipPins(*(t[r] for t in pins)))
+    th_live, tk_live = (x.double() for x in _frame_term(n, mount, gen))
+    term = SimpleNamespace(_hip_rod_len=torch.zeros(n, 6, dtype=torch.float64),
+                           _knee_rod_len=torch.zeros(n, 6, dtype=torch.float64), _hip_pin_dr=pin_dr, knee_mount=mount,
+                           _rod_sync_needed=torch.ones(n, dtype=torch.bool))
+    sync = torch.ones(n, dtype=torch.bool)
+    sync[2] = False
+    s.resync(term, sync, th_live, tk_live, mount)
+    rows = sync.nonzero().flatten()
+    assert torch.equal(term._hip_rod_len[2], torch.zeros(6, dtype=torch.float64))
+    enc_h = linkage.hip_angle_from_length(term._hip_rod_len, pins=pins)                  # the action term's map
+    enc_k = linkage.knee_angle_from_length(term._knee_rod_len, enc_h, mount=mount)
+    ph, pk = s.physical_targets(term, enc_h, enc_k, mount)
+    assert torch.allclose(ph[rows], th_live[rows], atol=2e-6) and torch.allclose(pk[rows], tk_live[rows], atol=2e-6)
+    ah, ak = s.encoder_angles_of(term, th_live, tk_live)                                 # what the rod obs reads
+    assert torch.allclose(ah[rows], enc_h[rows], atol=1e-9) and torch.allclose(ak[rows], enc_k[rows], atol=1e-9)
+    nominal_rod = s.encoder_rods(th_live, tk_live, mount)[0]
+    assert float((nominal_rod - term._hip_rod_len)[rows].abs().min()) > 1e-4             # every leg's pins matter
+    assert int(s.resync_out_of_domain) == 0
 
 
 # =============================================================================== F. the action term, lifted
