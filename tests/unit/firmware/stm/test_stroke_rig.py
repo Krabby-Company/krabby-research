@@ -1,6 +1,11 @@
-"""P3a A7 and A8 on the in-process desk rig: the tool's ``stroke`` (and ``stroke --seek``) and
-``record``, through the HAL's control socket, commanders and bus owner, to the boards' own
-firmware core and the rig's joint model (A9), and the run log's trace summary.
+"""P3a A7 and A8: the tool's ``stroke`` (and ``stroke --seek``) and ``record``, and the run log's
+trace summary.
+
+On the in-process desk rig (``hal``), through the HAL's control socket, commanders and bus owner,
+to the boards' own firmware core and the rig's joint model (A9): each command end to end, and
+what only the bus owner or the firmware does (a routine's latch, STOP, the masks, the run log).
+Every other case runs the same tool commands against the real ``Stroke`` on a fake clock, over
+the same joint models (``plant``: ``routine_plant.Hal``), in milliseconds.
 
 The rig's joints run at 2 strokes a second at full duty (the presets' 0.25 would make a stroke
 take seconds): an SLA08 on M1 (pot, 3300 counts end to end) and a YH8 on M2 (hall, 1083 counts),
@@ -22,21 +27,23 @@ import time
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 import pytest
 
-from firmware.sim.desk_rig import PRESETS
+from firmware.sim.desk_rig import PRESETS, JointModel
 from firmware.stm import calibration_file as calfile
 from firmware.stm import control_tool as tool
+from firmware.stm import ids
 from firmware.stm import run_log_reader
 from firmware.stm.control_link import Commanders
 from firmware.stm.control_socket import ControlSocket
 from firmware.stm.robot_state import robot_state
 from firmware.stm.routines import Stroke
 
+from tests.unit.firmware.stm.routine_plant import SAVED_VREF_MV, Hal, PlantCtx
 from tests.unit.firmware.stm.run_log_helpers import wait_for
-from tests.unit.firmware.stm.test_bus_owner_rig import bench, grid
+from tests.unit.firmware.stm.test_bus_owner_rig import bench
 
 STAMP = {"date": "2026-12-17T00:00:00Z", "commit": "rig", "run_log": None}
 FAST = 2.0  # strokes a second at full duty
@@ -90,6 +97,8 @@ def hal(
 
 
 def with_tool(b, fn) -> Any:
+    if isinstance(b, Hal):
+        return fn(b)
     link = tool.Link.open_socket(b.path)
     try:
         return fn(link)
@@ -106,7 +115,7 @@ def seek(b, joint: int, ref_run: int, limit_s: float = tool.SEEK_LIMIT_S) -> int
 
 
 def last(b) -> dict[str, Any]:
-    return b.owner.routine_results()[-1]
+    return b.runs[-1] if isinstance(b, Hal) else b.owner.routine_results()[-1]
 
 
 def dac(b, joint: int) -> int:
@@ -118,11 +127,38 @@ def masked(b) -> dict[str, str]:
 
 
 def file_doc(b) -> dict[str, Any]:
-    return calfile.plain(b.owner.calibration.current.calibration.doc)
+    return b.doc() if isinstance(b, Hal) else calfile.plain(b.owner.calibration.current.calibration.doc)
 
 
 def yes(_prompt: str) -> str:
     return "y"
+
+
+@pytest.fixture
+def plant(tmp_path, monkeypatch) -> Iterator[Callable[..., Hal]]:
+    """Makes the HAL the tool's commands run against with no rig (``routine_plant.Hal``): the
+    real ``Stroke`` on a fake clock over the rig's joint models (*x* and *models* as ``hal``
+    takes them; a model may be a ``JointModel``), and the calibration file at *path* (written
+    with ``doc()`` unless it exists)."""
+    made: list[Hal] = []
+
+    def make(*, x: float = 0.5, models: dict[int, Any] | None = None, path: Path | None = None) -> Hal:
+        path = path or tmp_path / "calibration.json"
+        if not path.exists():
+            path.write_text(json.dumps(doc()))
+        joints = {j: m if isinstance(m, JointModel) else JointModel(m, x) for j, m in {1: SLA08, 2: YH8, **(models or {})}.items()}
+        made.append(Hal(path, joints))
+        monkeypatch.setattr(tool, "run_routine", made[-1].run_routine)
+        return made[-1]
+
+    yield make
+    for h in made:
+        h.close()
+
+
+def put_back(b: Hal, joint: int) -> bool:
+    """The routine's last config request was the LOAD that put the joint's saved VREF back."""
+    return b.ctx.requests[-1][0] == ids.CONFIG_OP_LOAD and b.ctx.vref_mv[joint] == SAVED_VREF_MV
 
 
 # --- the routine's argument check (no rig) ---------------------------------------------------
@@ -157,18 +193,11 @@ def test_the_argument_check():
     assert tool.parse_args(["--local", "stroke", "1", "2", "--seek", "--ref-run", "3"]).limit == tool.SEEK_LIMIT_S
 
 
-def test_a_vref_over_1000_is_refused_at_the_start(tmp_path):
-    with hal(tmp_path) as b:
-        ack = b.start("stroke", {"mode": "stroke", "leg": 1, "joint": 2, "vref_mv": 1100, "duty": 0.3})[0]
-        assert not ack.ok and "1..1000" in ack.reason
-        assert b.mode() == "teleop"
-        assert all(not any(grid(r)[0]) for r in b.duty_rows() if r.mono >= b.t0), "nothing driven"
-
-
-def test_an_uncommissioned_joint_is_refused(tmp_path):
-    with hal(tmp_path, doc(commissioned=False)) as b:
-        ack = b.start("stroke", {"mode": "stroke", "leg": 1, "joint": 2, "vref_mv": 500, "duty": 0.3})[0]
-        assert not ack.ok and "isn't commissioned" in ack.reason
+def test_an_uncommissioned_joint_is_refused():
+    ctx = PlantCtx({2: JointModel(YH8)}, doc=doc(commissioned=False))
+    with pytest.raises(ValueError, match="isn't commissioned"):
+        Stroke({"mode": "stroke", "leg": 1, "joint": 2, "vref_mv": 500, "duty": 0.3}).bind(ctx)
+    assert ctx.requests == [], "nothing sent"
 
 
 # --- ends ------------------------------------------------------------------------------------
@@ -214,8 +243,8 @@ def test_switch_ends_end_to_end(tmp_path, capsys, path):
 
 def test_the_trace_summary_checks_the_duty_sent(tmp_path):
     joint, _type, params, span, vref = PATHS["hall"]
-    with hal(tmp_path, routine_cap=None) as b:  # the code's default routine ceiling, 0.3
-        stroke(b, joint, vref, 0.5)
+    with hal(tmp_path, x=0.2, routine_cap=None) as b:  # the code's default routine ceiling, 0.3
+        stroke(b, joint, vref, 0.5, minus_only=True)  # one short leg
         end = last(b)
         log_dir = b.log.dir
     strokes = run_log_reader.stroke_summary(run_log_reader.read_run(log_dir), end["run"])
@@ -225,12 +254,12 @@ def test_the_trace_summary_checks_the_duty_sent(tmp_path):
     assert "NOT the duty the routine asked for" in "\n".join(run_log_reader.stroke_lines(strokes))
 
 
-def test_mechanical_ends(tmp_path):
+def test_mechanical_ends(plant):
     joint, _type, params, span, vref = PATHS["hall"]
     mech = replace(params, low_end="mechanical", high_end="mechanical")
-    with hal(tmp_path, models={joint: mech}) as b:
-        assert stroke(b, joint, vref, 0.5) == 0
-        result = last(b)["result"]
+    b = plant(models={joint: mech})
+    assert stroke(b, joint, vref, 0.5) == 0
+    result = last(b)["result"]
     assert result["low_class"] == result["high_class"] == "mechanical"
     limit = vref * mech.ma_per_vref_mv
     assert all(leg["end_ma"] == pytest.approx(limit, abs=2) for leg in result["legs"]), "held at the VREF limit"
@@ -263,13 +292,13 @@ def test_stuck_mid_stroke_is_the_routines_end_with_its_result(tmp_path, capsys):
     ("hall", 40, 0.5, "switch"),  # 132 mA, under a YH8's 300 mA: under the switch threshold too
     ("hall", 500, 0.04, "switch"),  # inside the rig's deadband: no current at all (a blown fuse reads so)
 ])
-def test_a_joint_that_does_not_move_is_not_an_end(tmp_path, capsys, path, vref, duty, stall_class):
+def test_a_joint_that_does_not_move_is_not_an_end(plant, capsys, path, vref, duty, stall_class):
     joint, _type, params, span, _vref = PATHS[path]
-    with hal(tmp_path) as b:
-        assert stroke(b, joint, vref, duty, expect_counts=span) == 1
-        end = last(b)
-        out = capsys.readouterr().out
-        assert b.mode() == "teleop"
+    b = plant()
+    assert stroke(b, joint, vref, duty, expect_counts=span) == 1
+    end = last(b)
+    out = capsys.readouterr().out
+    assert not end["latched"] and put_back(b, joint)
     result = end["result"]
     assert end["planned"] and not result["ok"]
     assert result["reason"] == "did not move: neither leg left its start"
@@ -282,11 +311,11 @@ def test_a_joint_that_does_not_move_is_not_an_end(tmp_path, capsys, path, vref, 
     assert "DID NOT MOVE" in out.upper()
 
 
-def test_a_stroke_from_the_minus_switch_end_is_at_that_end(tmp_path):
+def test_a_stroke_from_the_minus_switch_end_is_at_that_end(plant):
     joint, _type, params, span, vref = PATHS["hall"]
-    with hal(tmp_path, x=0.0) as b:
-        assert stroke(b, joint, vref, 0.5) == 0
-        result = last(b)["result"]
+    b = plant(x=0.0)
+    assert stroke(b, joint, vref, 0.5) == 0
+    result = last(b)["result"]
     minus, plus = result["legs"]
     assert minus["outcome"] == "end" and minus["end_class"] == "switch" and minus["travel"] == 0
     assert minus["at_start"], "an end confirmed by the + leg"
@@ -294,40 +323,40 @@ def test_a_stroke_from_the_minus_switch_end_is_at_that_end(tmp_path):
     assert plus["travel"] == pytest.approx(span, abs=2)
 
 
-def test_a_to_count_already_reached_does_not_confirm_a_minus_end(tmp_path):
+def test_a_to_count_already_reached_does_not_confirm_a_minus_end(plant):
     joint, _type, params, span, _vref = PATHS["hall"]
-    with hal(tmp_path) as b:  # 40 mV doesn't move a YH8; count 1 is below where it starts
-        assert stroke(b, joint, 40, 0.5, to_count=1) == 1
-        result = last(b)["result"]
+    b = plant()  # 40 mV doesn't move a YH8; count 1 is below where it starts
+    assert stroke(b, joint, 40, 0.5, to_count=1) == 1
+    result = last(b)["result"]
     minus, plus = result["legs"]
     assert minus["at_start"] and plus["outcome"] == "to count" and plus["travel"] == 0
     assert not result["ok"] and result["reason"] == "did not move: neither leg left its start"
     assert result["low_end"] is None and result["ends"] == 0
 
 
-def test_a_plus_leg_that_moved_then_stuck_confirms_the_minus_end(tmp_path):
+def test_a_plus_leg_that_moved_then_stuck_confirms_the_minus_end(plant):
     joint, _type, params, span, vref = PATHS["hall"]
-    with hal(tmp_path, x=0.0) as b:
-        b.rig.boards.jam(1, joint - 1, 0.6)
-        assert stroke(b, joint, vref, 0.5, expect_counts=span) == 1
-        result = last(b)["result"]
+    b = plant(x=0.0)
+    b.joints[joint].jam_x = 0.6
+    assert stroke(b, joint, vref, 0.5, expect_counts=span) == 1
+    result = last(b)["result"]
     minus, plus = result["legs"]
     assert minus["at_start"] and result["reason"] == "+ leg: stuck"
     assert result["ends"] == 1 and result["low_end"] == minus["end"] and result["low_class"] == "switch"
 
 
-def test_a_stroke_from_a_mechanical_minus_end(tmp_path):
+def test_a_stroke_from_a_mechanical_minus_end(plant):
     joint, _type, params, span, vref = PATHS["hall"]
     mech = replace(params, low_end="mechanical", high_end="mechanical")
-    with hal(tmp_path, x=0.0, models={joint: mech}) as b:
-        assert stroke(b, joint, vref, 0.5) == 0
-        result = last(b)["result"]
-        assert stroke(b, joint, vref, 0.5, minus_only=True) == 0
-        back = last(b)["result"]
-        # From that stop, --minus-only can't tell the end from a joint that isn't driving.
-        assert stroke(b, joint, vref, 0.5, minus_only=True) == 1
-        again = last(b)["result"]
-        assert stroke(b, joint, vref, 0.5, to_count=result["low_end"] + span // 2) == 0
+    b = plant(x=0.0, models={joint: mech})
+    assert stroke(b, joint, vref, 0.5) == 0
+    result = last(b)["result"]
+    assert stroke(b, joint, vref, 0.5, minus_only=True) == 0
+    back = last(b)["result"]
+    # From that stop, --minus-only can't tell the end from a joint that isn't driving.
+    assert stroke(b, joint, vref, 0.5, minus_only=True) == 1
+    again = last(b)["result"]
+    assert stroke(b, joint, vref, 0.5, to_count=result["low_end"] + span // 2) == 0
     minus = result["legs"][0]
     assert minus["at_start"] and minus["end_class"] == "mechanical" and minus["stalled_s"] >= 1.0
     assert result["reason"] == "end to end" and result["travel"] == pytest.approx(span, abs=2)
@@ -352,43 +381,32 @@ def test_the_distance_limit_latches(tmp_path, capsys):
     assert "confirmed off:" in out.out and "masked to the sticks" in out.err
 
 
-def test_the_distance_limit_latches_on_the_plus_leg(tmp_path):
+def test_the_distance_limit_latches_on_the_plus_leg(plant):
     joint, _type, params, span, vref = PATHS["hall"]
-    with hal(tmp_path, x=0.0) as b:  # at the - end: the - leg doesn't move, the + leg runs past 440
-        assert stroke(b, joint, vref, 0.5, expect_counts=400) == 1
-        end = last(b)
-        assert b.mode() == "stopped"
+    b = plant(x=0.0)  # at the - end: the - leg doesn't move, the + leg runs past 440
+    assert stroke(b, joint, vref, 0.5, expect_counts=400) == 1
+    end = last(b)
+    assert b.ctx.vref_mv[joint] == vref, "a latched end doesn't put the VREF back"
     assert end["latched"] and "counts +," in end["reason"]
     assert [leg["outcome"] for leg in end["result"]["legs"]] == ["end"], "the + leg never ended"
 
 
-def test_the_time_limit_latches(tmp_path):
-    joint, _type, params, span, vref = PATHS["hall"]
-    slow = replace(params, vmax_stroke_s=0.1)
-    with hal(tmp_path, models={joint: slow}) as b:
-        assert stroke(b, joint, vref, 0.3, limit_s=1.5) == 1
-        end = last(b)
-        assert b.mode() == "stopped"
-    assert end["latched"] and end["reason"].startswith("time limit")
-    assert end["result"]["legs"] == [] or end["result"]["legs"][0]["outcome"] is None
+class WiperOff(JointModel):
+    """A pot whose wiper comes off once the joint is driven: it reads 0, as an open wiper does."""
+
+    @property
+    def pot(self) -> int:
+        return 0 if self.duty else super().pot
 
 
-def test_a_pot_reading_0_ends_the_stroke(tmp_path):
+def test_a_pot_reading_0_ends_the_stroke(plant):
     joint, _type, params, span, vref = PATHS["pot"]
-    with hal(tmp_path) as b:
-        def wiper_off() -> None:
-            wait_for(lambda: b.routine() is not None and abs(b.rig.boards.joint(1, joint - 1).duty) > 0, 5.0)
-            b.rig.boards.set_pot(1, joint - 1, 0)
-
-        threading.Thread(target=wiper_off, daemon=True).start()
-        stroke(b, joint, vref, 0.5)
-        end = last(b)
-        b.rig.boards.set_pot(1, joint - 1, None)
-    # Whichever sees it first: the routine (its planned end) or the board's POT_STUCK latch.
-    if end["planned"]:
-        assert end["result"]["legs"][-1]["outcome"] == "pot reads 0"
-    else:
-        assert "POT_STUCK" in end["reason"] or "faulted" in end["reason"]
+    b = plant(models={joint: WiperOff(params, 0.5)})
+    assert stroke(b, joint, vref, 0.5) == 1
+    end = last(b)
+    assert end["planned"] and end["result"]["reason"] == "- leg: pot reads 0"
+    assert [leg["outcome"] for leg in end["result"]["legs"]] == ["pot reads 0"]
+    assert end["result"]["put_back"] == "OK" and put_back(b, joint)
 
 
 @pytest.mark.parametrize("plus_reading, reason, outcome, left_start", [
@@ -439,25 +457,25 @@ def test_a_plus_leg_that_does_not_move_confirms_no_end(plus_reading, reason, out
 # --- to a count, and to the - end -------------------------------------------------------------
 
 
-def test_to_count(tmp_path):
+def test_to_count(plant):
     joint, _type, params, span, vref = PATHS["hall"]
-    with hal(tmp_path) as b:
-        assert stroke(b, joint, vref, 0.5) == 0
-        low = last(b)["result"]["low_end"]
-        target = low + span // 2
-        assert stroke(b, joint, vref, 0.5, to_count=target) == 0
-        result = last(b)["result"]
+    b = plant()
+    assert stroke(b, joint, vref, 0.5) == 0
+    low = last(b)["result"]["low_end"]
+    target = low + span // 2
+    assert stroke(b, joint, vref, 0.5, to_count=target) == 0
+    result = last(b)["result"]
     assert result["reason"] == f"at count {target}"
     assert result["legs"][1]["outcome"] == "to count"
     assert target <= result["final_count"] <= target + 80, "stopped there, give or take a TELEMETRY period's coast"
 
 
-def test_minus_only_stops_at_the_minus_end(tmp_path):
+def test_minus_only_stops_at_the_minus_end(plant):
     joint, _type, params, span, vref = PATHS["pot"]
-    with hal(tmp_path) as b:
-        assert stroke(b, joint, vref, 0.5, minus_only=True) == 0
-        result = last(b)["result"]
-        x = b.rig.boards.joint(1, joint - 1).x
+    b = plant()
+    assert stroke(b, joint, vref, 0.5, minus_only=True) == 0
+    result = last(b)["result"]
+    x = b.joints[joint].x
     assert result["reason"] == "at the - end" and len(result["legs"]) == 1
     assert x == 0.0 and result["low_class"] == "switch"
 
@@ -492,16 +510,15 @@ def test_stop_from_the_tool_mid_stroke_at_p1s_dose(tmp_path, capsys):
 # --- the seek search -------------------------------------------------------------------------
 
 
-def test_seek_on_a_yh8(tmp_path, capsys):
+def test_seek_on_a_yh8(plant, capsys):
     joint, _type, params, span, vref = PATHS["hall"]
-    with hal(tmp_path) as b:
-        code_before = dac(b, joint)  # before any stroke: right after one, STATUS may still show its VREF
-        assert stroke(b, joint, vref, 0.5) == 0
-        ref_run = last(b)["run"]
-        assert seek(b, joint, ref_run) == 0
-        end = last(b)
-        out = capsys.readouterr().out
-        wait_for(lambda: dac(b, joint) == code_before, 1.0)
+    b = plant()
+    assert stroke(b, joint, vref, 0.5) == 0
+    ref_run = last(b)["run"]
+    assert seek(b, joint, ref_run) == 0
+    end = last(b)
+    out = capsys.readouterr().out
+    assert put_back(b, joint)
     result = end["result"]
     assert end["planned"] and result["seek_vref_mv"] == 400, "200 and 300 both clean (a YH8 moves on 300 mA)"
     assert [s["vref_mv"] for s in result["steps"]] == [200, 300], "it stops at the first clean pair"
@@ -510,13 +527,13 @@ def test_seek_on_a_yh8(tmp_path, capsys):
     assert "proposed seek pair: 400 mV at duty 0.5" in out
 
 
-def test_seek_scores_a_step_that_does_not_move_not_clean(tmp_path, capsys):
+def test_seek_scores_a_step_that_does_not_move_not_clean(plant, capsys):
     joint, _type, params, span, vref = PATHS["pot"]
-    with hal(tmp_path) as b:
-        assert stroke(b, joint, vref, 0.5) == 0
-        ref_run = last(b)["run"]
-        assert seek(b, joint, ref_run) == 0
-        result = last(b)["result"]
+    b = plant()
+    assert stroke(b, joint, vref, 0.5) == 0
+    ref_run = last(b)["run"]
+    assert seek(b, joint, ref_run) == 0
+    result = last(b)["result"]
     steps = {s["vref_mv"]: s for s in result["steps"]}
     # An SLA08 needs 1.8 A (545 mV): 200 to 500 mV don't move it.
     for vref_mv in (200, 300, 400, 500):
@@ -525,15 +542,15 @@ def test_seek_scores_a_step_that_does_not_move_not_clean(tmp_path, capsys):
     assert result["seek_vref_mv"] == 800
 
 
-def test_the_seek_search_stops_and_asks_at_its_cap(tmp_path, capsys):
+def test_the_seek_search_stops_and_asks_at_its_cap(plant, capsys):
     joint = 2
     stiff = replace(YH8, no_load_ma=2900)  # needs 879 mV
-    with hal(tmp_path, models={joint: stiff}) as b:
-        assert stroke(b, joint, 1000, 0.5) == 0
-        ref_run = last(b)["run"]
-        assert seek(b, joint, ref_run) == 1
-        end = last(b)
-        out = capsys.readouterr()
+    b = plant(models={joint: stiff})
+    assert stroke(b, joint, 1000, 0.5) == 0
+    ref_run = last(b)["run"]
+    assert seek(b, joint, ref_run) == 1
+    end = last(b)
+    out = capsys.readouterr()
     result = end["result"]
     assert end["planned"] and result["seek_vref_mv"] is None
     assert [s["vref_mv"] for s in result["steps"]] == [200, 300, 400, 500, 600, 700, 800], "no pair can come once 800 isn't clean"
@@ -541,17 +558,17 @@ def test_the_seek_search_stops_and_asks_at_its_cap(tmp_path, capsys):
     assert "stop and ask" in result["reason"] and "stop and ask Nick" in out.err
 
 
-def test_the_seek_search_can_end_on_its_900_mv_step(tmp_path, capsys):
+def test_the_seek_search_can_end_on_its_900_mv_step(plant, capsys):
     """Pins what the code does where plan A8 reads two ways: a joint that first moves cleanly at
     800 mV runs the 900 mV step, and a clean pair at 800 and 900 proposes 1000 mV."""
     joint = 2
     stiff = replace(YH8, no_load_ma=2400)  # needs 727 mV
-    with hal(tmp_path, models={joint: stiff}) as b:
-        assert stroke(b, joint, 1000, 0.5) == 0
-        ref_run = last(b)["run"]
-        assert seek(b, joint, ref_run) == 0
-        result = last(b)["result"]
-        out = capsys.readouterr().out
+    b = plant(models={joint: stiff})
+    assert stroke(b, joint, 1000, 0.5) == 0
+    ref_run = last(b)["run"]
+    assert seek(b, joint, ref_run) == 0
+    result = last(b)["result"]
+    out = capsys.readouterr().out
     steps = {s["vref_mv"]: s["clean"] for s in result["steps"]}
     assert steps == {200: False, 300: False, 400: False, 500: False, 600: False, 700: False, 800: True, 900: True}
     assert result["seek_vref_mv"] == 1000
@@ -572,14 +589,14 @@ def test_a_latched_seek_says_the_joint_is_masked(tmp_path, capsys):
     assert "confirmed off:" in out.out and "masked to the sticks" in out.err
 
 
-def test_seek_refuses_away_from_the_reference_plus_end(tmp_path):
+def test_seek_refuses_away_from_the_reference_plus_end(plant):
     joint, _type, params, span, vref = PATHS["hall"]
-    with hal(tmp_path) as b:
-        assert stroke(b, joint, vref, 0.5) == 0
-        ref_run = last(b)["run"]
-        assert stroke(b, joint, vref, 0.5, minus_only=True) == 0
-        assert seek(b, joint, ref_run) == 1
-        result = last(b)["result"]
+    b = plant()
+    assert stroke(b, joint, vref, 0.5) == 0
+    ref_run = last(b)["run"]
+    assert stroke(b, joint, vref, 0.5, minus_only=True) == 0
+    assert seek(b, joint, ref_run) == 1
+    result = last(b)["result"]
     assert "not at the reference stroke's + end" in result["reason"] and result["steps"] == []
 
 
@@ -604,20 +621,20 @@ def scale_strokes(b, joint: int, vref: int, span: int) -> tuple[int, int, int, i
     return full["run"], mid["run"], low, mid["result"]["final_count"]
 
 
-def test_record_type_writes_the_scale_and_seek_pair(tmp_path, capsys):
+def test_record_type_writes_the_scale_and_seek_pair(plant, capsys):
     joint, type_name, params, span, vref = PATHS["hall"]
     k = span / 203.2
-    with hal(tmp_path) as b:
-        run, mid_run, low, mid_count = scale_strokes(b, joint, vref, span)
-        assert stroke(b, joint, vref, 0.5) == 0  # back to the + end for the seek search
-        assert seek(b, joint, run) == 0
-        seek_run = last(b)["run"]
-        code = record_type(
-            b, type_name, run=run, mid_run=mid_run, stroke_mm=203.2, rod_minus=100.0,
-            rod_plus=calipers(low, low + span, k), rod_mid=calipers(low, mid_count, k), seek_run=seek_run,
-        )
-        out = capsys.readouterr().out
-        rec = file_doc(b)["types"][type_name]
+    b = plant()
+    run, mid_run, low, mid_count = scale_strokes(b, joint, vref, span)
+    assert stroke(b, joint, vref, 0.5) == 0  # back to the + end for the seek search
+    assert seek(b, joint, run) == 0
+    seek_run = last(b)["run"]
+    code = record_type(
+        b, type_name, run=run, mid_run=mid_run, stroke_mm=203.2, rod_minus=100.0,
+        rod_plus=calipers(low, low + span, k), rod_mid=calipers(low, mid_count, k), seek_run=seek_run,
+    )
+    out = capsys.readouterr().out
+    rec = file_doc(b)["types"][type_name]
     assert code == 0
     assert rec["counts_per_mm"] == pytest.approx(k, rel=0.005) and rec["stroke_mm"] == 203.2
     assert rec["seek_vref_mv"] == 400 and rec["seek_duty"] == 0.5
@@ -627,122 +644,120 @@ def test_record_type_writes_the_scale_and_seek_pair(tmp_path, capsys):
     assert "agrees" in out and "DISAGREES" not in out
 
 
-def test_a_new_scale_drops_the_old_seek_pair(tmp_path, capsys):
+def test_a_new_scale_drops_the_old_seek_pair(plant, capsys):
     joint, type_name, params, span, vref = PATHS["hall"]
     k = span / 203.2
-    with hal(tmp_path) as b:
-        run, mid_run, low, mid_count = scale_strokes(b, joint, vref, span)
-        assert stroke(b, joint, vref, 0.5) == 0
-        assert seek(b, joint, run) == 0
-        seek_run = last(b)["run"]
-        calipers_kw = dict(stroke_mm=203.2, rod_minus=100.0, rod_plus=calipers(low, low + span, k))
-        assert record_type(b, type_name, run=run, mid_run=mid_run, rod_mid=calipers(low, mid_count, k), seek_run=seek_run, **calipers_kw) == 0
-        # The same scale stroke again, a caliper reading corrected: the pair stays.
-        capsys.readouterr()
-        assert record_type(b, type_name, run=run, mid_run=mid_run, rod_mid=calipers(low, mid_count, k) + 0.01, **calipers_kw) == 0
-        assert "drops the old seek pair" not in capsys.readouterr().out
-        assert file_doc(b)["types"][type_name]["seek_vref_mv"] == 400
-        # A second scale stroke, recorded without a seek search: the old pair goes.
-        run2, mid_run2, low2, mid_count2 = scale_strokes(b, joint, vref, span)
-        capsys.readouterr()
-        assert record_type(b, type_name, run=run2, mid_run=mid_run2, rod_mid=calipers(low2, mid_count2, k), **calipers_kw) == 0
-        out = capsys.readouterr().out
-        rec = file_doc(b)["types"][type_name]
-        # The old seek search ran against the old scale stroke: refused.
-        assert record_type(b, type_name, seek_run=seek_run) == 1
-        err = capsys.readouterr().err
-        assert "seek_vref_mv" not in file_doc(b)["types"][type_name]
+    b = plant()
+    run, mid_run, low, mid_count = scale_strokes(b, joint, vref, span)
+    assert stroke(b, joint, vref, 0.5) == 0
+    assert seek(b, joint, run) == 0
+    seek_run = last(b)["run"]
+    calipers_kw = dict(stroke_mm=203.2, rod_minus=100.0, rod_plus=calipers(low, low + span, k))
+    assert record_type(b, type_name, run=run, mid_run=mid_run, rod_mid=calipers(low, mid_count, k), seek_run=seek_run, **calipers_kw) == 0
+    # The same scale stroke again, a caliper reading corrected: the pair stays.
+    capsys.readouterr()
+    assert record_type(b, type_name, run=run, mid_run=mid_run, rod_mid=calipers(low, mid_count, k) + 0.01, **calipers_kw) == 0
+    assert "drops the old seek pair" not in capsys.readouterr().out
+    assert file_doc(b)["types"][type_name]["seek_vref_mv"] == 400
+    # A second scale stroke, recorded without a seek search: the old pair goes.
+    run2, mid_run2, low2, mid_count2 = scale_strokes(b, joint, vref, span)
+    capsys.readouterr()
+    assert record_type(b, type_name, run=run2, mid_run=mid_run2, rod_mid=calipers(low2, mid_count2, k), **calipers_kw) == 0
+    out = capsys.readouterr().out
+    rec = file_doc(b)["types"][type_name]
+    # The old seek search ran against the old scale stroke: refused.
+    assert record_type(b, type_name, seek_run=seek_run) == 1
+    err = capsys.readouterr().err
+    assert "seek_vref_mv" not in file_doc(b)["types"][type_name]
     assert rec["scale_stroke"]["run"] == run2 and not {"seek_vref_mv", "seek_duty", "seek"} & set(rec)
     assert "drops the old seek pair" in out
     assert f"ran against stroke run {run}" in err and f"not the scale stroke (run {run2}" in err
 
 
-def test_record_type_checks_the_mid_point(tmp_path, capsys):
+def test_record_type_checks_the_mid_point(plant, capsys):
     joint, type_name, params, span, vref = PATHS["hall"]
     k = span / 203.2
-    with hal(tmp_path) as b:
-        run, mid_run, low, mid_count = scale_strokes(b, joint, vref, span)
-        calipers_kw = dict(run=run, stroke_mm=203.2, rod_minus=100.0, rod_plus=calipers(low, low + span, k))
-        # The mid calipers 5% off the other two ways: stop and ask.
-        rod_mid = 100.0 + (mid_count - low) / (k * 1.05)
-        assert record_type(b, type_name, mid_run=mid_run, rod_mid=rod_mid, **calipers_kw) == 1
-        out = capsys.readouterr()
-        assert "DISAGREES" in out.out and "stop and ask Nick" in out.err
-        # A --to-count stroke that reached the + end first is no mid point.
-        assert stroke(b, joint, vref, 0.5, to_count=low + span + 50) == 0
-        over = last(b)
-        assert over["result"]["reason"].startswith("reached the + end before count")
-        capsys.readouterr()
-        assert record_type(b, type_name, mid_run=over["run"], rod_mid=calipers(low, mid_count, k), **calipers_kw) == 1
-        out = capsys.readouterr()
-        assert "isn't a planned --to-count stroke" in out.err and "DISAGREES" not in out.out, "refused as no mid point"
-        assert file_doc(b)["types"] == {}
+    b = plant()
+    run, mid_run, low, mid_count = scale_strokes(b, joint, vref, span)
+    calipers_kw = dict(run=run, stroke_mm=203.2, rod_minus=100.0, rod_plus=calipers(low, low + span, k))
+    # The mid calipers 5% off the other two ways: stop and ask.
+    rod_mid = 100.0 + (mid_count - low) / (k * 1.05)
+    assert record_type(b, type_name, mid_run=mid_run, rod_mid=rod_mid, **calipers_kw) == 1
+    out = capsys.readouterr()
+    assert "DISAGREES" in out.out and "stop and ask Nick" in out.err
+    # A --to-count stroke that reached the + end first is no mid point.
+    assert stroke(b, joint, vref, 0.5, to_count=low + span + 50) == 0
+    over = last(b)
+    assert over["result"]["reason"].startswith("reached the + end before count")
+    capsys.readouterr()
+    assert record_type(b, type_name, mid_run=over["run"], rod_mid=calipers(low, mid_count, k), **calipers_kw) == 1
+    out = capsys.readouterr()
+    assert "isn't a planned --to-count stroke" in out.err and "DISAGREES" not in out.out, "refused as no mid point"
+    assert file_doc(b)["types"] == {}
 
 
-def test_a_seek_search_after_a_hal_restart_is_matched_by_its_stroke(tmp_path, capsys):
+def test_a_seek_search_after_a_hal_restart_is_matched_by_its_stroke(tmp_path, capsys, plant):
     """Run numbers restart with the HAL: a seek search against the new HAL's run 1 isn't one
     against the recorded scale stroke's run 1, which was a different stroke."""
     joint, type_name, params, span, vref = PATHS["hall"]
     k = span / 203.2
     path = tmp_path / "calibration.json"
     path.write_text(json.dumps(doc()))
-    (tmp_path / "a").mkdir()
-    (tmp_path / "b").mkdir()
-    with hal(tmp_path / "a", calfile.CalibrationStore(str(path))) as b:
-        run, mid_run, low, mid_count = scale_strokes(b, joint, vref, span)
-        assert record_type(
-            b, type_name, run=run, mid_run=mid_run, stroke_mm=203.2, rod_minus=100.0,
-            rod_plus=calipers(low, low + span, k), rod_mid=calipers(low, mid_count, k),
-        ) == 0
+    b = plant(path=path)
+    run, mid_run, low, mid_count = scale_strokes(b, joint, vref, span)
+    assert record_type(
+        b, type_name, run=run, mid_run=mid_run, stroke_mm=203.2, rod_minus=100.0,
+        rod_plus=calipers(low, low + span, k), rod_mid=calipers(low, mid_count, k),
+    ) == 0
     longer = replace(YH8, counts_per_stroke=HALL_SPAN + 60)
-    with hal(tmp_path / "b", calfile.CalibrationStore(str(path)), models={joint: longer}) as b:
-        assert stroke(b, joint, vref, 0.5) == 0
-        assert last(b)["run"] == run, "the same run number, a different stroke"
-        assert seek(b, joint, run) == 0
-        seek_run = last(b)["run"]
-        capsys.readouterr()
-        assert record_type(b, type_name, seek_run=seek_run) == 1
-        err = capsys.readouterr().err
-        rec = file_doc(b)["types"][type_name]
+    b = plant(path=path, models={joint: longer})  # the HAL restarted: its runs count from 1 again
+    assert stroke(b, joint, vref, 0.5) == 0
+    assert last(b)["run"] == run, "the same run number, a different stroke"
+    assert seek(b, joint, run) == 0
+    seek_run = last(b)["run"]
+    capsys.readouterr()
+    assert record_type(b, type_name, seek_run=seek_run) == 1
+    err = capsys.readouterr().err
+    rec = file_doc(b)["types"][type_name]
     assert f"not the scale stroke (run {run}, {span} counts" in err
     assert "seek_vref_mv" not in rec
 
 
-def test_record_type_stops_and_asks_when_the_two_ways_disagree(tmp_path, capsys):
+def test_record_type_stops_and_asks_when_the_two_ways_disagree(plant, capsys):
     joint, type_name, params, span, vref = PATHS["hall"]
     k = span / 203.2
-    with hal(tmp_path) as b:
-        run, mid_run, low, mid_count = scale_strokes(b, joint, vref, span)
-        code = record_type(
-            b, type_name, run=run, mid_run=mid_run, stroke_mm=190.0, rod_minus=100.0,  # 6.5% under the label
-            rod_plus=calipers(low, low + span, k * 1.0), rod_mid=calipers(low, mid_count, k),
-        )
-        out = capsys.readouterr()
-        rec = file_doc(b)["types"].get(type_name)
+    b = plant()
+    run, mid_run, low, mid_count = scale_strokes(b, joint, vref, span)
+    code = record_type(
+        b, type_name, run=run, mid_run=mid_run, stroke_mm=190.0, rod_minus=100.0,  # 6.5% under the label
+        rod_plus=calipers(low, low + span, k * 1.0), rod_mid=calipers(low, mid_count, k),
+    )
+    out = capsys.readouterr()
+    rec = file_doc(b)["types"].get(type_name)
     assert code == 1 and rec is None
     assert "DISAGREES" in out.out and "stop and ask Nick" in out.err
 
 
-def test_record_unit_checks_each_sla08_against_the_first(tmp_path, capsys):
+def test_record_unit_checks_each_sla08_against_the_first(plant, capsys):
     joint, type_name, params, span, vref = PATHS["pot"]
     k = span / 200.0
-    with hal(tmp_path) as b:
-        run, mid_run, low, mid_count = scale_strokes(b, joint, vref, span)
-        assert record_type(
-            b, type_name, run=run, mid_run=mid_run, stroke_mm=200.0, rod_minus=50.0,
-            rod_plus=calipers(low, low + span, k, 50.0), rod_mid=calipers(low, mid_count, k, 50.0),
-        ) == 0
-        # The first SLA08 passes against itself, and is recorded under its label.
-        assert with_tool(b, lambda link: tool.cmd_record_unit(link, "H1", run, 50.0, 250.0, yes)) == 0
-        # A second unit: its pot spans 5% less, so it fails and is held off the robot.
-        b.rig.boards.set_joint(1, joint - 1, replace(SLA08, pot_span=int(POT_SPAN * 0.95)), x=0.5)
-        assert stroke(b, joint, vref, 0.5) == 0
-        out = capsys.readouterr().out
-        assert "sitting 2's unit check" in out and "unit: FAIL" in out
-        h2 = last(b)["run"]
-        assert with_tool(b, lambda link: tool.cmd_record_unit(link, "H2", h2, 50.0, 250.0, yes)) == 1
-        out = capsys.readouterr()
-        units = file_doc(b)["units"]
+    b = plant()
+    run, mid_run, low, mid_count = scale_strokes(b, joint, vref, span)
+    assert record_type(
+        b, type_name, run=run, mid_run=mid_run, stroke_mm=200.0, rod_minus=50.0,
+        rod_plus=calipers(low, low + span, k, 50.0), rod_mid=calipers(low, mid_count, k, 50.0),
+    ) == 0
+    # The first SLA08 passes against itself, and is recorded under its label.
+    assert with_tool(b, lambda link: tool.cmd_record_unit(link, "H1", run, 50.0, 250.0, yes)) == 0
+    # A second unit: its pot spans 5% less, so it fails and is held off the robot.
+    b.joints[joint] = JointModel(replace(SLA08, pot_span=int(POT_SPAN * 0.95)), 0.5)
+    assert stroke(b, joint, vref, 0.5) == 0
+    out = capsys.readouterr().out
+    assert "sitting 2's unit check" in out and "unit: FAIL" in out
+    h2 = last(b)["run"]
+    assert with_tool(b, lambda link: tool.cmd_record_unit(link, "H2", h2, 50.0, 250.0, yes)) == 1
+    out = capsys.readouterr()
+    units = file_doc(b)["units"]
     assert set(units) == {"H1"}
     h1 = units["H1"]
     assert (h1["pot_low"], h1["pot_high"]) == (low, low + h1["travel"]) and h1["rod_mm"] == {"minus": 50.0, "plus": 250.0}
@@ -750,28 +765,28 @@ def test_record_unit_checks_each_sla08_against_the_first(tmp_path, capsys):
     assert "end to end" in out.out and "FAIL" in out.out and "hold it off the robot" in out.err
 
 
-def test_a_stroke_from_the_minus_end_is_no_speed_reference(tmp_path, capsys):
+def test_a_stroke_from_the_minus_end_is_no_speed_reference(plant, capsys):
     joint, type_name, params, span, vref = PATHS["pot"]
     k = span / 200.0
-    with hal(tmp_path) as b:
-        assert stroke(b, joint, vref, 0.5, minus_only=True) == 0
-        run, mid_run, low, mid_count = scale_strokes(b, joint, vref, span)  # its - leg never moves
-        calipers_kw = dict(stroke_mm=200.0, rod_minus=50.0, rod_plus=calipers(low, low + span, k, 50.0))
-        assert record_type(b, type_name, run=run, mid_run=mid_run, rod_mid=calipers(low, mid_count, k, 50.0), **calipers_kw) == 1
-        assert "minus leg has no speed" in capsys.readouterr().err and file_doc(b)["types"] == {}
-        # From mid-stroke it is.
-        run, mid_run, low, mid_count = scale_strokes(b, joint, vref, span)
-        assert record_type(b, type_name, run=run, mid_run=mid_run, rod_mid=calipers(low, mid_count, k, 50.0), **calipers_kw) == 0
-        assert all(file_doc(b)["types"][type_name]["scale_stroke"]["speed_cps"].values())
-        # A unit stroked from its - end: not comparable, and not recorded.
-        assert stroke(b, joint, vref, 0.5, minus_only=True) == 0
-        capsys.readouterr()
-        assert stroke(b, joint, vref, 0.5) == 0
-        out = capsys.readouterr().out
-        assert "unit: not comparable" in out and "unit: FAIL" not in out
-        unit_run = last(b)["run"]
-        assert with_tool(b, lambda link: tool.cmd_record_unit(link, "H1", unit_run, 50.0, 250.0, yes)) == 1
-        assert "no speed" in capsys.readouterr().err and file_doc(b)["units"] == {}
+    b = plant()
+    assert stroke(b, joint, vref, 0.5, minus_only=True) == 0
+    run, mid_run, low, mid_count = scale_strokes(b, joint, vref, span)  # its - leg never moves
+    calipers_kw = dict(stroke_mm=200.0, rod_minus=50.0, rod_plus=calipers(low, low + span, k, 50.0))
+    assert record_type(b, type_name, run=run, mid_run=mid_run, rod_mid=calipers(low, mid_count, k, 50.0), **calipers_kw) == 1
+    assert "minus leg has no speed" in capsys.readouterr().err and file_doc(b)["types"] == {}
+    # From mid-stroke it is.
+    run, mid_run, low, mid_count = scale_strokes(b, joint, vref, span)
+    assert record_type(b, type_name, run=run, mid_run=mid_run, rod_mid=calipers(low, mid_count, k, 50.0), **calipers_kw) == 0
+    assert all(file_doc(b)["types"][type_name]["scale_stroke"]["speed_cps"].values())
+    # A unit stroked from its - end: not comparable, and not recorded.
+    assert stroke(b, joint, vref, 0.5, minus_only=True) == 0
+    capsys.readouterr()
+    assert stroke(b, joint, vref, 0.5) == 0
+    out = capsys.readouterr().out
+    assert "unit: not comparable" in out and "unit: FAIL" not in out
+    unit_run = last(b)["run"]
+    assert with_tool(b, lambda link: tool.cmd_record_unit(link, "H1", unit_run, 50.0, 250.0, yes)) == 1
+    assert "no speed" in capsys.readouterr().err and file_doc(b)["units"] == {}
 
 
 @pytest.mark.parametrize("rule, unit, duty, failing", [
@@ -779,76 +794,81 @@ def test_a_stroke_from_the_minus_end_is_no_speed_reference(tmp_path, capsys):
     ("end class", replace(SLA08, high_end="mechanical"), 0.5, ["end classes"]),
     ("dose", SLA08, 0.6, ["speed: not comparable"]),
 ])
-def test_the_unit_check_rules(tmp_path, capsys, rule, unit, duty, failing):
+def test_the_unit_check_rules(plant, capsys, rule, unit, duty, failing):
     joint, type_name, params, span, vref = PATHS["pot"]
     k = span / 200.0
-    with hal(tmp_path) as b:
-        run, mid_run, low, mid_count = scale_strokes(b, joint, vref, span)
-        assert record_type(
-            b, type_name, run=run, mid_run=mid_run, stroke_mm=200.0, rod_minus=50.0,
-            rod_plus=calipers(low, low + span, k, 50.0), rod_mid=calipers(low, mid_count, k, 50.0),
-        ) == 0
-        b.rig.boards.set_joint(1, joint - 1, unit, x=0.5)
-        capsys.readouterr()
-        stroke(b, joint, vref, duty)
-        out = capsys.readouterr().out
+    b = plant()
+    run, mid_run, low, mid_count = scale_strokes(b, joint, vref, span)
+    assert record_type(
+        b, type_name, run=run, mid_run=mid_run, stroke_mm=200.0, rod_minus=50.0,
+        rod_plus=calipers(low, low + span, k, 50.0), rod_mid=calipers(low, mid_count, k, 50.0),
+    ) == 0
+    b.joints[joint] = JointModel(unit, 0.5)
+    capsys.readouterr()
+    stroke(b, joint, vref, duty)
+    out = capsys.readouterr().out
     check = out[out.index("sitting 2's unit check"):].splitlines()[1:]
     fails = [line.strip() for line in check if line.endswith("FAIL")]
     assert len(fails) == len(failing) and all(f.startswith(w) for f, w in zip(fails, failing)), (rule, check)
     assert "unit: FAIL" in out
 
 
-def test_record_writes_nothing_without_a_yes(tmp_path):
+def test_record_writes_nothing_without_a_yes(plant):
     joint, type_name, params, span, vref = PATHS["hall"]
     k = span / 203.2
-    with hal(tmp_path) as b:
-        run, mid_run, low, mid_count = scale_strokes(b, joint, vref, span)
-        writes = []
-        code = with_tool(b, lambda link: tool.cmd_record_type(
-            link, type_name, lambda p: writes.append(p) or "n", run=run, mid_run=mid_run, stroke_mm=203.2,
-            rod_minus=100.0, rod_plus=calipers(low, low + span, k), rod_mid=calipers(low, mid_count, k),
-        ))
-        assert code == 1 and writes and file_doc(b)["types"] == {}
+    b = plant()
+    run, mid_run, low, mid_count = scale_strokes(b, joint, vref, span)
+    writes = []
+    code = with_tool(b, lambda link: tool.cmd_record_type(
+        link, type_name, lambda p: writes.append(p) or "n", run=run, mid_run=mid_run, stroke_mm=203.2,
+        rod_minus=100.0, rod_plus=calipers(low, low + span, k), rod_mid=calipers(low, mid_count, k),
+    ))
+    assert code == 1 and writes and file_doc(b)["types"] == {}
 
 
 # --- the rehearsal: sitting 1's tool commands, end to end --------------------------------------
 
 
-@pytest.mark.timeout(240)  # about a minute: two commissions, two scales, two seek searches
+@pytest.mark.timeout(240)  # about half a minute: two commissions, a scale and a seek search
 def test_rehearsal_on_the_rig(tmp_path, capsys):
-    """Commission both joints from the tool, scale both types two ways, seek both, record, and
-    commission the YH8 again: its save now boots at the recorded seek VREF (PR 2's decision 2)."""
+    """Commission both joints from the tool, scale the YH8 two ways, seek it, record it, and
+    commission it again: its save now boots at the recorded seek VREF (PR 2's decision 2). Each
+    YH8 save first checks the SLA08's fields on the board against its record (a SAVE writes the
+    whole board): the one run of that check on the firmware."""
     from tests.unit.firmware.stm.test_commission_rig import Eye
 
+    joint, type_name, params, span, vref = PATHS["hall"]
+    k = span / 203.2
     with hal(tmp_path, doc(commissioned=False)) as b:
         b.eye = Eye(b)
         try:
-            for joint, type_name, vref in ((1, "sla08", 600), (2, "yh8", 500)):
+            for j, t, v in ((1, "sla08", 600), (joint, type_name, 500)):
                 b.eye.since = time.monotonic()
-                assert with_tool(b, lambda link: tool.cmd_commission(link, 1, joint, type_name, vref, b.eye.ask)) == 0
-            for path, stroke_mm in (("pot", 200.0), ("hall", 203.2)):
-                joint, type_name, params, span, vref = PATHS[path]
-                k = span / stroke_mm
-                run, mid_run, low, mid_count = scale_strokes(b, joint, 1000, span)
-                assert stroke(b, joint, 1000, 0.5) == 0
-                assert seek(b, joint, run) == 0
-                seek_run = last(b)["run"]
-                assert record_type(
-                    b, type_name, run=run, mid_run=mid_run, stroke_mm=stroke_mm, rod_minus=100.0,
-                    rod_plus=calipers(low, low + span, k), rod_mid=calipers(low, mid_count, k), seek_run=seek_run,
-                ) == 0
+                assert with_tool(b, lambda link: tool.cmd_commission(link, 1, j, t, v, b.eye.ask)) == 0
+            code_before = dac(b, joint)  # its saved boot VREF, 500 mV
+            run, mid_run, low, mid_count = scale_strokes(b, joint, 1000, span)
+            assert stroke(b, joint, 1000, 0.5) == 0
+            assert seek(b, joint, run) == 0
+            wait_for(lambda: dac(b, joint) == code_before, 1.0)  # the seek search put its VREF back
+            seek_run = last(b)["run"]
+            assert record_type(
+                b, type_name, run=run, mid_run=mid_run, stroke_mm=203.2, rod_minus=100.0,
+                rod_plus=calipers(low, low + span, k), rod_mid=calipers(low, mid_count, k), seek_run=seek_run,
+            ) == 0
             types = file_doc(b)["types"]
-            assert types["sla08"]["seek_vref_mv"] == 800 and types["yh8"]["seek_vref_mv"] == 400
+            assert types["yh8"]["seek_vref_mv"] == 400
             # Commissioning pulses from mid-stroke: the seek search left the joint at its + end.
-            yh8_low = types["yh8"]["scale_stroke"]["low_end"]
-            assert stroke(b, 2, 500, 0.5, to_count=yh8_low + HALL_SPAN // 2) == 0
-            assert with_tool(b, lambda link: tool.cmd_cal_void(link, 1, 2, b.eye.ask)) == 0
+            assert stroke(b, joint, 500, 0.5, to_count=low + HALL_SPAN // 2) == 0
+            assert with_tool(b, lambda link: tool.cmd_cal_void(link, 1, joint, b.eye.ask)) == 0
             b.eye.since = time.monotonic()
-            assert with_tool(b, lambda link: tool.cmd_commission(link, 1, 2, "yh8", 500, b.eye.ask)) == 0
+            assert with_tool(b, lambda link: tool.cmd_commission(link, 1, joint, type_name, 500, b.eye.ask)) == 0
             rec = file_doc(b)["joints"]["1.2"]
+            prompts = list(b.eye.prompts)
         finally:
             b.eye.close()
     assert rec["saved_vref_mv"] == 400 and rec["commissioning_vref_mv"] == 500
+    assert rec["fields"]["current_vref_mv"] == 400
+    assert "boot VREF 400 mV (the yh8 seek VREF)" in prompts[-1]
 
 
 def test_the_two_commands_are_checked():

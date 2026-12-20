@@ -33,9 +33,9 @@ from firmware.stm.bus_owner import VREF_FIELD
 from firmware.stm.control_link import Commanders
 from firmware.stm.control_socket import ControlSocket
 from firmware.stm.robot_state import robot_state
-from firmware.stm.mcu_can import ConfigReply
 from firmware.stm.routines import COMMISSION_FIELDS, ZERO_GRID, Commission, Routine
 
+from tests.unit.firmware.stm.routine_plant import FakeCtx
 from tests.unit.firmware.stm.run_log_helpers import wait_for
 from tests.unit.firmware.stm.test_bus_owner_rig import bench, grid, log_events
 
@@ -593,42 +593,6 @@ def test_commissioning_refuses_a_file_it_could_not_write(tmp_path, capsys, state
 
 
 # --- the routine alone, on a scripted context ------------------------------------------------
-
-
-class FakeCtx:
-    """A ``RoutineContext`` whose config replies, VREF readiness, previous routine and file the
-    test sets; it records every config request."""
-
-    def __init__(self, *, previous=None, doc=None, state="ok", set_fails=None, vref_ready=True) -> None:
-        self.boards = {1: object()}
-        self.owner = "tool-1"
-        self.previous = previous
-        doc = empty_doc() if doc is None else doc
-        self.calibration = calfile.check(doc)
-        self.calibration_state = state
-        self.requests: list[tuple[int, int, int, int]] = []
-        self._replies: dict[int, ConfigReply] = {}
-        self.set_fails = set_fails
-        self.ready = vref_ready
-        self.writes: list[Any] = []
-
-    def config(self, leg_id, op, page=0, field=0, value=0):
-        self.requests.append((op, page, field, value))
-        result = ids.CONFIG_RESULT_OK
-        if op == ids.CONFIG_OP_SET and field == self.set_fails:
-            result = next(c for c in ids.CONFIG_RESULT_NAMES if c != ids.CONFIG_RESULT_OK)
-        self._replies[len(self.requests)] = ConfigReply(0, op, page, field, result, value)
-        return len(self.requests)
-
-    def reply(self, handle):
-        return self._replies[handle]
-
-    def vref_ready(self, leg_id, joint_id):
-        return self.ready
-
-    def write_calibration(self, changes, what):
-        self.writes.append(changes)
-        raise AssertionError("no record write expected")
 
 
 def run_routine(routine: Commission, ctx: FakeCtx, seconds: float = 3.0) -> dict[str, Any]:
