@@ -11,21 +11,24 @@ joint models (``JointModel``, A9), with no rig, bus, firmware or wall clock.
   the joints' readings as TELEMETRY would, refreshed every 50 ms. A stall's 0.3 s and a dwell's
   1 s mean what they mean on the rig. A ``RoutineLatch`` propagates: the bus owner's latch (no
   put-back, the joint masked) is the rig's to test.
-- ``Hal``: the HAL as the tool's link sees it, run directly. Each routine is driven on the plant
-  and kept by run number, as the bus owner keeps it. ``calibration_record`` writes through a real
-  ``CalibrationStore``, as the HAL's commanders do. Patch the tool's ``run_routine`` with
-  ``Hal.run_routine``.
+- ``Hal``: the HAL as the tool's link sees it. The tool's requests go to the HAL's own commanders
+  over a stand-in bus owner, whose calibration is a real ``CalibrationStore``. Each routine is
+  driven on the plant and kept by run number, as the bus owner keeps it. Patch the tool's
+  ``run_routine`` with ``Hal.run_routine``.
 """
 
 from __future__ import annotations
 
 import copy
+import itertools
+import queue
 from typing import Any
 
 from firmware.sim.desk_rig import JointModel, vref_mv_from_dac_code
 from firmware.stm import calibration_file as calfile
 from firmware.stm import control_msgs as msgs
 from firmware.stm import ids
+from firmware.stm.control_link import Commanders
 from firmware.stm.mcu_can import ConfigReply
 from firmware.stm.routines import REGISTRY, RoutineLatch
 
@@ -119,19 +122,42 @@ def drive(routine: Any, ctx: PlantCtx, limit_s: float = 120.0) -> Any:
     raise AssertionError(f"{routine.name} didn't end in {limit_s} s")
 
 
+class _Owner:
+    """The bus owner as the commanders read it for the tool's link commands: its calibration
+    store, its status's masks and its kept routine ends (*runs*)."""
+
+    def __init__(self, store: calfile.CalibrationStore, runs: list[dict[str, Any]]) -> None:
+        self.calibration = store
+        self.runs = runs
+
+    def status(self) -> dict[str, Any]:
+        return {"calibration": {"masked": {}}}
+
+    def routine_results(self, runs: Any = None) -> list[dict[str, Any]]:
+        wanted = None if runs is None else set(runs)
+        return [copy.deepcopy(r) for r in self.runs if wanted is None or r["run"] in wanted]
+
+
 class Hal:
     """The HAL as the tool's link sees it, over the joint models *joints* and the calibration file
-    at *path*. ``routine_results``, ``calibration`` and ``calibration_record`` are answered as the
-    HAL's commanders answer them, each command checked as the control socket checks it; a record
-    goes through a real ``CalibrationStore`` (provenance dropped, the whole record replaced, the
-    file checked). ``run_routine`` stands in for the tool's: the routine is driven on the plant
-    (a latch ends it latched, the VREF left where it was), and kept as the bus owner keeps it."""
+    at *path*.
+
+    - ``request``: the HAL's own ``Commanders.handle``, so the command check and the
+      ``routine_results``, ``calibration`` and ``calibration_record`` handlers are the HAL's. They
+      run over a stand-in bus owner whose calibration is a real ``CalibrationStore``.
+    - ``run_routine``: stands in for the tool's. The routine is driven on the plant: a latch ends
+      it latched, with the VREF left where it was. It is kept as the bus owner keeps it. No
+      ``routine_start`` is sent, so its ``limit_s`` isn't applied.
+    """
 
     def __init__(self, path: Any, joints: dict[int, JointModel]) -> None:
         self.store = calfile.CalibrationStore(str(path))
         self.joints = joints
-        self.ctx = PlantCtx(joints)
         self.runs: list[dict[str, Any]] = []
+        self.commanders = Commanders(_Owner(self.store, self.runs))
+        self.ctx = PlantCtx(joints)
+        self.ctx.owner = self.commanders.open("tool")
+        self._ids = itertools.count(1)
 
     def doc(self) -> dict[str, Any]:
         return calfile.plain(self.store.current.calibration.doc)
@@ -154,24 +180,21 @@ class Hal:
         self.runs.append(last)
         return (1 if latched else None), copy.deepcopy(last)
 
-    def request(self, name: str, timeout: float | None = None, **fields: Any) -> dict[str, Any]:
-        why = msgs.check_cmd(msgs.cmd(name, "c1", 1.0, **fields))
-        assert why is None, why
-        if name == "routine_results":
-            wanted = set(fields["runs"])
-            return {"ok": True, "data": {"results": [copy.deepcopy(r) for r in self.runs if r["run"] in wanted]}}
-        if name == "calibration":
-            return {"ok": True, "data": {"doc": self.doc()}}
-        if name == "calibration_record":
-            record = {k: v for k, v in fields["record"].items() if k not in calfile.PROVENANCE}
-            change = calfile.Change(fields["section"], fields["key"], record)
-            proposal = self.store.propose([change], what=f"record {fields['section']}.{fields['key']}", source=self.ctx.owner)
-            result = self.store.confirm(proposal).result(5.0)
-            return {"ok": result.ok, "reason": result.reason, "data": {"path": result.path, "backup": result.backup}}
-        raise AssertionError(f"the tool asked for {name!r}")
+    def request(self, name: str, timeout: float | None = None, **fields: Any) -> dict[str, Any] | None:
+        replies: queue.Queue = queue.Queue()
+        msg = msgs.cmd(name, f"c{next(self._ids)}", None, **fields)
+        self.commanders.handle(
+            self.ctx.owner, msg, 0.0, judge=lambda _sent: None, since_first=lambda: None,
+            reply=replies.put, subscribe=lambda _on: None,
+        )
+        try:
+            return replies.get(timeout=15.0)  # a record is acked from the store's writer thread
+        except queue.Empty:
+            return None  # as the link's request: no answer
 
     def wait_state(self, after_seq: int, timeout: float) -> None:
         return None  # no state stream: a latched end's "confirmed off" says so
 
     def close(self) -> None:
+        self.commanders.close()
         self.store.close()
