@@ -439,3 +439,29 @@ def test_the_teacher_rule_defaults_to_floor_offsets_from_the_start():
     sn.reset(slice(None), f_leg)
     sn.step(0.0, torch.zeros(1, 6), torch.tensor([False]), flat)
     assert torch.allclose(sn.heights(h_lim, 0.0), torch.full((1, 6), 0.8))        # sn3: nothing before touchdown
+    # SLA08 slop PR: from_start nets each leg's hidden toe drop out of its floor offset (the floors sit under the
+    # dropped toes) and closes a bounded loop on the true height, idle while the belly carries most of the weight and
+    # capped until the belly first leaves the table
+    drop = torch.tensor([[0.05, 0.0, 0.02, 0.01, 0.0, 0.0]])
+    fs.reset(slice(None), f_leg + drop, toe_drop_m=drop)
+    assert torch.allclose(fs.f_leg, f_leg + drop.mean())                          # offsets as without the drop
+    sn.reset(slice(None), f_leg + drop, toe_drop_m=drop)
+    assert torch.allclose(sn.f_leg, f_leg + drop)                                 # sn3 unchanged
+    short = torch.tensor([0.05])                                                  # the body 50 mm under h_lim
+    part = torch.full((1, 6), 0.3)                                                # the legs carry 30 % of the weight
+    tilt = torch.tensor([[0.01, 0.01, 0.0, 0.0, -0.01, -0.01]])                  # the body pitched
+    for i in range(10):
+        fs.step(0.109 * i, part, torch.tensor([False]), tilt, h_err=short)
+    assert float(fs.i_h[0]) == 0.0 and float(fs.i_cl.abs().max()) == 0.0         # the belly carries most: no windup
+    for i in range(10, 400):
+        fs.step(0.109 * i, torch.ones(1, 6), torch.tensor([False]), tilt, h_err=short)
+    assert float(fs.i_h[0]) == pytest.approx(ds.TEACHER["h_max_pre_lift_m"])      # carrying, belly down: capped
+    assert float(fs.i_cl.abs().max()) == 0.0                                      # the tilt loop waits for lift-off
+    fs.step(0.109 * 400, torch.ones(1, 6), torch.tensor([True]), flat, h_err=short)
+    for i in range(401, 800):                                                     # lifted once, then down again
+        fs.step(0.109 * i, torch.ones(1, 6), torch.tensor([False]), flat, h_err=short)
+    assert float(fs.i_h[0]) == pytest.approx(ds.TEACHER["h_max_m"])               # the full clamp from then on
+    assert torch.allclose(fs.heights(h_lim, 0.0), 0.8 + fs.f_leg + ds.TEACHER["h_max_m"])
+    for i in range(400, 410):
+        sn.step(0.109 * i, torch.ones(1, 6), torch.tensor([True]), flat, h_err=short)
+    assert float(sn.i_h[0]) == 0.0                                                # sn3: no height loop

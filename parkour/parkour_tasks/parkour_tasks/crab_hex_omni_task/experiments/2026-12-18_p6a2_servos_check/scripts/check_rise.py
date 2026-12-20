@@ -45,6 +45,12 @@ band adds its own corners. The hover start is sn3's with its hanging sag: the ho
 the physical joints carry each env's drawn hidden offsets (``SlopDR.physical_targets``, as ``sn3_kit``'s
 ``physical_joints``), so the first re-sync reads the hover back. sn3's own per-env hw1124 slop values
 (``sn3_kit.SLOP_ALLOC`` / ``override_slop``) are not used.
+With slop the from_start teacher also gets each leg's drawn toe drop (its floor offsets are taken net of it) and
+the true body height for its height loop (``TeacherRule.step``'s ``h_err``).
+
+Each row also carries diagnostics (the slop PR's extra round): each phase's lowest belly corner and when the lowest
+came, the corners and the legs' load at the start, each toe's height over the terrain at the floors' placement and
+how far each pad top lands below the terrain (a buried pad: the toe stands on the terrain instead).
 
 The pass numbers and the verdict are ``check_gates.py``'s (G3 counted after lift-off, plus six legs loaded at the top:
 Nick 12-18).
@@ -582,6 +588,9 @@ toe0 = sc.toe_bottom_z()
 clear_fit = torch.tensor(L1_CLEAR_IN, device=dev)[None, :] + clear_off_in
 clear_eff = (clear_fit - (FIT_TABLE_IN - table_in[:, None])).clamp_min(0.0)     # sn3_res0.floor_clear_in
 floors = toe0 - clear_eff * IN
+# the terrain under each toe (diagnostic, the SLA08 slop PR's extra round): a pad whose top lands below it is buried and
+# the toe stands on the terrain instead, higher than the floor the teacher was given
+terr_toe = terrain_probe(robot.data.body_pos_w[:, sc.foot_ids, :2].reshape(-1, 2)).reshape(N, 6).to(floors.dtype)
 f_leg = floors.mean(dim=1, keepdim=True) - floors
 sc.place_pads(ids_all, floors)
 floor_rel = floors - sc.z_ground.reshape(-1)[:, None].to(floors.dtype)       # vs the ground q(h)'s h is measured from
@@ -606,9 +615,16 @@ else:
                                 dead_band_m=ds.POSTURE_DEAD_BAND_M if args.band_mm is None else args.band_mm / 1000.0)
         servo_cfg = {"gain_per_m": servo.gain, "dead_band_m": servo.band}
 teacher = ds.TeacherRule(N, dev, rule=args.teacher_rule)
-teacher.reset(slice(None), f_leg)
+# the from_start teacher (SLA08 slop PR): floor offsets net of each leg's drawn toe drop (privileged), and a height
+# loop on the true body height, h_start plus the belly corners' mean gap gain (as G2 measures the rise)
+toe_drop_m = slop.toe_in * IN if SLOP and slop.toe_in is not None else None
+teacher.reset(slice(None), f_leg, toe_drop_m=toe_drop_m)
 z0 = robot.data.root_pos_w[:, 2].clone()
-gaps0 = sc.corner_gaps().mean(dim=1)
+g_start = sc.corner_gaps()
+gaps0 = g_start.mean(dim=1)
+lf_start = sc.load_frac(mass_total).sum(dim=1)      # the legs' load (shares) at the start, before the servo acts
+gap_min_ph = torch.full((N, 3), float("inf"), device=dev)   # each phase's lowest belly corner (rise, hold, duty 0)
+gap_min_t = torch.zeros(N, device=dev)
 r0, p0 = sc.roll_pitch()
 t_ramp = (h_cmd - h_start) / RATE_M_S
 t_end = t_ramp + T_END_S
@@ -639,10 +655,11 @@ for kt in range(n_N + n_0):
     gaps = sc.corner_gaps()
     lifted = (gaps > 0.1 * IN).all(dim=1)
     lift_t = torch.where(torch.isnan(lift_t) & lifted, torch.full_like(lift_t, t), lift_t)
-    teacher.step(t, lf, lifted, pivot_dz())
+    h_lim = torch.minimum(h_start + RATE_M_S * (t + dt), h_cmd)
+    h_true = h_start + (gaps.mean(dim=1) - gaps0)
+    teacher.step(t, lf, lifted, pivot_dz(), h_err=h_lim - h_true)
     f_h, f_k = rod_loads()
     read_h, read_k, bits = contract_rods()
-    h_lim = torch.minimum(h_start + RATE_M_S * (t + dt), h_cmd)
     h_lim_next = torch.minimum(h_start + RATE_M_S * (t + 2 * dt), h_cmd)
     cap_h, cap_k = duty.duty_cap[:, 0:1], duty.duty_cap[:, 1:2]
     h_post = teacher.heights(h_lim, t) if args.servo == "posture_floors" else h_lim
@@ -697,7 +714,12 @@ for kt in range(n_N + n_0):
     tilt_abs = torch.maximum(tilt_abs, torch.maximum(rr.abs(), pp.abs()))
     tilt_dev = torch.where(active, torch.maximum(tilt_dev, torch.maximum((rr - r0).abs(), (pp - p0).abs())), tilt_dev)
     gmin = sc.corner_gaps()
-    gap_min = torch.minimum(gap_min, gmin.min(dim=1).values)
+    gm1 = gmin.min(dim=1).values
+    gap_min_t = torch.where(gm1 < gap_min, torch.full_like(gap_min_t, t), gap_min_t)
+    gap_min = torch.minimum(gap_min, gm1)
+    ph_now = torch.where(active, torch.where(t < t_ramp, 0, 1), 2)
+    gap_min_ph = torch.minimum(gap_min_ph, torch.where(torch.arange(3, device=dev)[None, :] == ph_now[:, None],
+                                                       gm1[:, None], torch.full_like(gap_min_ph, float("inf"))))
     nan_seen |= not bool(torch.isfinite(robot.data.joint_pos).all())
     if kt % 5 == 0:
         for key, val in (("t", torch.full((1,), t)), ("z", robot.data.root_pos_w[:, 2]), ("roll", rr), ("pitch", pp),
@@ -752,14 +774,23 @@ for i, r in enumerate(rows):
          "worst_abs_roll_pitch_deg": math.degrees(float(tilt_abs[i])),
          "tilt_change_deg": math.degrees(float(tilt_dev[i])),
          "corner_gap_min_in": float(gap_min[i]) / IN,
+         "corner_gap_min_t_s": float(gap_min_t[i]),
+         "corner_gap_start_in": [round(float(x) / IN, 3) for x in g_start[i]],
+         "corner_gap_min_by_phase_in": {n: (round(float(gap_min_ph[i, k]) / IN, 3)
+                                            if math.isfinite(float(gap_min_ph[i, k])) else None)
+                                        for k, n in enumerate(PHASES)},
+         "legs_load_start": round(float(lf_start[i]), 3),
          "longest_unloaded_s": float(unl_max[i].max()),
          "longest_unloaded_leg": int(unl_max[i].argmax()),
          "longest_unloaded_after_liftoff_s": float(unl_max_lo[i].max()),
          "longest_unloaded_after_liftoff_leg": int(unl_max_lo[i].argmax()),
          "top_load_frac_min": [round(float(x), 4) for x in top_lf_min[i]],
+         "teacher_i_h_mm": round(1000 * float(teacher.i_h[i]), 1),
          "t_touchdown_s": [None if not math.isfinite(float(x)) else round(float(x), 3) for x in teacher.t_td[i]],
          "floors_f_leg_in": [round(float(x) / IN, 3) for x in f_leg[i]],
          "floors_above_ground_in": [round(float(x) / IN, 3) for x in floor_rel[i]],
+         "toe0_above_terrain_in": [round(float(x) / IN, 3) for x in (toe0[i] - terr_toe[i])],
+         "pad_below_terrain_in": [round(float(x) / IN, 3) for x in (terr_toe[i] - floors[i])],
          "hip_stall_n": round(float(stall_h[i].mean()), 1), "knee_stall_n": round(float(stall_k[i].mean()), 1),
          "phases": by_phase(i),
          "read_err_mm": {"hip": qs((EH[:, i].abs() * 1000).flatten()), "knee": qs((EK[:, i].abs() * 1000).flatten()),
@@ -790,6 +821,7 @@ res = {"what": "P6a2 PR D check: sn3's table rise on the duty robot", "servo": a
        "pin_spec": pin_dr.spec, "pin_refused": pin_refused,
        "slop": {"env": SLOP_ENV, "spec": slop.spec, "centre": {k: v[0] for k, v in SLOP_BANDS.items()}} if SLOP else None,
        "teacher": teacher.cfg if args.servo in ("priv", "posture_floors") else None,
+       "teacher_toe_drop_netted": toe_drop_m is not None and args.teacher_rule == "from_start",
        "scenario": {"hover": "sn3_replay.HOVER + hover_d_counts through sn3_wrapper.CountMaps", "rate_m_s": RATE_M_S, "t_end_s": T_END_S, "duty0_s": DUTY0_S,
                     "bands": SCENARIO, "l1_clear_in": L1_CLEAR_IN, "fit_table_in": FIT_TABLE_IN},
        "pass_numbers": GATES.PASS_NUMBERS}
