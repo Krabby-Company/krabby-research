@@ -40,9 +40,10 @@ what it promises, and no more.
   change promises (a rule, an acceptance check). Extend or parametrize an
   existing test before adding one.
 - **Safety behavior a change touches** (stops, latches, limits, watchdogs, auth,
-  data loss) always counts as something it promises, edge cases included.
-- **A bug fix gets a regression test** only when no existing test or check
-  would fail if the bug came back.
+  data loss) always counts as something it promises, edge cases included, even
+  in config or glue.
+- **A bug fix gets a regression test** only when no existing test or automated
+  check would fail if the bug came back.
 - **No tests for** config, docs or simple glue, or for what a type checker or a
   linter catches or what breaks loudly on any run.
 - **Keep `tests/unit/` fast.** Call logic directly rather than through a started
@@ -52,7 +53,7 @@ what it promises, and no more.
   stays there. The firmware coverage gate still applies.
 - **A PR that adds more tests than the things it promises** says why in its
   description. These rules are for new tests. They are no reason to delete,
-  skip or loosen an existing test; that needs a plan that says so.
+  skip or loosen an existing test; that needs a PR whose description says so.
 
 ## Bigger changes
 
