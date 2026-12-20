@@ -904,6 +904,10 @@ def test_owner_gone(clock):
     assert sim.owner.status()["latch"]["reason"] == "owner gone: page-7 (channel closed)"
     latch = sim.sent()[n:]
     assert len(latch) == 1 and latch[0][1] == ZERO_GRID and arrival <= latch[0][0] <= arrival + 0.040
+    (stop,) = sim.log.kinds("stop")
+    assert stop["reason"] == "owner gone: page-7 (channel closed)" and stop["arrival"] == arrival
+    assert stop["sent"] <= arrival + 0.040
+    assert sim.log.kinds("routine_end")[-1]["latched"] is True
 
 
 def test_stop_ends_routine_from_nonzero_duty(clock):
@@ -1008,7 +1012,12 @@ def test_board_appearing_mid_routine_ends_it(clock):
     first = sim2.sdk.rx_snapshot().stamps[(2, "status")].mono  # its TELEMETRY came with it
     sim2.until(lambda: sim2.mode() == "stopped", 0.3)
     assert sim2.owner.status()["latch"]["reason"] == "board 2 appeared"
-    assert sim2.log.kinds("stop")[-1]["arrival"] == pytest.approx(first, abs=1e-9), "stamped by its first frame"
+    stop = sim2.log.kinds("stop")[-1]
+    assert stop["arrival"] == pytest.approx(first, abs=1e-9), "stamped by its first frame"
+    assert stop["sent"] - stop["arrival"] <= 0.040
+    sim2.run(0.6)
+    end = sim2.sent()[-1]
+    assert end[1] == ZERO_GRID and end[0] <= first + 0.040, ("the stream ends at a zero", end[0] - first)
 
 
 @pytest.mark.parametrize("trigger", ["fault", "appeared"])
