@@ -1,0 +1,19 @@
+campaign: 2026-12-18_p6a2_servos_check
+era: B
+dates: "2026-12-18"
+question: Does the duty robot (SLA08 plant, duty mode with the hip pin draws, the contract armed, no slop) pass sn3's
+  table rise over the provisional bands with the privileged servo, and with the posture-only servo (P6a2 PR D)?
+verdict: 'Final check (review round 1, Nick 12-18/19: the teacher''s floor offsets from the start, G3 after lift-off
+  plus six legs loaded at the top, the posture servo''s jump law): the privileged servo (kp 35/s, no force
+  feed-forward) passes G2 (99.6 % within 1 in), six-loaded (0 %), G4 (0 of 912) and centre tilt (2.6 deg) and misses
+  G3: 3.1 % of draws leave a leg unloaded >= 0.5 s after lift-off, against 2 % (the rigid legs'' known limit until the
+  SLA08 slop PR, Nick); 160 of 162 corners pass. Neither posture servo passes: with floors G2 62.5 %, G3 60.9 %, 59
+  falls; posture-only G2 64.1 %, G3 58.2 %, 69 falls, centre tilt up to 4.4 deg. Rejected along the way: a contact
+  search for the teacher (G3 11.7 %), a smoothed posture band edge (G2 40 %). Replays: the unloaded SLA08''s
+  mid-stroke speeds sit at the law''s centre (162-176 counts/s against 169; RECORD.md).'
+plant: A15+B_hw1124_sla08
+aliases: []
+records: [RECORD.md]
+head:
+  none: "no checkpoint: servos, a pilot and the check (P6a2 PR D); no training"
+paths_note: false
