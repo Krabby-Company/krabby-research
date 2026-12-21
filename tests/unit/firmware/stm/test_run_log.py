@@ -376,7 +376,9 @@ def test_a_slow_disk_never_blocks_the_callers(tmp_path, monkeypatch) -> None:
     log.close()
     durations.sort()
     assert durations[len(durations) // 2] < 0.001
-    assert durations[-1] < 0.005, f"a call blocked {durations[-1] * 1000:.1f} ms behind the disk"
+    # A call stuck behind the disk takes its 500 ms stall. On CI one call has taken 6.6 ms with
+    # no disk wait, so the bound sits well above that and well below the stall.
+    assert durations[-1] < 0.1, f"a call blocked {durations[-1] * 1000:.1f} ms behind the disk"
 
 
 # --- syncing --------------------------------------------------------------------------
