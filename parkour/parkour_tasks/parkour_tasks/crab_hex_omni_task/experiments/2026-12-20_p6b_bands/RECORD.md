@@ -200,7 +200,10 @@ at 7 of 256 (2.7 %). The gate is unchanged here.
 ### Checks
 
 - Same-seed hashes with the coarse layer off: 300 steps `0dfcff5c5f566837`, 500 steps (episode 4 s)
-  `0d492c58fd3379f5`, duty mode 150 steps `eea0b74c42c2720c`; all 15 arrays match the references.
+  `0d492c58fd3379f5`, duty mode 150 steps `eea0b74c42c2720c`; all 15 arrays match the references. After main (#56) was
+  merged in, the first two are unchanged and duty is PR 3's `7c091493150093f6`.
+- One check of the merged tree, not a new baseline (rigid, privileged, cap on, same seed and K): G2 100 %, G4 0 falls,
+  G3 7 of 256, not six-loaded 4 (published: 100 %, 0, 7 of 256, 5). The done-when still holds.
 - sn3's res0 check (P6a1, seeds 11, 12, 13): identical to main.
 
 ## PR 3: the actuator and sensor bands
