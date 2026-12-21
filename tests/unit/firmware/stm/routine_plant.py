@@ -1,11 +1,13 @@
 """P3a's routines on a fake clock: the real ``Stroke`` ticked every 20 ms against the desk rig's
 joint models (``JointModel``, A9), with no rig, bus, firmware or wall clock.
 
-- ``FakeCtx``: a ``RoutineContext`` whose config replies, VREF readiness, previous routine and
-  file the test sets; it records every config request.
-- ``PlantCtx``: a ``FakeCtx`` over joint models. A SET of ``current_vref_mv`` sets that joint's
-  VREF; a LOAD puts the saved one back (the board's default 100 mV, which the test files'
-  records save).
+- ``FakeCtx``: a ``RoutineContext`` whose VREF readiness, previous routine and file the test
+  sets, over a board whose config answers as the firmware core's does (``core/config.c``): SET
+  and GET act on the joints' fields in RAM, SAVE copies RAM to flash, LOAD copies flash to RAM
+  (``NO_SAVED_CONFIG``, RAM untouched, when the flash holds none) and DEFAULTS resets its page's
+  RAM, or every page's for ``CONFIG_PAGE_ALL`` (the node page isn't modelled). Only
+  the fields a routine sets are modelled; the rest read 0. It records every config request.
+- ``PlantCtx``: a ``FakeCtx`` over joint models, each driven at its joint's VREF in RAM.
 - ``drive``: ticks a routine as the bus owner does, steps each joint with the duty the routine
   sent and the VREF its board would apply (through the board's DAC code), and gives the routine
   the joints' readings as TELEMETRY would, refreshed every 50 ms. A stall's 0.3 s and a dwell's
@@ -13,8 +15,8 @@ joint models (``JointModel``, A9), with no rig, bus, firmware or wall clock.
   put-back, the joint masked) is the rig's to test.
 - ``Hal``: the HAL as the tool's link sees it. The tool's requests go to the HAL's own commanders
   over a stand-in bus owner, whose calibration is a real ``CalibrationStore``. Each routine is
-  driven on the plant and kept by run number, as the bus owner keeps it. Patch the tool's
-  ``run_routine`` with ``Hal.run_routine``.
+  driven on the plant and kept by run number, as the bus owner keeps it, and its record is
+  written to that store. Patch the tool's ``run_routine`` with ``Hal.run_routine``.
 """
 
 from __future__ import annotations
@@ -38,13 +40,21 @@ SAVED_VREF_MV = 100  # the board's default, the VREF the test files' records sav
 VREF_FIELD = ids.config_field_index(1, "current_vref_mv")
 
 
+def default_joint() -> dict[int, int]:
+    """A joint's fields as DEFAULTS sets them, of those a routine sets: VREF 100 mV, feedback
+    source, reversal and travel limits 0."""
+    return {VREF_FIELD: SAVED_VREF_MV}
+
+
 def empty_doc() -> dict[str, Any]:
     return {"schema": calfile.SCHEMA, "joints": {}, "types": {}, "units": {}}
 
 
 class FakeCtx:
-    """A ``RoutineContext`` whose config replies, VREF readiness, previous routine and file the
-    test sets; it records every config request."""
+    """A ``RoutineContext`` whose VREF readiness, previous routine and file the test sets, over
+    board 1's config: ``ram`` and ``flash`` (joint -> field -> value; ``flash`` None when the
+    board holds no saved config). It records every config request; a SET of field *set_fails*
+    fails, and ``alter_next_save`` = (joint, field, value) makes the next SAVE store that value."""
 
     def __init__(self, *, previous=None, doc=None, state="ok", set_fails=None, vref_ready=True) -> None:
         self.boards = {1: object()}
@@ -58,13 +68,35 @@ class FakeCtx:
         self.set_fails = set_fails
         self.ready = vref_ready
         self.writes: list[Any] = []
+        self.ram = {j: default_joint() for j in ids.JOINT_IDS}
+        self.flash: dict[int, dict[int, int]] | None = copy.deepcopy(self.ram)
+        self.alter_next_save: tuple[int, int, int] | None = None
 
     def config(self, leg_id, op, page=0, field=0, value=0):
         self.requests.append((op, page, field, value))
-        result = ids.CONFIG_RESULT_OK
-        if op == ids.CONFIG_OP_SET and field == self.set_fails:
-            result = next(c for c in ids.CONFIG_RESULT_NAMES if c != ids.CONFIG_RESULT_OK)
-        self._replies[len(self.requests)] = ConfigReply(0, op, page, field, result, value)
+        result, out = ids.CONFIG_RESULT_OK, value
+        if op == ids.CONFIG_OP_SET:
+            if field == self.set_fails:
+                result = next(c for c in ids.CONFIG_RESULT_NAMES if c != ids.CONFIG_RESULT_OK)
+            else:
+                self.ram[page][field] = value
+        elif op == ids.CONFIG_OP_GET:
+            out = self.ram[page].get(field, 0)
+        elif op == ids.CONFIG_OP_SAVE:
+            self.flash = copy.deepcopy(self.ram)
+            if self.alter_next_save is not None:
+                joint, altered, to = self.alter_next_save
+                self.flash[joint][altered] = to
+                self.alter_next_save = None
+        elif op == ids.CONFIG_OP_LOAD:
+            if self.flash is None:
+                result = ids.CONFIG_RESULT_NO_SAVED_CONFIG
+            else:
+                self.ram = copy.deepcopy(self.flash)
+        elif op == ids.CONFIG_OP_DEFAULTS:
+            for joint in ids.JOINT_IDS if page == ids.CONFIG_PAGE_ALL else (page,) if page in ids.JOINT_IDS else ():
+                self.ram[joint] = default_joint()
+        self._replies[len(self.requests)] = ConfigReply(0, op, page, field, result, out)
         return len(self.requests)
 
     def reply(self, handle):
@@ -79,29 +111,25 @@ class FakeCtx:
 
 
 class PlantCtx(FakeCtx):
-    """A ``FakeCtx`` over *joints* (joint models by joint id, on board 1): a SET of
-    ``current_vref_mv`` sets that joint's VREF, and a LOAD puts every joint's saved VREF back."""
+    """A ``FakeCtx`` over *joints* (joint models by joint id, on board 1), each at its VREF in RAM."""
 
     def __init__(self, joints: dict[int, JointModel], **kw: Any) -> None:
         super().__init__(**kw)
         self.joints = joints
-        self.vref_mv = dict.fromkeys(joints, SAVED_VREF_MV)
 
-    def config(self, leg_id, op, page=0, field=0, value=0):
-        handle = super().config(leg_id, op, page, field, value)
-        if self.reply(handle).ok:
-            if op == ids.CONFIG_OP_SET and field == VREF_FIELD:
-                self.vref_mv[page] = value
-            elif op == ids.CONFIG_OP_LOAD:
-                self.vref_mv = dict.fromkeys(self.joints, SAVED_VREF_MV)
-        return handle
+    @property
+    def vref_mv(self) -> dict[int, int]:
+        """Each joint's VREF in RAM: the one its board applies."""
+        return {joint: self.ram[joint][VREF_FIELD] for joint in self.joints}
 
     def readings(self) -> dict[str, Any]:
-        """Board 1's joints as the state's ``boards`` gives them to a routine."""
+        """Board 1 as the state's ``boards`` gives it to a routine: its joints, and NO_CONFIG
+        while it holds no saved config."""
         joints: list[dict[str, Any]] = [{}, {}, {}]
         for joint, model in self.joints.items():
             joints[joint - 1] = {"pot": model.pot, "hall": model.hall, "current_ma": model.current_ma}
-        return {"boards": [{"leg_id": 1, "reboots": 0, "joints": joints}]}
+        flags = {"NO_CONFIG": self.flash is None}
+        return {"boards": [{"leg_id": 1, "reboots": 0, "node_flags": flags, "joints": joints}]}
 
 
 def drive(routine: Any, ctx: PlantCtx, limit_s: float = 120.0) -> Any:
@@ -146,17 +174,22 @@ class Hal:
       ``routine_results``, ``calibration`` and ``calibration_record`` handlers are the HAL's. They
       run over a stand-in bus owner whose calibration is a real ``CalibrationStore``.
     - ``run_routine``: stands in for the tool's. The routine is driven on the plant: a latch ends
-      it latched, with the VREF left where it was. It is kept as the bus owner keeps it. No
-      ``routine_start`` is sent, so its ``limit_s`` isn't applied.
+      it latched, with the VREF left where it was. It is kept as the bus owner keeps it, and sees
+      the file and its state as the bus owner gives them; its record (a commission's save) is
+      proposed and confirmed on the store as the bus owner does. No ``routine_start`` is sent,
+      so its ``limit_s`` isn't applied.
+
+    *path* None is an unset file.
     """
 
     def __init__(self, path: Any, joints: dict[int, JointModel]) -> None:
-        self.store = calfile.CalibrationStore(str(path))
+        self.store = calfile.CalibrationStore(None if path is None else str(path))
         self.joints = joints
         self.runs: list[dict[str, Any]] = []
         self.commanders = Commanders(_Owner(self.store, self.runs))
         self.ctx = PlantCtx(joints)
         self.ctx.owner = self.commanders.open("tool")
+        self.ctx.write_calibration = self._write_calibration
         self._ids = itertools.count(1)
 
     def doc(self) -> dict[str, Any]:
@@ -165,6 +198,7 @@ class Hal:
     def run_routine(self, link: Any, routine: str, args: dict[str, Any], *_rest: Any, **_kw: Any) -> tuple[int | None, dict[str, Any]]:
         assert link is self, "the tool drives this HAL"
         self.ctx.calibration = self.store.current.calibration
+        self.ctx.calibration_state = self.store.current.state
         self.ctx.previous = self.runs[-1] if self.runs else None
         run = REGISTRY[routine](args)
         try:
@@ -179,6 +213,13 @@ class Hal:
         }
         self.runs.append(last)
         return (1 if latched else None), copy.deepcopy(last)
+
+    def _write_calibration(self, changes: Any, what: str) -> Any:
+        changes = tuple(changes)
+        self.ctx.writes.append(changes)
+        future = self.store.confirm(self.store.propose(changes, what=what, source=f"routine run {len(self.runs) + 1}"))
+        future.result(timeout=15.0)  # the writer thread's real time: the fake clock won't wait for it
+        return future
 
     def request(self, name: str, timeout: float | None = None, **fields: Any) -> dict[str, Any] | None:
         replies: queue.Queue = queue.Queue()

@@ -822,8 +822,8 @@ def test_time_limit(clock):
     assert frames[-1][1] == ZERO_GRID
     assert arrival + 1.01 <= frames[-1][0] <= arrival + 1.01 + 0.040
     # The limit is checked before the routine runs: the tick that sees it runs no routine and
-    # sends no routine row, so the stop's zero is the only SET_DUTY from the limit on. (The rig
-    # test can't tell a row sent on that tick from one sent on the tick before it.)
+    # sends no routine row, so the stop's zero is the only SET_DUTY from the limit on. (A
+    # wall-clock capture can't tell a row sent on that tick from one sent on the tick before it.)
     assert ticked and max(ticked) < arrival + 1.01, "the routine ran on the limit's tick"
     assert [grid for _, grid in sim.sent(since=arrival + 1.01)] == [ZERO_GRID], "the stop's zero, then silence"
     assert sim.mode() == "stopped"
@@ -897,13 +897,17 @@ def test_owner_gone(clock):
     sim.run(0.2)
     ack = sim.cmd(lambda: sim.owner.owner_gone("page-8", "closed"))
     assert ack.ok and ack.warnings and sim.mode() == "routine"
-    arrival = sim.now
+    arrival = sim.now - 0.005  # the channel closed before the owner handles it
     n = len(sim.sent())
     assert sim.cmd(lambda: sim.owner.owner_gone("page-7", "channel closed", arrival=arrival)).ok
     assert sim.mode() == "stopped"
     assert sim.owner.status()["latch"]["reason"] == "owner gone: page-7 (channel closed)"
     latch = sim.sent()[n:]
     assert len(latch) == 1 and latch[0][1] == ZERO_GRID and arrival <= latch[0][0] <= arrival + 0.040
+    (stop,) = sim.log.kinds("stop")
+    assert stop["reason"] == "owner gone: page-7 (channel closed)" and stop["arrival"] == arrival
+    assert stop["sent"] <= arrival + 0.040
+    assert sim.log.kinds("routine_end")[-1]["latched"] is True
 
 
 def test_stop_ends_routine_from_nonzero_duty(clock):
@@ -1008,7 +1012,12 @@ def test_board_appearing_mid_routine_ends_it(clock):
     first = sim2.sdk.rx_snapshot().stamps[(2, "status")].mono  # its TELEMETRY came with it
     sim2.until(lambda: sim2.mode() == "stopped", 0.3)
     assert sim2.owner.status()["latch"]["reason"] == "board 2 appeared"
-    assert sim2.log.kinds("stop")[-1]["arrival"] == pytest.approx(first, abs=1e-9), "stamped by its first frame"
+    stop = sim2.log.kinds("stop")[-1]
+    assert stop["arrival"] == pytest.approx(first, abs=1e-9), "stamped by its first frame"
+    assert stop["sent"] - stop["arrival"] <= 0.040
+    sim2.run(0.6)
+    end = sim2.sent()[-1]
+    assert end[1] == ZERO_GRID and end[0] <= first + 0.040, ("the stream ends at a zero", end[0] - first)
 
 
 @pytest.mark.parametrize("trigger", ["fault", "appeared"])
@@ -1705,19 +1714,24 @@ def test_a_calibration_change_is_logged_and_read_at_the_next_tick(clock):
 
 
 def test_a_commissioning_routine_configures_and_drives_its_own_joint_only(clock):
-    """The one exception (A4): NO_CONFIG board, nothing commissioned."""
-    sim = scripted_sim(
-        clock,
-        set_vref_then(lambda r, now: [(1.0, 1.0, 1.0)] * 6, joints=((1, 3),)),
-        commissioning={(1, 3)},
-        calibration=FixedCal(cal_doc([])),
-    )
+    """The one exception (A4): NO_CONFIG board, nothing commissioned. It may reset the whole
+    board first (DEFAULTS of every page, as commissioning's save does on a NO_CONFIG board)."""
+    drive = set_vref_then(lambda r, now: [(1.0, 1.0, 1.0)] * 6, joints=((1, 3),))
+
+    def fn(r, now, elapsed, state):
+        if "defaults" not in r.mem:
+            r.mem["defaults"] = r.ctx.config(1, ids.CONFIG_OP_DEFAULTS, ids.CONFIG_PAGE_ALL)
+        if r.ctx.reply(r.mem["defaults"]) is None:
+            return ZERO_GRID
+        return drive(r, now, elapsed, state)
+
+    sim = scripted_sim(clock, fn, commissioning={(1, 3)}, calibration=FixedCal(cal_doc([])))
     sim.boards[1].no_config = True
     sim.run(0.1)
     start_scripted(sim)
     sim.until(sim.driving, 0.5)
     assert sim.sent()[-1][1] == ((0.0, 0.0, CAP),) + ((0.0, 0.0, 0.0),) * 5
-    assert [r["page"] for _, r in sim.config_sent()] == [3]
+    assert [(r["op"], r["page"]) for _, r in sim.config_sent()] == [(ids.CONFIG_OP_DEFAULTS, ids.CONFIG_PAGE_ALL), (SET, 3)]
 
 
 def test_a_routine_sends_zero_to_a_listed_joint_on_a_board_showing_no_config(clock):

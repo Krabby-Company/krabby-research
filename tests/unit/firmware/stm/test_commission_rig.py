@@ -7,11 +7,19 @@ The operator (``Eye``) answers the tool's questions as Nick would at the bench: 
 rig's joints did, never from the board's sensors (only an eye catches a motor and sensor both
 reversed). The bench harness is ``test_bus_owner_rig``'s; its calibration file starts with no
 joint commissioned unless a test says otherwise.
+
+The rig keeps what only the bus owner, the socket and the firmware core show: commissioning end
+to end, a swap, the owner's record of whose pulse came before, a STOP mid-pulse, the file's state
+as the owner gives it, and ``cal show``/``cal void``. The pulse's report, the operator's other
+answers and the save's checks run on the plant (``plant``, ``routine_plant.Hal``): the same tool
+and ``Commission`` on a fake clock over the rig's joint models, a board whose config answers as
+the firmware core's, and the operator's answers scripted.
 """
 
 from __future__ import annotations
 
 import contextlib
+import copy
 import gc
 import json
 import os
@@ -21,21 +29,20 @@ import threading
 import time
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 import pytest
 
-from firmware.sim.desk_rig import PRESETS, JointModelParams
+from firmware.sim.desk_rig import PRESETS, JointModel, JointModelParams
 from firmware.stm import calibration_file as calfile
 from firmware.stm import control_tool as tool
 from firmware.stm import ids
-from firmware.stm.bus_owner import VREF_FIELD
 from firmware.stm.control_link import Commanders
 from firmware.stm.control_socket import ControlSocket
 from firmware.stm.robot_state import robot_state
-from firmware.stm.routines import COMMISSION_FIELDS, ZERO_GRID, Commission, Routine
+from firmware.stm.routines import COMMISSION_FIELDS, Commission
 
-from tests.unit.firmware.stm.routine_plant import FakeCtx
+from tests.unit.firmware.stm.routine_plant import FakeCtx, Hal
 from tests.unit.firmware.stm.run_log_helpers import wait_for
 from tests.unit.firmware.stm.test_bus_owner_rig import bench, grid, log_events
 
@@ -131,7 +138,7 @@ def hal(tmp_path: Path, calibration: Any = None, **kw: Any) -> Iterator[Any]:
 
 @contextlib.contextmanager
 def _hal(tmp_path: Path, doc: Any, **kw: Any) -> Iterator[Any]:
-    with bench(tmp_path, "one", allowed=("commission", "zero_hold", "set_m3"), calibration=doc, **kw) as b:
+    with bench(tmp_path, "one", allowed=("commission", "zero_hold"), calibration=doc, **kw) as b:
         commanders = Commanders(b.owner, robot_state=lambda: robot_state(b.sdk), run_log=b.log).start()
         folder = tempfile.mkdtemp(prefix="krc-")  # a socket path must be short
         server = ControlSocket(os.path.join(folder, "c.sock"), commanders).start()
@@ -149,7 +156,52 @@ def _hal(tmp_path: Path, doc: Any, **kw: Any) -> Iterator[Any]:
             shutil.rmtree(folder, ignore_errors=True)
 
 
+class Operator:
+    """The operator off the rig, from a script: the joint being commissioned moved (or *moved*),
+    + extended it, and yes to the save."""
+
+    def __init__(self) -> None:
+        self.prompts: list[str] = []
+        self.joint = ""
+        self.moved: str | None = None
+
+    def ask(self, prompt: str) -> str:
+        self.prompts.append(prompt)
+        if prompt.startswith("Which joint moved"):
+            return self.moved or self.joint
+        if prompt.startswith(("Did + extend", "Save joint")):
+            return "y"
+        raise AssertionError(f"unexpected question {prompt!r}")
+
+
+@pytest.fixture
+def plant(tmp_path, monkeypatch) -> Iterator[Callable[..., Hal]]:
+    """Makes the HAL the tool's commands run against with no rig (``routine_plant.Hal``): the
+    real ``Commission`` on a fake clock over the rig's SLA08 (M1) and YH8 (M2) at mid-stroke
+    (*models* replaces either), a board whose config answers as the firmware core's, and a
+    calibration file holding *calibration* (none commissioned by default; *unset*: no file).
+    ``b.eye`` is the scripted operator."""
+    made: list[Hal] = []
+
+    def make(calibration: Any = None, *, models: dict[int, JointModelParams] | None = None, unset: bool = False) -> Hal:
+        path = None
+        if not unset:
+            path = tmp_path / "calibration.json"
+            path.write_text(json.dumps(empty_doc() if calibration is None else calibration))
+        params = {1: PATHS["pot"][2], 2: PATHS["hall"][2], **(models or {})}
+        made.append(Hal(path, {joint: JointModel(p, 0.5) for joint, p in params.items()}))
+        made[-1].eye = Operator()
+        monkeypatch.setattr(tool, "run_routine", made[-1].run_routine)
+        return made[-1]
+
+    yield make
+    for b in made:
+        b.close()
+
+
 def with_tool(b, fn) -> int:
+    if isinstance(b, Hal):
+        return fn(b)
     link = tool.Link.open_socket(b.path)
     try:
         return fn(link)
@@ -158,12 +210,16 @@ def with_tool(b, fn) -> int:
 
 
 def commission(b, joint: int, type_name: str, vref: int) -> int:
-    b.eye.since = time.monotonic()
+    if isinstance(b, Hal):
+        b.eye.joint = f"1.{joint}"
+    else:
+        b.eye.since = time.monotonic()
     return with_tool(b, lambda link: tool.cmd_commission(link, 1, joint, type_name, vref, b.eye.ask))
 
 
 def record(b, key: str) -> dict[str, Any] | None:
-    return b.owner.calibration.current.calibration.doc["joints"].get(key)
+    store = b.store if isinstance(b, Hal) else b.owner.calibration
+    return store.current.calibration.doc["joints"].get(key)
 
 
 def masked(b) -> dict[str, str]:
@@ -171,7 +227,19 @@ def masked(b) -> dict[str, str]:
 
 
 def saved_field(b, joint: int, name: str) -> int:
+    if isinstance(b, Hal):
+        return b.ctx.flash[joint].get(FIELD[name], 0)
     return b.rig.boards.saved_config(1)[joint][FIELD[name]]
+
+
+def saves(b: Hal) -> int:
+    """The SAVEs board 1 was asked for, on the plant."""
+    return [r[0] for r in b.ctx.requests].count(ids.CONFIG_OP_SAVE)
+
+
+def phases(b: Hal) -> list[str]:
+    """The commission phases the tool ran, on the plant."""
+    return [r["args"]["phase"] for r in b.runs]
 
 
 def ok_record_fields(type_name: str, reversed_: int, vref: int) -> dict[str, int]:
@@ -220,15 +288,14 @@ def test_commission_end_to_end(tmp_path, capsys, path):
     assert [e["what"] for e in log_events(log_dir, "calibration_write")] == ["confirmed"]
 
 
-def test_the_pulse_reports_pot_hall_and_current_through_each_pulse(tmp_path, capsys):
-    with hal(tmp_path) as b:
-        b.eye.since = time.monotonic()
-        code = with_tool(
-            b,
-            lambda link: tool.run_commission_phase(
-                link, {"phase": "pulse", "leg": 1, "joint": 2, "type": "yh8", "vref_mv": 500, "reversed": 0}, 15.0
-            ),
-        )
+def test_the_pulse_reports_pot_hall_and_current_through_each_pulse(plant, capsys):
+    b = plant()
+    code = with_tool(
+        b,
+        lambda link: tool.run_commission_phase(
+            link, {"phase": "pulse", "leg": 1, "joint": 2, "type": "yh8", "vref_mv": 500, "reversed": 0}, 15.0
+        ),
+    )
     assert code[0] is None
     result = code[1]["result"]
     assert result["ok"] and result["put_back"] == "OK"
@@ -248,63 +315,45 @@ def test_the_pulse_reports_pot_hall_and_current_through_each_pulse(tmp_path, cap
 
 
 @pytest.mark.parametrize("path", ["pot", "hall"])
-def test_plus_retracting_sets_reversal_and_pulses_again(tmp_path, capsys, path):
+def test_plus_extending_while_the_feedback_falls_stops_and_asks(plant, capsys, path):
     joint, type_name, params, vref = PATHS[path]
-    key = f"1.{joint}"
-    with hal(tmp_path) as b:
-        b.rig.boards.set_joint(1, joint - 1, replace(params, drive_sign=-1))
-        assert commission(b, joint, type_name, vref) == 0
-        out = capsys.readouterr().out
-        rec = record(b, key)
-        reversed_saved = saved_field(b, joint, "output_reversed")
-        prompts = list(b.eye.prompts)
-    assert "+ retracted: setting reversal 1 and pulsing again" in out
-    assert [p.split("?")[0] for p in prompts[:4]] == ["Which joint moved", "Did + extend it"] * 2
-    assert len(prompts) == 5 and f"Save joint {key}: {type_name}, feedback {path}, reversal 1," in prompts[4]
-    assert rec["fields"]["output_reversed"] == 1 and reversed_saved == 1
-
-
-@pytest.mark.parametrize("path", ["pot", "hall"])
-def test_plus_extending_while_the_feedback_falls_stops_and_asks(tmp_path, capsys, path):
-    joint, type_name, params, vref = PATHS[path]
-    with hal(tmp_path) as b:
-        b.rig.boards.set_joint(1, joint - 1, replace(params, **{f"{path}_sign": -1}))
-        before = b.rig.boards.saved_config(1)
-        writes = b.rig.boards.config_writes(1)
-        assert commission(b, joint, type_name, vref) == 1
-        err = capsys.readouterr().err
-        assert record(b, f"1.{joint}") is None
-        assert b.rig.boards.config_writes(1) == writes, "no SAVE"
-        assert b.rig.boards.saved_config(1) == before
-        prompts = list(b.eye.prompts)
+    b = plant(models={joint: replace(params, **{f"{path}_sign": -1})})
+    before = copy.deepcopy(b.ctx.flash)
+    assert commission(b, joint, type_name, vref) == 1
+    err = capsys.readouterr().err
+    assert b.runs[-1]["result"]["plus_feedback"] == "falls"
+    assert record(b, f"1.{joint}") is None
+    assert saves(b) == 0, "no SAVE"
+    assert b.ctx.flash == before
     assert f"+ extends but the {path} count falls on +" in err and "ask Nick" in err
     assert "swapping the encoder's A and B leads" in err
-    assert len(prompts) == 2, "it asked which joint and whether + extended, then stopped"
+    assert len(b.eye.prompts) == 2, "it asked which joint and whether + extended, then stopped"
+    assert phases(b) == ["pulse"]
 
 
 @pytest.mark.parametrize("path", ["pot", "hall"])
-def test_a_pulse_that_leaves_the_count_still_refuses_to_ask(tmp_path, capsys, path):
+def test_a_pulse_that_leaves_the_count_still_refuses_to_ask(plant, capsys, path):
     joint, type_name, params, _ = PATHS[path]
-    with hal(tmp_path) as b:
-        # pot: an SLA08 at 500 mV (1650 mA, under its 1.8 A); hall: a YH8 at 50 mV (165 mA).
-        vref = 500 if path == "pot" else 50
-        assert commission(b, joint, type_name, vref) == 1
-        err = capsys.readouterr().err
-        assert record(b, f"1.{joint}") is None
-        assert b.eye.prompts == [], "nothing asked"
-        assert b.mode() == "teleop"
+    b = plant()
+    # pot: an SLA08 at 500 mV (1650 mA, under its 1.8 A); hall: a YH8 at 50 mV (165 mA).
+    vref = 500 if path == "pot" else 50
+    assert commission(b, joint, type_name, vref) == 1
+    err = capsys.readouterr().err
+    assert b.runs[-1]["result"]["still"] == [1, -1]
+    assert record(b, f"1.{joint}") is None
+    assert b.eye.prompts == [], "nothing asked"
+    assert phases(b) == ["pulse"]
     assert f"left the {path} count still, so there is nothing to ask" in err
     assert "re-run with a higher --vref, up to 1000" in err
 
 
-def test_a_different_joint_moving_stops_without_saving(tmp_path, capsys):
-    with hal(tmp_path) as b:
-        writes = b.rig.boards.config_writes(1)
-        b.eye.since = time.monotonic()
-        answers = iter(["1.2"])
-        code = with_tool(b, lambda link: tool.cmd_commission(link, 1, 1, "sla08", 600, lambda prompt: next(answers)))
-        err = capsys.readouterr().err
-        assert code == 1 and record(b, "1.1") is None and b.rig.boards.config_writes(1) == writes
+def test_a_different_joint_moving_stops_without_saving(plant, capsys):
+    b = plant()
+    b.eye.moved = "1.2"
+    code = commission(b, 1, "sla08", 600)
+    err = capsys.readouterr().err
+    assert code == 1 and record(b, "1.1") is None and saves(b) == 0
+    assert len(b.eye.prompts) == 1 and phases(b) == ["pulse"]
     assert "you saw 1.2 move, not 1.1" in err
 
 
@@ -312,138 +361,101 @@ def test_a_different_joint_moving_stops_without_saving(tmp_path, capsys):
 
 
 @pytest.mark.parametrize("path", ["pot", "hall"])
-def test_a_read_back_mismatch_writes_no_record(tmp_path, capsys, path):
+def test_a_read_back_mismatch_writes_no_record(plant, capsys, path):
     joint, type_name, _, vref = PATHS[path]
-    with hal(tmp_path) as b:
-        b.rig.boards.alter_next_save(1, joint, FIELD["current_vref_mv"], 777)
-        assert commission(b, joint, type_name, vref) == 1
-        err = capsys.readouterr().err
-        assert record(b, f"1.{joint}") is None
-        wait_for(lambda: masked(b).get(f"1.{joint}") == "not commissioned", 1.0)
-        log_dir = b.log.dir
-    assert "read-back after the SAVE: current_vref_mv reads 777 (OK), set " + str(vref) in err
+    b = plant()
+    b.ctx.alter_next_save = (joint, FIELD["current_vref_mv"], 777)
+    assert commission(b, joint, type_name, vref) == 1
+    err = capsys.readouterr().err
+    assert record(b, f"1.{joint}") is None
+    assert "the save refused: read-back after the SAVE: current_vref_mv reads 777 (OK), set " + str(vref) in err
     assert "(no record written)" in err
-    assert log_events(log_dir, "calibration_write") == []
+    assert b.ctx.writes == []
 
 
-def test_the_save_refuses_when_another_joint_differs_from_its_record(tmp_path, capsys):
-    doc = empty_doc(**{"1.3": {**STAMP, "saved_vref_mv": 777, "fields": {"current_vref_mv": 777}}})
-    with hal(tmp_path, calibration=doc) as b:
-        writes = b.rig.boards.config_writes(1)
-        assert commission(b, 1, "sla08", 600) == 1
-        err = capsys.readouterr().err
-        assert b.rig.boards.config_writes(1) == writes, "no SAVE"
-        assert record(b, "1.1") is None
+def test_the_save_refuses_when_another_joint_differs_from_its_record(plant, capsys):
+    b = plant(empty_doc(**{"1.3": {**STAMP, "saved_vref_mv": 777, "fields": {"current_vref_mv": 777}}}))
+    assert commission(b, 1, "sla08", 600) == 1
+    err = capsys.readouterr().err
+    assert saves(b) == 0, "no SAVE"
+    assert record(b, "1.1") is None
     assert "joint 1.3's current_vref_mv is 100 on the board but 777 in its record" in err
     assert "cal void 1 3" in err
 
 
-class SetM3(Routine):
-    """Test-only: SETs joint 3's VREF to 900 in RAM (no SAVE) and ends."""
-
-    name = "set_m3"
-    max_limit_s = 10.0
-
-    def tick(self, now, elapsed, state):
-        if not hasattr(self, "h"):
-            self.h = self.ctx.config(1, ids.CONFIG_OP_SET, 3, VREF_FIELD, 900)
-        reply = self.ctx.reply(self.h)
-        if reply is None:
-            return ZERO_GRID
-        assert reply.ok
-        return None
+def test_an_uncommissioned_joints_unsaved_change_is_not_saved(plant):
+    """Joint 3's VREF changes in RAM between the pulse and the save (the pulse's put-back LOAD
+    would have dropped an earlier one): the save's own LOAD drops it."""
+    b = plant()
+    vref = FIELD["current_vref_mv"]
+    pulse = {"phase": "pulse", "leg": 1, "joint": 1, "type": "sla08", "vref_mv": 600, "reversed": 0}
+    assert tool.run_commission_phase(b, pulse, 15.0)[0] is None
+    b.ctx.ram[3][vref] = 900  # a SET with no SAVE
+    code, last = tool.run_commission_phase(b, {**pulse, "phase": "save", "moved": "1.1", "plus_extends": True, "boot_vref_mv": 600}, 15.0)
+    assert code is None and last["result"]["ok"], last["result"]
+    assert saved_field(b, 3, "current_vref_mv") == 100, "joint 3's flash value, not its unsaved 900"
+    assert b.ctx.ram[3][vref] == 100
 
 
-def test_an_uncommissioned_joints_unsaved_change_is_not_saved(tmp_path, capsys):
-    with hal(tmp_path, registry={"set_m3": SetM3}) as b:
-        ack, _ = b.start("set_m3", {}, limit_s=5.0)
-        assert ack.ok, ack
-        wait_for(lambda: b.mode() == "teleop" and b.owner.status()["routine"] is None, 2.0)
-        wait_for(lambda: robot_state(b.sdk)["boards"][0]["joints"][2]["dac_code"] == calfile.vref_dac_code(900), 1.0)
-        b.owner.teleop_override(False)
-        assert commission(b, 1, "sla08", 600) == 0
-        m3_saved = saved_field(b, 3, "current_vref_mv")
-        wait_for(lambda: robot_state(b.sdk)["boards"][0]["joints"][2]["dac_code"] == calfile.vref_dac_code(100), 1.0)
-    assert m3_saved == 100, "joint 3's flash value, not its unsaved 900"
-
-
-def test_a_board_showing_no_config_is_commissioned_from_its_defaults(tmp_path, capsys):
-    with hal(tmp_path) as b:
-        b.rig.boards.erase_config(1)
-        wait_for(lambda: robot_state(b.sdk)["boards"][0]["node_flags"]["NO_CONFIG"] is True, 2.0)
-        assert commission(b, 2, "yh8", 500) == 0
-        wait_for(lambda: robot_state(b.sdk)["boards"][0]["node_flags"]["NO_CONFIG"] is False, 1.0)
-        saved = b.rig.boards.saved_config(1)
-        rec = record(b, "1.2")
+def test_a_board_showing_no_config_is_commissioned_from_its_defaults(plant, capsys):
+    b = plant()
+    b.ctx.flash = None  # erased: the board shows NO_CONFIG, and a LOAD answers NO_SAVED_CONFIG
+    b.ctx.ram[3][FIELD["current_vref_mv"]] = 900  # RAM not at the defaults
+    assert commission(b, 2, "yh8", 500) == 0
+    assert b.ctx.readings()["boards"][0]["node_flags"]["NO_CONFIG"] is False
+    rec = record(b, "1.2")
     assert rec["fields"] == ok_record_fields("yh8", 0, 500)
-    assert saved[1][FIELD["current_vref_mv"]] == saved[3][FIELD["current_vref_mv"]] == 100, "the others: defaults"
+    assert saved_field(b, 1, "current_vref_mv") == saved_field(b, 3, "current_vref_mv") == 100, "the others: defaults"
 
 
-def test_the_saved_boot_vref_is_the_types_seek_vref_when_recorded(tmp_path, capsys):
+def test_the_saved_boot_vref_is_the_types_seek_vref_when_recorded(plant, capsys):
     doc = empty_doc()
     doc["types"]["yh8"] = {**STAMP, "seek_vref_mv": 700}
-    with hal(tmp_path, calibration=doc) as b:
-        assert commission(b, 2, "yh8", 500) == 0
-        rec = record(b, "1.2")
-        prompts = list(b.eye.prompts)
-        wait_for(lambda: "1.2" not in masked(b), 1.0)
+    b = plant(doc)
+    assert commission(b, 2, "yh8", 500) == 0
+    rec = record(b, "1.2")
+    prompts = list(b.eye.prompts)
     assert rec["saved_vref_mv"] == 700 and rec["commissioning_vref_mv"] == 500
     assert rec["fields"]["current_vref_mv"] == 700
     assert "boot VREF 700 mV (the yh8 seek VREF)" in prompts[-1]
 
 
-@pytest.mark.parametrize(
-    "before",
-    ["none", "zero_hold", "other_joint", "other_owner"],
-)
-def test_a_save_runs_only_after_its_own_clean_pulse(tmp_path, before):
+def test_a_save_runs_only_after_its_own_clean_pulse(tmp_path):
+    """The save checks the routine before it as the bus owner kept it: here a clean pulse by
+    another commander. Each rule's other cases: test_each_save_interlock_rule_refuses_before_any_config."""
     save = {"phase": "save", "leg": 1, "joint": 2, "type": "yh8", "vref_mv": 500, "reversed": 0, "moved": "1.2", "plus_extends": True, "boot_vref_mv": 500}
     with hal(tmp_path) as b:
-        if before == "zero_hold":
-            ack, _ = b.start("zero_hold", {"hold_s": 0.1})
-            assert ack.ok
-            wait_for(lambda: b.owner.status()["last_routine"] is not None, 2.0)
-        elif before in ("other_joint", "other_owner"):
-            joint = 1 if before == "other_joint" else 2
-            pulse = {"phase": "pulse", "leg": 1, "joint": joint, "type": "sla08" if joint == 1 else "yh8",
-                     "vref_mv": 600 if joint == 1 else 500, "reversed": 0}
-            ack, _ = b.start("commission", pulse, owner="tool-1")
-            assert ack.ok, ack
-            wait_for(lambda: (b.owner.status()["last_routine"] or {}).get("planned"), 5.0)
-        if before != "none":
-            b.owner.teleop_override(False)
-        ack, _ = b.start("commission", save, owner="tool-2" if before == "other_owner" else "tool-1")
+        pulse = {"phase": "pulse", "leg": 1, "joint": 2, "type": "yh8", "vref_mv": 500, "reversed": 0}
+        ack, _ = b.start("commission", pulse, owner="tool-1")
+        assert ack.ok, ack
+        wait_for(lambda: (b.owner.status()["last_routine"] or {}).get("planned"), 5.0)
+        b.owner.teleop_override(False)
+        ack, _ = b.start("commission", save, owner="tool-2")
         assert ack.ok, ack
         wait_for(lambda: (b.owner.status()["last_routine"] or {}).get("args", {}).get("phase") == "save", 3.0)
         last = b.owner.status()["last_routine"]
         writes = b.rig.boards.config_writes(1)
     assert last["planned"] and last["result"]["ok"] is False
-    why = last["result"]["reason"]
-    assert {
-        "none": "no commissioning pulse came before this save",
-        "zero_hold": "wasn't its pulse",
-        "other_joint": "wasn't its pulse",
-        "other_owner": "its pulse was tool-1's, not tool-2's",
-    }[before] in why
+    assert "its pulse was tool-1's, not tool-2's" in last["result"]["reason"]
     assert writes == 1, "only the bench's own SAVE before the owner started"
 
 
-def test_bad_commission_arguments_refuse_the_start(tmp_path):
-    with hal(tmp_path) as b:
-        for args, why in [
-            ({"phase": "pulse", "leg": 1, "joint": 1, "type": "sla08", "vref_mv": 1001}, "vref_mv must be an integer 1..1000"),
-            ({"phase": "pulse", "leg": 1, "joint": 1, "type": "z5d"}, "type"),
-            ({"phase": "pulse", "leg": 1, "joint": True, "type": "sla08"}, "joint"),
-            ({"phase": "save", "leg": 1, "joint": 1, "type": "sla08", "moved": "1.2", "plus_extends": True}, "saw move"),
-            ({"phase": "save", "leg": 1, "joint": 1, "type": "sla08", "moved": "1.1"}, "plus_extends"),
-            ({"phase": "save", "leg": 1, "joint": 1, "type": "sla08", "moved": "1.1", "plus_extends": True}, "boot_vref_mv"),
-            ({"phase": "pulse", "leg": 1, "joint": 1, "type": "sla08", "boot_vref_mv": 500}, "belong to the save phase"),
-            ({"phase": "pulse", "leg": 2, "joint": 1, "type": "sla08"}, "board 2 isn't present"),
-        ]:
-            ack, _ = b.start("commission", args)
-            assert not ack.ok and why in ack.reason, (args, ack)
-            assert len(ack.reason) < 300, "a short reason, not every allowed value"
-        assert b.mode() == "teleop" and not b.fatal
+def test_bad_commission_arguments_refuse_the_start():
+    for args, why in [
+        ({"phase": "pulse", "leg": 1, "joint": 1, "type": "sla08", "vref_mv": 1001}, "vref_mv must be an integer 1..1000"),
+        ({"phase": "pulse", "leg": 1, "joint": 1, "type": "z5d"}, "type"),
+        ({"phase": "pulse", "leg": 1, "joint": True, "type": "sla08"}, "joint"),
+        ({"phase": "save", "leg": 1, "joint": 1, "type": "sla08", "moved": "1.2", "plus_extends": True}, "saw move"),
+        ({"phase": "save", "leg": 1, "joint": 1, "type": "sla08", "moved": "1.1"}, "plus_extends"),
+        ({"phase": "save", "leg": 1, "joint": 1, "type": "sla08", "moved": "1.1", "plus_extends": True}, "boot_vref_mv"),
+        ({"phase": "pulse", "leg": 1, "joint": 1, "type": "sla08", "boot_vref_mv": 500}, "belong to the save phase"),
+        ({"phase": "pulse", "leg": 2, "joint": 1, "type": "sla08"}, "board 2 isn't present"),
+    ]:
+        with pytest.raises(ValueError) as refused:
+            Commission(args).bind(FakeCtx())
+        reason = str(refused.value)
+        assert why in reason, (args, reason)
+        assert len(reason) < 300, "a short reason, not every allowed value"
 
 
 # --- cal show, cal void, and a swap -----------------------------------------------------------
@@ -479,12 +491,19 @@ def test_void_then_swap(tmp_path, capsys, path):
         # The swap: a unit wired so + retracts, part-way along its stroke.
         b.rig.boards.set_joint(1, joint - 1, replace(params, drive_sign=-1), x=0.4)
         time.sleep(0.3)  # the idle zero
+        asked = len(b.eye.prompts)
         assert commission(b, joint, type_name, vref) == 0
+        swapped = capsys.readouterr().out
+        prompts = b.eye.prompts[asked:]
         rec = record(b, key)
+        reversed_saved = saved_field(b, joint, "output_reversed")
         backups = sorted(Path(b.owner.calibration.path).parent.glob("calibration.json.*.bak"))
     assert f'"{key}"' in shown and f"commissioned: {key}" in shown
     assert f"cal void {key}: ok" in out and "previous file kept as" in out
-    assert rec["fields"]["output_reversed"] == 1
+    assert "+ retracted: setting reversal 1 and pulsing again" in swapped
+    assert [p.split("?")[0] for p in prompts[:4]] == ["Which joint moved", "Did + extend it"] * 2
+    assert len(prompts) == 5 and f"Save joint {key}: {type_name}, feedback {path}, reversal 1," in prompts[4]
+    assert rec["fields"]["output_reversed"] == 1 and reversed_saved == 1
     assert len(backups) == 3, "a backup before each of the three writes"
 
 
@@ -525,33 +544,26 @@ def test_commission_command_line():
 
 
 @pytest.mark.parametrize("path", ["pot", "hall"])
-def test_a_joint_with_a_record_must_be_voided_before_it_is_commissioned_again(tmp_path, capsys, path):
+def test_a_joint_with_a_record_must_be_voided_before_it_is_commissioned_again(plant, capsys, path):
     """A joint being commissioned is always uncommissioned, so the sticks never drive it with a
     half-set or stopped config: commissioning a joint that has a record refuses before any
     config request."""
     joint, type_name, _, vref = PATHS[path]
     key = f"1.{joint}"
-    with hal(tmp_path) as b:
-        assert commission(b, joint, type_name, vref) == 0
-        rec = record(b, key)
-        writes = b.rig.boards.config_writes(1)
-        configs = len(b.config_rows())
-        b.eye.prompts.clear()
-        capsys.readouterr()
-        assert commission(b, joint, type_name, vref) == 1
-        err = capsys.readouterr().err
-        assert len(b.config_rows()) == configs, "no config request"
-        assert b.rig.boards.config_writes(1) == writes and record(b, key) == rec
-        assert b.eye.prompts == []
-    assert f"joint {key} has a record: void it first (cal void 1 {joint})" in err
+    b = plant(empty_doc(**{key: {**STAMP, "saved_vref_mv": vref, "fields": ok_record_fields(type_name, 0, vref)}}))
+    rec = record(b, key)
+    assert commission(b, joint, type_name, vref) == 1
+    err = capsys.readouterr().err
+    assert b.ctx.requests == [], "no config request"
+    assert saves(b) == 0 and record(b, key) == rec
+    assert b.eye.prompts == []
+    assert f"the pulse refused: joint {key} has a record: void it first (cal void 1 {joint})" in err
 
 
 def test_a_stopped_pulse_leaves_the_joint_masked(tmp_path, capsys):
-    """A STOP mid-pulse skips the pulse's put-back LOAD; the joint has no record (it was voided
-    first), so the sticks still send it zero."""
+    """A STOP mid-pulse skips the pulse's put-back LOAD; the joint has no record (none is
+    commissioned in this file), so the sticks still send it zero."""
     with hal(tmp_path) as b:
-        assert commission(b, 2, "yh8", 500) == 0
-        assert with_tool(b, lambda link: tool.cmd_cal_void(link, 1, 2, b.eye.ask)) == 0
         b.owner.teleop_override(False)
         pulse = {"phase": "pulse", "leg": 1, "joint": 2, "type": "yh8", "vref_mv": 500, "reversed": 1}
         ack, started = b.start("commission", pulse)
@@ -575,21 +587,27 @@ def test_a_stopped_pulse_leaves_the_joint_masked(tmp_path, capsys):
     assert rows and all(grid(r)[0][1] == 0 for r in rows)
 
 
-@pytest.mark.parametrize("state", ["unset", "bad"])
-def test_commissioning_refuses_a_file_it_could_not_write(tmp_path, capsys, state):
+def test_commissioning_refuses_a_file_it_could_not_write(tmp_path, capsys):
+    """A bad file, as the bus owner gives the routine its state; an unset one:
+    test_commissioning_refuses_an_unset_file."""
     with hal(tmp_path) as b:
-        if state == "unset":
-            b.owner.calibration = calfile.CalibrationStore(None)
-        else:
-            path = Path(b.owner.calibration.path)
-            path.write_text("{broken")
-            b.owner.calibration = calfile.CalibrationStore(path)
+        path = Path(b.owner.calibration.path)
+        path.write_text("{broken")
+        b.owner.calibration = calfile.CalibrationStore(path)
         writes = b.rig.boards.config_writes(1)
         configs = len(b.config_rows())
         assert commission(b, 2, "yh8", 500) == 1
         err = capsys.readouterr().err
         assert len(b.config_rows()) == configs and b.rig.boards.config_writes(1) == writes
-    assert f"the calibration file is {state}, so no record could be written" in err
+    assert "the calibration file is bad, so no record could be written" in err
+
+
+def test_commissioning_refuses_an_unset_file(plant, capsys):
+    b = plant(unset=True)
+    assert commission(b, 2, "yh8", 500) == 1
+    err = capsys.readouterr().err
+    assert b.ctx.requests == [] and saves(b) == 0
+    assert "the pulse refused: the calibration file is unset, so no record could be written" in err
 
 
 # --- the routine alone, on a scripted context ------------------------------------------------
@@ -637,6 +655,7 @@ def clean_pulse(**changes: Any) -> dict[str, Any]:
         (clean_pulse(args={**PULSE, "vref_mv": 600}), "wasn't its pulse"),
         (clean_pulse(args={**PULSE, "reversed": 1}), "wasn't its pulse"),
         (clean_pulse(args={**PULSE, "type": "sla08"}), "wasn't its pulse"),
+        (clean_pulse(args={**PULSE, "joint": 1}), "wasn't its pulse"),
         (clean_pulse(owner="tool-2"), "its pulse was tool-2's, not tool-1's"),
         (clean_pulse(name="zero_hold"), "wasn't its pulse"),
         (None, "no commissioning pulse came before this save"),
