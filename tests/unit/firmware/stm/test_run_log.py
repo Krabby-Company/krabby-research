@@ -7,6 +7,7 @@ The SIGTERM and SIGKILL cases need the log in a process of its own: ``test_run_l
 
 from __future__ import annotations
 
+import gc
 import json
 import logging
 import os
@@ -370,8 +371,12 @@ def test_a_slow_disk_never_blocks_the_callers(tmp_path, monkeypatch) -> None:
             time.sleep(0.002)
 
     thread = threading.Thread(target=caller)
-    thread.start()
-    thread.join()
+    gc.disable()  # a full collection late in a long test run takes over 100 ms, inside a timed call
+    try:
+        thread.start()
+        thread.join()
+    finally:
+        gc.enable()
     monkeypatch.setattr(run_log, "_file_write", real)
     log.close()
     durations.sort()
