@@ -529,14 +529,20 @@ legs' load at the start, and the terrain under each toe at the floors' placement
   6; not six-loaded 1 / 2 / 7 / 8), and not with the toe-drop spread's (falls 3 / 4 / 1 / 5 by spread quartile).
 - **The lift.** `SCENE_LIFT_M` = 0.25 m on sn3_kit's ground reference (the highest terrain point + 0.06 m): the table,
   the robot's start and the pads all sit relative to it, so only the terrain moves out of reach. A runtime assertion
-  stops the run if any pad top or settled toe is within 1 in of the terrain under it; sn3's clearances (touching is
-  not buried) and every gate are unchanged. With the lift: every pad top at least 4.5 in and every settled toe 5.2 in
+  stops the run if any pad top or settled toe is within 1 in of the terrain under it (corrected in P6b PR 1: it
+  checked one ray under each toe's xy, not the terrain under the pad's footprint; P6b PR 1 removes the pads, the lift
+  and the assertion with them); sn3's clearances (touching is not buried) and every gate are unchanged. With the lift: every pad top at least 4.5 in and every settled toe 5.2 in
   above the terrain with slop (9.6 and 10.6 in rigid).
 - **The rocking belly.** The table is 20.5 in wide, the belly 48 in, so a belly side can dip below the table-top
   plane without touching anything; G4 counts a corner past -0.5 in as a fall. Before the lift, buried pads rolled
-  the belly over the edge: 6 of the 14 falls were rise-phase trips of -0.50 to -0.72 in at 3.2° or less, each with
-  1-3 buried pads, and 3 started tipped because the settle put toes on the terrain. With the lift the rise-phase
-  lowest corner has median -0.01 in with slop (-0.02 in rigid).
+  the belly over the edge: 6 of the 14 falls (over all 968 envs) were rise-phase trips of -0.50 to -0.72 in at 3.2°
+  or less, each with 1-3 buried pads, and 3 started tipped because the settle put toes on the terrain. With the lift
+  the rise-phase lowest corner has median -0.01 in with slop over all 968 envs (-0.02 in rigid, all 912); over the
+  256 random draws alone, -0.14 in with slop (-0.10 in rigid). (Population named in P6b PR 1; the earlier text gave
+  the all-env medians without saying so.)
+- **The falls, net** (P6b PR 1's correction; #54's description said the lift "removes 12 of the 14 falls"): 13 of
+  the 14 falls at `e8019685` (envs 13, 32, 51, 81, 88, 135, 174, 181, 183, 186, 226, 229, 244, 439) are gone with the
+  lift and 1 is new (env 249), so 14 became 2: env 81 stays, env 249 is new.
 
 ### What is left with slop (this band set and scenario)
 

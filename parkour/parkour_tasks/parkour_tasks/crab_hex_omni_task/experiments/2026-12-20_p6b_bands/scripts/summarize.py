@@ -1,0 +1,73 @@
+"""Summarize check_rise.py runs (P6b PR 1) into one results JSON: each run's verdict, the lifted-only columns, a
+per-level table of the random draws, and the falls.
+
+  python summarize.py OUT.json NAME=RUN_DIR[=WHAT] ...
+
+RUN_DIR holds the run's ``check.json``. Numbers come from it alone.
+"""
+import json
+import statistics as st
+import sys
+
+
+def lifted_cols(rnd):
+    lifted = [e for e in rnd if e["lift_off_s"] is not None]
+    return {"n_random": len(rnd),
+            "g2_share": round(sum(e["G2_ok"] for e in rnd) / max(len(rnd), 1), 4),
+            "g2_and_lifted": sum(e["G2_ok"] and e["lift_off_s"] is not None for e in rnd),
+            "g2_share_of_lifted": round(sum(e["G2_ok"] for e in lifted) / max(len(lifted), 1), 4),
+            "g3_robots_of_lifted": [sum(e["G3_unloaded"] for e in lifted), len(lifted)],
+            "not_six_loaded": sum(not e["six_loaded_top"] for e in rnd),
+            "falls": sum(e["G4_fell"] for e in rnd),
+            "never_lifted": sum(e["lift_off_s"] is None for e in rnd)}
+
+
+def by(rnd, key):
+    out = {}
+    for v in sorted({e[key] for e in rnd}):
+        grp = [e for e in rnd if e[key] == v]
+        out[str(v)] = lifted_cols(grp) | {
+            "terrain_spread_under_toes_in_p50": round(st.median(e["terrain_under_toes_spread_in"] for e in grp), 3),
+            "rise_err_in_p50_abs": round(st.median(abs(e["rise_err_in"]) for e in grp), 3)}
+    return out
+
+
+def main():
+    out_path, specs = sys.argv[1], sys.argv[2:]
+    out = {"what": "P6b PR 1: the table rise on the pipeline's terrain (check_rise.py runs)", "runs": {}}
+    for spec in specs:
+        name, d, *what = spec.split("=", 2)
+        r = json.load(open(f"{d}/check.json"))
+        rows = r["rows"]
+        rnd = [e for e in rows if e["kind"] == "random"]
+        falls = [{"env": e["env"], "kind": e["kind"], "level": e.get("level"), "tile": e.get("tile"),
+                  "worst_tilt_deg": round(e["worst_abs_roll_pitch_deg"], 1),
+                  "corner_gap_min_in": round(e["corner_gap_min_in"], 2), "corner_gap_min_t_s": e.get("corner_gap_min_t_s"),
+                  "lift_off_s": e["lift_off_s"], "terrain_spread_under_toes_in": e.get("terrain_under_toes_spread_in")}
+                 for e in rows if e["G4_fell"]]
+        corners = {}
+        for e in rows:
+            if e["kind"] == "corner":
+                key = f'{e["band"]}:{e["end"]}'
+                ok = e["G2_ok"] and not e["G3_unloaded"] and e["six_loaded_top"] and not e["G4_fell"]
+                corners[key] = corners.get(key, True) and ok
+        terrain = (r.get("scenario") or {}).get("terrain") or {}
+        out["runs"][name] = {
+            "what": what[0] if what else None, "dir": d, "servo": r["servo"], "slop": r.get("slop") is not None,
+            "slop_env": (r.get("slop") or {}).get("env"), "pre_lift_cap": r.get("pre_lift_cap"), "seed": r["seed"],
+            "repeats": r["repeats"], "num_envs": r["num_envs"], "levels": terrain.get("levels"),
+            "coarse_mm_row9": terrain.get("coarse_mm_row9"), "lowered_mm_p50_max": terrain.get("lowered_mm_p50_max"),
+            "teacher": r.get("teacher"), "verdict": r["verdict"], "random": lifted_cols(rnd),
+            "corners_passing_all": [sum(corners.values()), len(corners)],
+            "by_level": by(rnd, "level"), "by_tile": by(rnd, "tile"), "falls": falls,
+            "toe_xy_drift_mm_max": max(max(e["toe_xy_drift_mm_move_descent_settle"]) for e in rows),
+            "toe0_above_terrain_in_min": min(min(e["toe0_above_terrain_in"]) for e in rows),
+            "wall_s": r.get("wall_s")}
+    json.dump(out, open(out_path, "w"), indent=1)
+    for k, v in out["runs"].items():
+        g = v["verdict"]
+        print(f'{k}: G2 {g["G2"]["share_within_1in"]:.3f} G4 falls {g["G4"]["falls"]} | random {v["random"]}')
+
+
+if __name__ == "__main__":
+    main()

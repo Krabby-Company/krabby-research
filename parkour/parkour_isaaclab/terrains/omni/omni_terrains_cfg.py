@@ -41,6 +41,12 @@ class OmniFlatTerrainCfg(ExtremeParkourRoughTerrainCfg):
     clear_radius: float = 2.0
     ring_outer_radius: float = 4.5
 
+    # P6b PR 1: the coarse ground layer (``omni_terrains.coarse_ground``), off at 0; knob
+    # ``KRABBY_FIELD_COARSE`` (field geometry only), which also writes ``coarse_d_range``.
+    coarse_amp_m: float = 0.0
+    coarse_spacing_m: float = 1.0
+    coarse_d_range: tuple[float, float] = (0.0, 1.0)
+
 
 @configclass
 class OmniFieldTerrainCfg(ExtremeParkourRoughTerrainCfg):
@@ -95,6 +101,13 @@ class OmniFieldTerrainCfg(ExtremeParkourRoughTerrainCfg):
     pit_depth: str = "0.02 + 0.06 * difficulty"
 
     vertical_edges: bool = False
+
+    # P6b PR 1 (the table rise on the pipeline's terrain): ``clear_pad`` False drops the spawn pad's
+    # keep-out (knob ``KRABBY_FIELD_NO_PAD=1``); the coarse ground layer as on ``OmniFlatTerrainCfg``.
+    clear_pad: bool = True
+    coarse_amp_m: float = 0.0
+    coarse_spacing_m: float = 1.0
+    coarse_d_range: tuple[float, float] = (0.0, 1.0)
 
 
 @configclass
