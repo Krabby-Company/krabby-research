@@ -462,6 +462,13 @@ def test_the_teacher_rule_defaults_to_floor_offsets_from_the_start():
         fs.step(0.109 * i, torch.ones(1, 6), torch.tensor([False]), flat, h_err=short)
     assert float(fs.i_h[0]) == pytest.approx(ds.TEACHER["h_max_m"])               # the full clamp from then on
     assert torch.allclose(fs.heights(h_lim, 0.0), 0.8 + fs.f_leg + ds.TEACHER["h_max_m"])
+    lo = ds.TeacherRule(1, "cpu")                                                 # lifted, the legs at 30 %: runs
+    lo.reset(slice(None), f_leg)
+    lo.step(0.0, part, torch.tensor([True]), flat, h_err=short)
+    assert float(lo.i_h[0]) == pytest.approx(ds.TEACHER["h_ki_per_s"] * ds.TEACHER["goal_dt_s"] * 0.05)  # one tick
+    for i in range(1, 400):                                                       # the body 50 mm over h_lim
+        lo.step(0.109 * i, part, torch.tensor([True]), flat, h_err=-short)
+    assert float(lo.i_h[0]) == pytest.approx(-ds.TEACHER["h_max_m"])              # clamped below too
     for i in range(400, 410):
         sn.step(0.109 * i, torch.ones(1, 6), torch.tensor([True]), flat, h_err=short)
     assert float(sn.i_h[0]) == 0.0                                                # sn3: no height loop

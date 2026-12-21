@@ -13,11 +13,13 @@ verdict: 'Final check (review round 1, Nick 12-18/19: the teacher''s floor offse
   mid-stroke speeds sit at the law''s centre (162-176 counts/s against 169; RECORD.md). With SLA08 leg slop (the
   SLA08 slop PR, 12-20) the privileged servo first failed (G2 4.3 %, 46 falls of 968, 203 of 256 never lifted off:
   the springs'' sag, the toe-drop spread counted twice by the teacher''s floor offsets, pin play). With the teacher
-  fix (floor offsets net of the toe drop; a height loop on the true body height, capped at 0.05 m until lift-off) it
-  passes G2 (97.7 %) and the centre tilt (2.7 deg) and fails G3 4.7 %, six-loaded 7.0 % and G4 (14 of 968, a known
-  limit: 943 of 968 slop envs have pads buried under the terrain by the toe drop, and the belly rocks past G4''s
-  corner gap beside the narrow table); 16 of 256 never lift off. Rigid with the fix: G2 100 %, G3 3.5 % (9 robots,
-  8 in #52), 0 falls, 162 of 162 corners (RECORD.md).'
+  fix (floor offsets net of the toe drop; a height loop on the true body height, capped at 0.05 m until lift-off)
+  and the scene lifted 0.25 m clear of the terrain (the toe drop had buried pads in 943 of 968 envs) it passes G2
+  (93.0 %), G3 (0 of 233 lifted robots), six-loaded (0.4 %) and the centre tilt (2.7 deg) and fails G4: 2 of 968,
+  rise-phase corner-gap trips beside the narrow table; 23 of 256 never lift off (the pre-lift cap). These are this
+  band set''s and scenario''s numbers, not the robot''s limits. Rigid with the fix and the lift: G2 100 %, G3 3.1 % (8
+  robots, as in #52), 0 falls, 162 of 162 corners. The load loop on soft legs settles except at kv 2500 x ratio 1/3,
+  duty 1, where the robot collapses (RECORD.md).'
 plant: A15+B_hw1124_sla08
 aliases: []
 records: [RECORD.md]

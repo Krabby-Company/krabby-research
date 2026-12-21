@@ -391,43 +391,55 @@ its hanging sag (the hover counts are the encoder pose; the physical joints carr
 own hw1124 slop values are not used. Seed 4242.
 
 **Before the teacher fix the privileged servo failed G2 and G4 with slop. With the fix (Nick 12-20: "Fix it here",
-then "run the extra round") it passes G2, the centre tilt and every rigid gate it passed in #52, and still fails G3,
-six-loaded and G4 with slop: G4 (14 of 968 falls) is a known limit, each fall's cause below.** Files:
-`results/check_summary_slop.md` and `results/check_slop_{priv,posture_floors,posture}.json` (with the fix; posture-only
-does not use the teacher), `results/check_slop_{priv,posture_floors}_before_fix.json`,
+then "run the extra round") and the scene lifted clear of the terrain (Nick 12-20: "Fix the scenario so we dont
+have buried legs") it passes G2 (93.0 %), G3 (0 of 233 robots that lifted off), six-loaded (0.4 %) and the centre
+tilt (2.7°) with slop, and fails G4: 2 of 968 envs fall, both corner-gap trips in the rise (-0.64 and -0.55 in, at
+3.0° or less), which then lift off.** These are this band set's and this scenario's numbers, not the SLA08 robot's
+limits (the bands are provisional; P6b owns them). Files: `results/check_summary_slop.md` and
+`results/check_slop_{priv,posture_floors,posture}.json` (with the fix and the lift, except posture-only: no teacher,
+run before the lift), `results/check_slop_{priv,posture_floors}_before_fix.json`,
 `results/check_{priv,posture_floors}_teacher_fix.json` and `results/check_summary_teacher_fix.md` (rigid, with the
-fix), `results/teacher_rounds.json` (every run of the fix, the controls and the rejected variant, with each fall).
+fix and the lift), `results/teacher_rounds.json` (every run of the fix, the controls, the rejected variant and the
+lift, with each fall and the lifted-only counts).
 
-| servo | legs | teacher | G2 rise ±1 in (≥ 90 %) | G3 after lift-off (≤ 2 %) | not six-loaded (≤ 2 %) | G4 falls | centre tilt (≤ 4°) | corners passing all | random never lifted off |
-|---|---|---|---|---|---|---|---|---|---|
-| privileged | rigid | #52 | 99.6 % | 3.1 % (8) | 0.0 % | 0 of 912 | 2.6° | 160 of 162 | 0 |
-| privileged | rigid | first fix | 100 % | 3.5 % (9) | 0.0 % | 0 of 912 | 2.6° | 162 of 162 | 0 |
-| privileged | rigid | **with the fix** | **100 %** | **3.5 % (9)** | **0.0 %** | **0 of 912** | **2.6°** | **162 of 162** | **0** |
-| privileged | slop | before the fix | 4.3 % | 3.5 % | 19.1 % | 46 of 968 | 2.1-2.4° | 0 of 176 | 203 of 256 |
-| privileged | slop | first fix | 100 % | 5.9 % | 8.2 % | 14 of 968 | 2.7° | 167 of 176 | 7 |
-| privileged | slop | **with the fix** | **97.7 %** | **4.7 %** | **7.0 %** | **14 of 968** | **2.7°** | **166 of 176** | **16** |
-| posture + floors | rigid | #52 | 62.5 % | 60.9 % | 87.1 % | 59 of 912 | 2.6-2.8° | 137 of 162 | 66 |
-| posture + floors | rigid | with the fix | 97.3 % | 75.0 % | 84.8 % | 66 of 912 | 2.6-2.9° | 130 of 162 | 36 |
-| posture + floors | slop | before the fix | 25.4 % | 12.1 % | 86.3 % | 124 of 968 | 2.6° | 3 of 176 | 207 |
-| posture + floors | slop | with the fix | 70.3 % | 23.8 % | 70.7 % | 142 of 968 | 2.6-2.7° | 163 of 176 | 151 |
-| posture only | rigid (#52) | none | 64.1 % | 58.2 % | 85.5 % | 69 of 912 | 2.4-4.4° | 103 of 162 | 59 |
-| posture only | slop | none | 20.7 % | 8.2 % | 79.3 % | 120 of 968 | 1.8-3.1° | 1 of 176 | 202 |
+| servo | legs | run | G2 rise ±1 in (≥ 90 %) | G2 and lifted off | G3 after lift-off (≤ 2 %) | G3 robots of those lifted | not six-loaded (≤ 2 %) | G4 falls | centre tilt (≤ 4°) | corners passing all | random never lifted off |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| privileged | rigid | #52 | 99.6 % | 99.6 % | 3.1 % | 8 of 256 | 0.0 % | 0 of 912 | 2.6° | 160 of 162 | 0 |
+| privileged | rigid | first fix | 100 % | 100 % | 3.5 % | 9 of 256 | 0.0 % | 0 of 912 | 2.6° | 162 of 162 | 0 |
+| privileged | rigid | the fix (`e8019685`) | 100 % | 100 % | 3.5 % | 9 of 256 | 0.0 % | 0 of 912 | 2.6° | 162 of 162 | 0 |
+| privileged | rigid | **the fix + lift** | **100 %** | **100 %** | **3.1 %** | **8 of 256** | **0.0 %** | **0 of 912** | **2.6°** | **162 of 162** | **0** |
+| privileged | slop | before the fix | 4.3 % | 1.6 % | 3.5 % | 9 of 53 | 19.1 % | 46 of 968 | 2.1-2.4° | 0 of 176 | 203 |
+| privileged | slop | first fix | 100 % | 97.3 % | 5.9 % | 15 of 249 | 8.2 % | 14 of 968 | 2.7° | 167 of 176 | 7 |
+| privileged | slop | the fix (`e8019685`) | 97.7 % | 93.8 % | 4.7 % | 12 of 240 | 7.0 % | 14 of 968 | 2.7° | 166 of 176 | 16 |
+| privileged | slop | **the fix + lift** | **93.0 %** | **91.0 %** | **0.0 %** | **0 of 233** | **0.4 %** | **2 of 968** | **2.7°** | **175 of 176** | **23** |
+| posture + floors | rigid | #52 | 62.5 % | 51.6 % | 60.9 % | 156 of 190 | 87.1 % | 59 of 912 | 2.6-2.8° | 137 of 162 | 66 |
+| posture + floors | rigid | the fix (`e8019685`) | 97.3 % | 85.5 % | 75.0 % | 192 of 220 | 84.8 % | 66 of 912 | 2.6-2.9° | 130 of 162 | 36 |
+| posture + floors | rigid | the fix + lift | 96.9 % | 86.7 % | 76.2 % | 195 of 222 | 83.6 % | 74 of 912 | 2.6-2.9° | 130 of 162 | 34 |
+| posture + floors | slop | before the fix | 25.4 % | 8.2 % | 12.1 % | 31 of 49 | 86.3 % | 124 of 968 | 2.6° | 3 of 176 | 207 |
+| posture + floors | slop | the fix (`e8019685`) | 70.3 % | 38.7 % | 23.8 % | 61 of 105 | 70.7 % | 142 of 968 | 2.6-2.7° | 163 of 176 | 151 |
+| posture + floors | slop | the fix + lift | 52.7 % | 32.0 % | 17.6 % | 45 of 84 | 74.2 % | 123 of 968 | 2.6° | 173 of 176 | 172 |
+| posture only | rigid (#52) | none | 64.1 % | 57.0 % | 58.2 % | 149 of 197 | 85.5 % | 69 of 912 | 2.4-4.4° | 103 of 162 | 59 |
+| posture only | slop (before the lift) | none | 20.7 % | 8.6 % | 8.2 % | 21 of 54 | 79.3 % | 120 of 968 | 1.8-3.1° | 1 of 176 | 202 |
 
-"Corners passing all" counts G2, G3, six-loaded and G4 in every copy. G3 counts only the robots that lifted off;
-"never lifted off" is reported apart (check_gates defect 1, out of scope). The first fix's posture + floors runs were
-stopped once its privileged run had tripped the stop rule. Posture + floors takes the teacher's heights, so it now
-gets the height loop too (a privileged signal: the true body height), which is why its G2 rose; it is reported, not
-required to pass.
+"Corners passing all" counts G2, G3, six-loaded and G4 in every copy. The gates are `check_gates.py`'s, unchanged:
+G2 counts a robot whose belly never left the table if its rise error is within 1 in, and G3's share is of all 256
+draws, counting only robots that lifted off (check_gates defect 1, out of scope). Beside them, for reading only: "G2
+and lifted off" requires lift-off too, and "G3 robots of those lifted" gives G3's real denominator. The first fix's
+posture + floors runs were stopped once its privileged run had tripped the stop rule. Posture + floors takes the
+teacher's heights, so it gets the height loop too (a privileged signal: the true body height), which is why its G2
+rose; it is reported, not required to pass, and its verdicts sit in its own noise (the lift moved its rigid falls
+from 66 to 74 and G3 by 3 robots, with nothing buried before or after).
 
-The rigid result against #52: G2, six-loaded, G4, tilt and never-lifted hold or improve, and the two corners #52
-missed now pass. G3 is one robot more (9 against 8), the same in the first fix; at the first fix's 0.9 gate it was
-8. The rise now ends on h_cmd (random rise error p50 +0.01 in, against #52's centre -0.62 in): the height loop takes
-out the servo's lag too, and lift-off comes earlier (p50 4.6 s against 6.1 s).
+The rigid result against #52: with the lift, every gate equals #52's or is better: G3 is 8 robots, as in #52 (7 of them the
+same; 9 before the lift, env 12 the one that left: the lift moves the rigid physics by float noise, since nothing on
+rigid legs was buried but one pad by 0.19 in), and the two corners #52 missed now pass. The rise now ends on h_cmd (random rise error p50 +0.01 in,
+against #52's centre -0.62 in): the height loop takes out the servo's lag too, and lift-off comes earlier (p50 4.6 s
+against 6.1 s).
 
 ### Before the teacher fix: three parts of slop, each real, none a setup defect
 
 Control runs, privileged servo, 64 random draws plus the centre, mount and corners once (`check_rise.py --slop
---slop-env ...`; `results/slop_controls.json`). "Stiff" is kv 100 000 N/m, ratio 1, zeta 0.5:
+--slop-env ...`; `results/slop_controls.json`), before the scene lift (so pads could sit under the terrain; below). "Stiff" is kv 100 000 N/m, ratio 1, zeta 0.5:
 
 | run | slop | G2 | G3 | not six-loaded | G4 falls | never lifted off | random rise error p50 |
 |---|---|---|---|---|---|---|---|
@@ -439,9 +451,11 @@ Control runs, privileged servo, 64 random draws plus the centre, mount and corne
 | c3 | soft springs only (the bands' kv, ratio, zeta) | 1.6 % | 0 % | 0 % | 0 | 30 | -1.96 in |
 
 - **Setup ruled out.** c1 (slop armed, stiff, pins drawn, the sag start, the duty law on slop's gains) matches the
-  rigid check (G2 98.4 % against 99.6 %; c1's G3 is 5 of 64, noise on 64 draws). So slop's gains on the implicit
-  drives, the start path and the pins x slop maps are sound; the maps also have a unit test (a re-sync round-trips
-  through each env's drawn pins). The floors are placed from the settled hover toes, so they include the sag and
+  rigid check (G2 98.4 % against 99.6 %; c1's G3 is 5 of 64 against #52's 3 on the same 64 draws, 2 of them
+  common: a paired 3 to 5). So slop's gains on the implicit drives, the start path and the pins x slop maps are
+  sound; the maps also have a unit test (a re-sync round-trips through each env's drawn pins). Over the neutral pose
+  +-20°, the hip's rod arm is 0.89-1.11x nominal at the pin corners (one knob at an end) and 0.81-1.18x with all
+  four knobs at an end together (arm squared 0.66-1.40x), well inside kv's 4x band. The floors are placed from the settled hover toes, so they include the sag and
   the toe drop (that matters below).
 - **Spring sag (G2).** The privileged servo tracks q(h) in rod (encoder) space. At the centre it holds every rod
   within 3 mm of its target, the legs carry about 96 % of the weight, and the body sits about 2 in low: the springs'
@@ -483,8 +497,8 @@ Choices along the way (`results/teacher_rounds.json`):
   On the table the body cannot level, so the integral (which also sees the table's own 2-3° pitch) winds to its
   +-40 mm clamp and levers the robot over once it lifts (our reading of the traces). The fallback, `I_h` capped at
   0.05 m until the first lift-off, keeps 14 falls, but different ones: envs 7 and 64 (driven over while belly-down)
-  no longer fall, and 3 robots that stay on the table trip G4's corner gap in the duty-0 settle (2 of them new; the
-  third, env 51, fell by tilt before). It also lowers
+  no longer fall, and 183 and 226 now stay on the table and trip G4's corner gap in the duty-0 settle (the cap's cost;
+  env 51 also never lifts and trips, already in the rise, as it did in the first fix at -0.68 in). It also lowers
   G3 (5.9 % to 4.7 %) and six-loaded (8.2 % to 7.0 %), at the price of G2 (100 % to 97.7 %) and never-lifted (7 to
   16), including the kv-lo corner (all six legs at 2500 N/m: 4.1 in of sag plus the play, more than the ramp's 3 in
   plus the 2 in cap) in 3 of its 4 copies.
@@ -500,83 +514,100 @@ The height loop takes out the sag; the netting fixes the rise with uneven toes, 
 drops differ by up to 5.5 in stays poor (c2a's G3 37.5 %), and 8 of c2a's 9 falls are corner-gap trips of 0.53-0.91
 in at 4.4° or less.
 
-### What is left: G3, six-loaded and G4 with slop (known limit)
+### Buried pads and the scene lift (Nick 12-20: "Fix the scenario so we dont have buried legs")
 
-Diagnosed from the final run's per-env records (new in `check_rise.py`, diagnostic only: each phase's lowest belly
-corner and when, the corners at the start, the legs' load at the start, and the terrain under each toe at the
-floors' placement).
+Before the lift (run `round2_cap_slop_priv`, `e8019685`), most slop robots stood partly on the rough terrain, not on
+their pads. `check_rise.py` records, diagnostic only, each phase's lowest belly corner and when, the corners and the
+legs' load at the start, and the terrain under each toe at the floors' placement.
+- **Why the pads were buried.** sn3's floors sit a per-leg clearance (0-2.5 in) below the hanging toes after the
+  settle. Rigid, the hanging toes were at least 0.79 in above the terrain, and one pad of 912 envs landed under it, by
+  0.19 in (env 226, a pass in #52). Slop's toe drop lowers every hanging toe by its drawn drop, so the drop's size
+  against sn3's clearances put pads under the terrain: 943 of 968 envs (1755 legs, up to 4.2 in), among them 707 of
+  the 712 centre, mount and corner envs, whose drop is a uniform 2.95 in (no spread at all). Those legs stood on the
+  terrain, higher than the floor the teacher was given, by an amount it never saw. Over the random draws the buried
+  legs, G3 and not-six-loaded rise with the mean drop's quartile (buried legs 72 / 112 / 142 / 173; G3 1 / 1 / 4 /
+  6; not six-loaded 1 / 2 / 7 / 8), and not with the toe-drop spread's (falls 3 / 4 / 1 / 5 by spread quartile).
+- **The lift.** `SCENE_LIFT_M` = 0.25 m on sn3_kit's ground reference (the highest terrain point + 0.06 m): the table,
+  the robot's start and the pads all sit relative to it, so only the terrain moves out of reach. A runtime assertion
+  stops the run if any pad top or settled toe is within 1 in of the terrain under it; sn3's clearances (touching is
+  not buried) and every gate are unchanged. With the lift: every pad top at least 4.5 in and every settled toe 5.2 in
+  above the terrain with slop (9.6 and 10.6 in rigid).
+- **The rocking belly.** The table is 20.5 in wide, the belly 48 in, so a belly side can dip below the table-top
+  plane without touching anything; G4 counts a corner past -0.5 in as a fall. Before the lift, buried pads rolled
+  the belly over the edge: 6 of the 14 falls were rise-phase trips of -0.50 to -0.72 in at 3.2° or less, each with
+  1-3 buried pads, and 3 started tipped because the settle put toes on the terrain. With the lift the rise-phase
+  lowest corner has median -0.01 in with slop (-0.02 in rigid).
 
-- **Most slop robots stand partly on the terrain, not on their pads.** sn3's floors sit a per-leg clearance (0-2.5
-  in) below the hanging toes after the settle. Rigid, the hanging toes are at least 0.79 in above the terrain and one
-  pad of 912 envs lands 0.19 in below it (env 226, which passes everything in #52 and now). With slop's toe drop the
-  hanging toes are lower, and 943 of 968 envs have a pad top below the terrain (1755 legs, up to 4.2 in): those legs
-  stand on the rough terrain, higher than the floor the teacher was given, by an amount it never sees. 47 envs start
-  with a toe within 0.1 in of the terrain (on it). Every one of the 14 falls has 1-4 buried pads; none of the 20
-  random robots without one falls. The G3, never-lifted and not-six-loaded robots have more and deeper buried pads
-  than the rest (G3: median 2.5 buried legs, deepest 2.0 in, against 2.0 and 1.4 in over all draws). This is the
-  scenario (sn3's floors) meeting the toe-drop band, not the teacher; not changed.
-- **The corner-gap trips are the belly rocking about the table's edge.** The table is 20.5 in wide, the belly 48 in,
-  so a belly side can dip below the table-top plane without touching anything. Every robot rocks a little before
-  lift-off: the lowest corner during the rise has median -0.10 in rigid (worst -0.25) and -0.14 to -0.21 in with
-  slop. With buried pads (most often MR's, which has 2.1 in of clearance) one side's legs meet terrain early and roll
-  the belly over the edge further. G4 counts a corner past -0.5 in as a fall.
-- **The 14 falls** (`results/teacher_rounds.json`, run `round2_cap_slop_priv`):
-  - 6 rise-phase corner-gap trips, 1.2-3.5 s before lift-off, -0.50 to -0.72 in at 3.2° or less (envs 13, 32, 81,
-    174, 181, 244; each with 1-3 buried pads, MR's in all six); the robots then lift off and pass G2. Gate
-    measurement plus scenario: reported, not changed.
-  - 3 that start tipped, before the servo acts (envs 135, 186 and the toe-drop corner 439): the settle puts toes on
-    the terrain. 135 starts with a corner at -0.52 in; 186 starts rolled with a corner at -1.96 in and tips to 26°;
-    439 (all six toes dropped 5.5 in, every other band at its centre) starts with two belly corners 4.1 in off the
-    table and three pads buried (0.8-2.7 in), so the teacher's floor offsets (from the buried pads' clearances) push
-    the legs apart on terrain that is nearly flat, and it pitches over: 179.9° with the fix (it fell before the fix
-    too: 23°, a corner 5.9 in down). A uniform 5.5 in drop is beyond the construction check's 0-3 in for a
-    whole-robot drop. Scenario: reported.
-  - 3 that never lift off and trip the corner gap in the duty-0 settle (envs 51, 183, 226; -0.53 to -0.57 in, `I_h` at
-    the 0.05 m cap; 2 buried pads each). The cap's cost.
-  - 2 that tilt past 15° with the belly off or leaving the table (env 88 in the rise, 16.0°, 4 buried pads; env 229 in
-    the powered hold, 16.3°, 3 buried pads and a 5.3 in toe-drop spread).
-- Whether any of this would change #52: no. Rigid, one pad is buried by 0.19 in (env 226, a pass in #52), and the
-  worst rise-phase corner is -0.25 in.
+### What is left with slop (this band set and scenario)
+
+From the lifted run (`round3_scene_lift_slop_priv` in `results/teacher_rounds.json`):
+- **2 falls**, both rise-phase corner-gap trips with no pad near the terrain: env 81 (-0.64 in at 11.1 s, 2.6°) and
+  env 249 (-0.55 in at 11.9 s, 3.0°); both then lift off (14.2 and 16.6 s). The narrow table and G4's corner gap;
+  reported, not changed.
+- **23 of 256 random robots never lift off**, `I_h` at the 0.05 m pre-lift cap in all 23 (the first fix, without the cap,
+  had 7). One side of the belly stays on the table (the corners' mean gain p50 1.1 in against 3.1 in for the rest); they have more sag (weight / sum kv, p50 1.91 in against 1.73) and smaller rises (p50 2.4 in against 3.1).
+  18 of them miss G2 by 1.0-1.9 in; the other 5 pass G2 without lifting. The kv-lo corner (all six legs at
+  2500 N/m) is one of them in all 4 copies (-2.7 in) and is the only corner that misses. The cap's cost: 7 robots
+  more than at `e8019685` (16), whose buried pads had held some robots higher. A run with the cap off is Nick's call.
+- **G3 0 of 233 lifted robots; not six-loaded 1 robot** (env 34, after lifting off).
+- Whether any of this would change #52: no (the rigid row above).
 
 ### The bands against the robot's construction (a fable·high check, 12-20; P6b owns the bands)
 
 `~/krabby/plans/orin-stand-net/P6-duty-retrain/SLA08-SLOP-BANDS-CONSTRUCTION-CHECK.md`. The ranges mostly fit; the draw
 structure does not. The give is in pins and bolts in plywood, the same hardware on all six legs, so there should be
 a per-robot common factor (stiffness, lash, toe offset, pins), and the legs should differ from each other far less
-than independent per-leg draws make them. Three findings bear on this check's failures:
-- **Toe drop is too wide per leg.** 0-5.5 in per leg against a common 0-3 in and about +-1.5 in leg to leg. The
-  buried pads, the never-lifted robots, G3, six-loaded and the falls all track the per-leg drop (the toe-drop
-  spread is 4.1 in at the median draw); the 5.5 in corner is past the whole-robot range.
+than independent per-leg draws make them. Three findings bear on this check:
+- **Toe drop is too wide per leg.** 0-5.5 in per leg against a common 0-3 in and about +-1.5 in leg to leg (the
+  toe-drop spread is 4.1 in at the median draw); the 5.5 in corner is past the whole-robot range. The buried pads
+  came from the drop's size against sn3's floor clearances, not from the spread (above), and the scene lift
+  removed them.
 - **Hip pins are too wide per leg** (+-1.5 in of `d` per leg against plates cut from one file to 1/8 in, and a
   common offset a calibration removes): more leg-to-leg spread on top of the toe drop.
 - **Lash is counted twice.** The measured 1.5 in secant includes the lash, which play also draws: the centre robot
   sags 2.3-2.6 in against the 1.5 in measured, so the height loop and the never-lifted counts face more sag than
   the robot has.
-So the bands probably inflate the slop failures here; the check runs them unchanged.
+So the bands probably inflate the never-lifted count here; the check runs them unchanged.
 
 ### The duty law on soft legs (#45's load-loop checks)
 
 `scripts/slop_load_loop.py` → `results/slop_load_loop.json`. #45's acceptance runs on the SLA08 plant in duty mode
 (no pins, no contract), 64 envs, every hip law call traced per substep, slop armed at the four stiffness corners
 (kv 2500 / 10000 x ratio 1/3 / 3, zeta 0.1, no offsets).
-- **(a) Load trace settles:** in 7 of 8 groups (corner x hip duty 1 / 0.4) no sign flip, no assisting read,
-  current steps over 3 A in 0.17-0.31 % of substeps, the last second's read steady (substep change median under
-  1 N, p99 under 9 N) and the law's speed on its line (p90 deviation 0-1.1 % of v_max). The eighth, kv 2500 x
-  ratio 1/3 at duty 1, did not settle, but both its robots ended their episodes (steps 148 and 156) and were reset
-  mid-trace, so its numbers (0.6 % flips, a 1.6 kN load swing, the body moving 15-36 mm) mix two robots; the
-  substep-alternating signature of #45's D1 (successive changes over 50 N with opposite signs) is 0.26 % there and
-  0 in every other group.
-- **(b) Duty-0 hold:** no hip pegged above 5 kN, no hip chattering (law speed over 50 mm/s on more than half the
-  last second's substeps) in any of the 8 groups. Robots sink with the springs: 2.2-48 mm (median per group) from
-  0.5 s to the end, about weight / sum(kv) as the springs settle; from 2.5 s on, more than 10 mm only at ratio 1/3
-  (1 drawn and 3 forced-creep robots at kv 2500, 3 forced-creep robots at kv 10000, worst 37 mm). Three kv 2500 x
-  ratio 1/3 robots ended their episodes (sagged until they terminated). The largest law speed in a
-  last second, 181 mm/s, is in the kv 2500 x ratio 1/3 forced-creep group, which holds a robot reset at step 193.
+Terminations are off (a 60 s time-out only, as in `check_rise.py`); the first run left them on, and 5 robots were
+reset mid-trace (envs 0, 1, 18, 19, 27, all at kv 2500 x ratio 1/3), which hid what follows. No robot resets now.
+- **(a) Load trace settles** in 7 of 8 groups (corner x hip duty 1 / 0.4): no sign flip, no assisting read, current
+  steps over 3 A in 0.17-0.31 % of substeps, the last second's read steady (substep change median under 1 N, p99
+  under 9 N) and the law's speed on its line (p90 deviation 0-1.6 % of v_max). **The eighth, kv 2500 x ratio 1/3 at
+  duty 1, does not settle: both robots collapse** (the body 445 and 464 mm down, still moving 244-379 mm in the last
+  second), with 1.5 % sign flips, 17.7 % assisting reads, a 4.6 kN load swing and #45's D1 signature (successive
+  changes over 50 N with opposite signs) on 0.75 % of substeps, 0 in every other group. Our reading: the softest knee
+  (ratio 1/3 puts the knee's rod stiffness at a third of the hip's) folds under the hips' push, and the load loop
+  then sees a falling robot.
+- **(b) Duty-0 hold:** no hip pegged above 5 kN and no hip chattering (law speed over 50 mm/s on more than half the
+  last second's substeps) in any of the 8 groups. #45's third criterion, no robot sinking more than 10 mm from 0.5 s
+  to the end, fails in 31 of 48 robots; it is #45's stiff-leg threshold and is left as is (Nick decides). By corner
+  (median sink over the run; robots sinking more than 10 mm between 2.5 and 4.5 s, of 6):
+
+  | corner | drawn creep | forced creep (2e-5..5e-5 m/s/N) |
+  |---|---|---|
+  | kv 10000 x ratio 3 | 2.7 mm; 0 | 2.2 mm; 0 |
+  | kv 10000 x ratio 1/3 | 10.9 mm; 0 | 36.2 mm; 3 |
+  | kv 2500 x ratio 3 | 39.7 mm; 0 | 43.6 mm; 0 |
+  | kv 2500 x ratio 1/3 | 50.9 mm; 2 | 80.7 mm; 5 |
+
+  At ratio 3 the sink is the springs settling (about weight / sum kv), done by 2.5 s to within 10 mm. At kv 10000 x ratio 1/3
+  three of the six forced-creep robots still sink more than 10 mm between 2.5 and 4.5 s: hip creep under load, not
+  spring settle. #45's cross-check (`creep_check_2p5_to_4p5s`): the law's traced hip speed equals the creep the law
+  predicts at the read load, creep (|F| - hold), to 0.03 %, and the body sinks 3.8-5.4 times as fast as the hips creep
+  at kv 10000, near the leg's lever from rod to body height (hip Jz / rod arm, 3.4-3.6 at the neutral pose). At kv
+  2500 x ratio 1/3, three robots (envs 18, 19 and 27, the ones the first run reset) sink 195-285 mm late, at 16-32
+  times their hips' creep: the legs folding, as in (a), not creep.
 
 ### Same-seed checks (this branch)
 
-These ran before the teacher fix; `duty_servo.py` is imported only by this campaign's scripts and its unit test, and
-`check_rise.py` is a campaign script, so the fix cannot move them.
+These ran before the teacher fix and the scene lift; `duty_servo.py` is imported only by this campaign's scripts and
+its unit test, and `check_rise.py` and `slop_load_loop.py` are campaign scripts, so neither can move them.
 
 `student_play_hw1124.env`, H19 TDR `model_31990.pt`, seed 4242, 64 envs, every module from this worktree:
 - 300 steps: 15 of 15 arrays equal to main's (obs `0dfcff5c5f566837`);

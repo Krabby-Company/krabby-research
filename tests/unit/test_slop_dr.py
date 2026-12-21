@@ -855,6 +855,24 @@ def test_with_drawn_hip_pins_a_resync_round_trips_each_envs_live_pose_through_it
     nominal_rod = s.encoder_rods(th_live, tk_live, mount)[0]
     assert float((nominal_rod - term._hip_rod_len)[rows].abs().min()) > 1e-4             # every leg's pins matter
     assert int(s.resync_out_of_domain) == 0
+    # The angle -> rod -> angle round trip is the identity on any one map's branch, so it sees the pins only where the
+    # drawn and nominal maps part: env 0's FL pin sits 0.1 rad round (a pose on its branch, 0.05 rad off the
+    # nominal one's), FR's body pin 3 cm out (a pose near its full length, past the nominal linkage's longest rod).
+    pu, pd_, pr, pp = (t.clone() for t in pins)
+    pu[0, :2], pd_[0, :2], pr[0, :2], pp[0, :2] = u0, d0, r0, p0
+    pp[0, 0] = p0 + 0.1
+    pu[0, 1] = u0 + 0.03
+    pins2 = linkage.HipPins(pu, pd_, pr, pp)
+    term2 = SimpleNamespace(_hip_pin_dr=SimpleNamespace(pins=pins2, rows=lambda r: linkage.HipPins(*(t[r] for t in pins2))),
+                            knee_mount=mount)
+    beta_n = math.atan2(d0, u0)
+    want = th_live.clone()
+    want[0, 0] = beta_n - p0 - 0.05                                     # on the drawn branch, off the nominal one
+    want[0, 1] = math.atan2(d0, u0 + 0.03) + math.pi - p0 - 0.01        # near the drawn linkage's longest rod
+    assert float(linkage.hip_actuator_length(want[0, 1], pins=linkage.HipPins(*(t[0, 1] for t in pins2)))) > \
+        sd.hip_geo_bounds(linkage)[1]
+    ah2, _ = s.encoder_angles_of(term2, want + s.off[0], tk_live)
+    assert torch.allclose(ah2[0, :2], want[0, :2], atol=1e-6)
 
 
 # =============================================================================== F. the action term, lifted

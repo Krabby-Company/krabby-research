@@ -82,6 +82,12 @@ TASK = "Isaac-Crab-Hex-Omni-Walk-Play-v0"
 IN = 0.0254
 ROOT_ABOVE_BELLY_M = 0.15875
 RATE_M_S, T_END_S, SETTLE_S, PADS_S, DUTY0_S = 0.005, 5.0, 0.8, 0.2, 3.0
+#: The scene's lift above sn3_kit's ground reference (the highest terrain point + 0.06 m), the SLA08 slop PR's pad fix
+#: (Nick 12-20: "Fix the scenario so we dont have buried legs"). Table, robot and pads all sit relative to the
+#: reference, so this only moves the rough terrain out of reach: slop's toe drop (up to 6.5 in lower than rigid at the
+#: settle) had put pads under it and toes on it. Every pad top and settled toe is checked to clear it by PAD_TERRAIN_MIN_M.
+SCENE_LIFT_M = 0.25
+PAD_TERRAIN_MIN_M = 0.0254
 # sn3's scenario (sn3_res0.draw_plant / sn3_train): nominal and bands
 L1_CLEAR_IN = (0.235, 1.562, 2.5, 2.125, 1.036, 0.0)    # sn3_res0.L1_CELL["clear"], legs FL FR ML MR RL RR
 FIT_TABLE_IN = 23.5                                     # sn3_res0.FIT_TABLE_IN
@@ -484,6 +490,7 @@ def terrain_probe(xy):
 
 
 ground = sc.ground_reference(terrain_probe)
+sc.z_ground = sc.z_ground + SCENE_LIFT_M    # the table, robot and pads sit this far higher: no toe or pad meets the terrain
 masses = robot.root_physx_view.get_masses()
 plant_total = masses.sum(dim=1).to(dev)
 body_mass0 = masses[:, 0].clone().to(dev)
@@ -591,6 +598,9 @@ floors = toe0 - clear_eff * IN
 # the terrain under each toe (diagnostic, the SLA08 slop PR's extra round): a pad whose top lands below it is buried and
 # the toe stands on the terrain instead, higher than the floor the teacher was given
 terr_toe = terrain_probe(robot.data.body_pos_w[:, sc.foot_ids, :2].reshape(-1, 2)).reshape(N, 6).to(floors.dtype)
+assert bool((floors - terr_toe >= PAD_TERRAIN_MIN_M).all()) and bool((toe0 - terr_toe >= PAD_TERRAIN_MIN_M).all()), \
+    f"a pad top or settled toe within {PAD_TERRAIN_MIN_M} m of the terrain: min pad {float((floors - terr_toe).min()):.3f} m, " \
+    f"min toe {float((toe0 - terr_toe).min()):.3f} m"
 f_leg = floors.mean(dim=1, keepdim=True) - floors
 sc.place_pads(ids_all, floors)
 floor_rel = floors - sc.z_ground.reshape(-1)[:, None].to(floors.dtype)       # vs the ground q(h)'s h is measured from
@@ -823,7 +833,8 @@ res = {"what": "P6a2 PR D check: sn3's table rise on the duty robot", "servo": a
        "teacher": teacher.cfg if args.servo in ("priv", "posture_floors") else None,
        "teacher_toe_drop_netted": toe_drop_m is not None and args.teacher_rule == "from_start",
        "scenario": {"hover": "sn3_replay.HOVER + hover_d_counts through sn3_wrapper.CountMaps", "rate_m_s": RATE_M_S, "t_end_s": T_END_S, "duty0_s": DUTY0_S,
-                    "bands": SCENARIO, "l1_clear_in": L1_CLEAR_IN, "fit_table_in": FIT_TABLE_IN},
+                    "bands": SCENARIO, "l1_clear_in": L1_CLEAR_IN, "fit_table_in": FIT_TABLE_IN,
+                    "scene_lift_m": SCENE_LIFT_M, "pad_terrain_min_m": PAD_TERRAIN_MIN_M},
        "pass_numbers": GATES.PASS_NUMBERS}
 (out_dir / "check.json").write_text(json.dumps(res, indent=1))
 sel = sorted(set([i for i, r in enumerate(rows) if r["kind"] != "random"] + list(range(min(32, N)))))

@@ -16,6 +16,9 @@ traced per substep:
   creep forced onto 2e-5..5e-5 m/s/N (#45's D2 case). No chatter = no hip pegged above 5 kN, none whose law speed
   is over 50 mm/s on more than half the substeps of the last 1 s, no robot sinking more than 10 mm.
 
+Terminations are off (a 60 s time-out only, as ``check_rise.py``'s), so no robot resets mid-trace. (b) also records
+#45's creep cross-check over 2.5-4.5 s: the hip creep the law predicts at the read load beside the body's sink rate.
+
 Writes ``load_loop.json`` (per corner and group). Run under the shared GPU lock:
   python slop_load_loop.py --out DIR --headless
 """
@@ -94,6 +97,14 @@ torch.manual_seed(args.seed)
 np.random.seed(args.seed)
 env_cfg = parse_env_cfg(TASK, device=args.device, num_envs=N, use_fabric=True)
 env_cfg.seed = args.seed
+# terminations off, as check_rise.py's (sn3_kit.compose): a long time-out only, so no robot resets mid-trace
+from isaaclab.envs.mdp import time_out as il_time_out  # noqa: E402
+from isaaclab.managers import TerminationTermCfg  # noqa: E402
+
+for _name in list(vars(env_cfg.terminations)):
+    setattr(env_cfg.terminations, _name, None)
+env_cfg.terminations.total_terminates = TerminationTermCfg(func=il_time_out, time_out=True)
+env_cfg.episode_length_s = 60.0
 agent_cfg = load_cfg_from_registry(TASK, "rsl_rl_cfg_entry_point")
 env = ParkourRslRlVecEnvWrapper(gym.make(TASK, cfg=env_cfg), clip_actions=agent_cfg.clip_actions)
 uw = env.unwrapped
@@ -235,6 +246,17 @@ for c, (kv, ratio) in enumerate(CORNERS):
         chat = (np.abs(vl) > 0.05).mean(axis=0) > 0.5
         sink = [float(1000 * (Z[-1, e] - Z[int(round(0.5 / dt)), e])) for e in es]
         late = [float(1000 * (Z[-1, e] - Z[int(round(2.5 / dt)), e])) for e in es]   # the springs' settle is over
+        # #45's cross-check: the hips' creep the law predicts at the read load over 2.5-4.5 s (creep (|F| - hold),
+        # mean over the six hips) beside the law's traced hip speed and the body's sink rate
+        s_late = int(round(2.5 / dt)) * S
+        creep_check = []
+        for e in es:
+            fe = np.abs(F[s_late:, e])                                        # (substeps, 6)
+            pred = p["creep"][e] * np.clip(fe - p["f_hold"][e], 0.0, None)
+            creep_check.append({"env": e, "pred_hip_creep_mm_s": float(1000 * pred.mean()),
+                                "law_hip_speed_mm_s": float(1000 * np.abs(V[s_late:, e]).mean()),
+                                "body_sink_mm_s": float(-1000 * (Z[-1, e] - Z[int(round(2.5 / dt)), e])
+                                                        / (len(Z) * dt - 2.5 - dt))})
         res["b"].append({"kv": kv, "ratio": ratio, "creep_forced": frc, "envs": es,
                          "pegged_gt_5kN": int((np.abs(F[-1, es]) > 5000).sum()), "largest_read_n": float(np.abs(F[:, es]).max()),
                          "chattering_hips": int(chat.sum()), "hips": int(chat.size),
@@ -244,6 +266,7 @@ for c, (kv, ratio) in enumerate(CORNERS):
                          "neg_lag1_hips": int(sum(lag1(F[s_drive:, e, j]) < -0.5 for e in es for j in range(6))),
                          "sink_2p5_to_4p5s_mm_worst_median": [min(late), float(np.median(late))],
                          "sank_2p5_to_4p5s_gt_10mm": int(sum(x < -10 for x in late)),
+                         "creep_check_2p5_to_4p5s": creep_check,
                          "alternating_gt_50N_frac": alternating(F[S:, es]),
                          "envs_with_done": [e for e in es if e in DONE]})
 (out / "load_loop.json").write_text(json.dumps(res, indent=1))
