@@ -12,7 +12,14 @@ sn3's numbers (Nick 12-18: kept), with G3 as Nick set it on 12-18 after PR #52's
 * **Six loaded at the top** (beside G3, Nick 12-18): every leg at or above ``UNLOADED_FRAC`` of its share on every
   tick of the powered hold's last ``TOP_WINDOW_S``. G3 cannot see a leg that never touches; this does. Nick set no
   bar of its own: the verdict reports the share that fails and holds it to G3's ``G3_SHARE``.
-* **G4**: no env past ``G4_DEG`` of roll or pitch, nor a belly corner more than ``-G4_GAP_IN`` into the table plane.
+* **G4**: no env past ``G4_DEG`` of roll or pitch, nor a belly corner that drops more than ``-G4_GAP_IN`` below where
+  it started (its gap to the table plane at the rise's first sample, after the start placement has settled) and is
+  then more than ``-G4_GAP_IN`` into the table plane. Measured from the start (Nick 12-20, P6b PR 1): on the
+  pipeline's ground the first toe to touch props its side of the belly, so a robot can start with a corner up to
+  0.76 in into the plane before the servo acts; #54's pads, fitted under the hanging toes, never showed it (its
+  lowest start corner was -0.06 in). A corner that starts in the plane falls only past ``start + G4_GAP_IN``; one that
+  starts above it, past ``G4_GAP_IN`` as before, so the rule never counts a fall the plane rule would not. P6c scores
+  with this gate too.
 * **Tilt**: the roll or pitch change from the rise's start at most ``TILT_DEG`` on every centre draw.
 """
 from __future__ import annotations
@@ -25,7 +32,15 @@ G4_DEG, G4_GAP_IN = 15.0, -0.5
 TILT_DEG = 4.0
 PASS_NUMBERS = {"G2_in": G2_IN, "G2_share": G2_SHARE, "G3_s": G3_S, "G3_share": G3_SHARE, "unloaded_frac": UNLOADED_FRAC,
                 "six_loaded_top_window_s": TOP_WINDOW_S, "G4_deg": G4_DEG, "G4_gap_in": G4_GAP_IN,
-                "tilt_change_deg": TILT_DEG, "G3_counts": "after lift-off (Nick 12-18)"}
+                "tilt_change_deg": TILT_DEG, "G3_counts": "after lift-off (Nick 12-18)",
+                "G4_corner_from": "the start: min(start gap, 0) + G4_gap_in, per corner (Nick 12-20)"}
+
+
+def g4_corner_fell(e: dict) -> bool:
+    """G4's corner rule: some belly corner's lowest gap (``corner_gap_min_per_corner_in``, in) below
+    ``min(its start gap, 0) + G4_GAP_IN`` (``corner_gap_start_in``: the rise's first sample). Exactly 0.5 in is no fall."""
+    return any(lo < min(st, 0.0) + G4_GAP_IN
+               for lo, st in zip(e["corner_gap_min_per_corner_in"], e["corner_gap_start_in"], strict=True))
 
 
 def env_flags(e: dict) -> dict:
@@ -34,7 +49,7 @@ def env_flags(e: dict) -> dict:
             "G3_unloaded": e["longest_unloaded_after_liftoff_s"] >= G3_S,
             "G3_unloaded_from_touchdown": e["longest_unloaded_s"] >= G3_S,
             "six_loaded_top": min(e["top_load_frac_min"]) >= UNLOADED_FRAC,
-            "G4_fell": e["worst_abs_roll_pitch_deg"] > G4_DEG or e["corner_gap_min_in"] < G4_GAP_IN,
+            "G4_fell": e["worst_abs_roll_pitch_deg"] > G4_DEG or g4_corner_fell(e),
             "tilt_ok": e["tilt_change_deg"] <= TILT_DEG}
 
 

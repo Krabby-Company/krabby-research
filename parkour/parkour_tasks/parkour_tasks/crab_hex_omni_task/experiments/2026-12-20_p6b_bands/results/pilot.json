@@ -1,0 +1,1307 @@
+{
+ "what": "P6b PR 1: the table rise on the pipeline's terrain (check_rise.py runs)",
+ "runs": {
+  "pilot_all_levels": {
+   "what": "64 random, levels 0-9",
+   "dir": "out/pilot/all",
+   "servo": "priv",
+   "slop": false,
+   "slop_env": null,
+   "pre_lift_cap": "on",
+   "seed": 4242,
+   "repeats": 0,
+   "num_envs": 64,
+   "levels": [
+    0,
+    9
+   ],
+   "coarse_mm_row9": 45.0,
+   "lowered_mm_p50_max": [
+    31.0,
+    131.9
+   ],
+   "teacher": {
+    "cl_gain": 0.3,
+    "cl_max_m": 0.04,
+    "goal_dt_s": 0.109,
+    "td_ramp_s": 1.0,
+    "load_frac_loaded": 0.15,
+    "lift_gap_m": 0.00254,
+    "h_ki_per_s": 0.5,
+    "h_max_m": 0.15,
+    "h_load_share": 0.5,
+    "h_max_pre_lift_m": 0.05
+   },
+   "verdict": {
+    "G2": {
+     "share_within_1in": 1.0,
+     "pass": true,
+     "n": 64
+    },
+    "G3": {
+     "share_unloaded_ge_0p5s_after_liftoff": 0.046875,
+     "pass": false,
+     "n": 64,
+     "not_a_gate_share_from_touchdown": 0.21875
+    },
+    "six_loaded_top": {
+     "share_not_six_loaded": 0.0,
+     "pass": true,
+     "n": 64,
+     "bar": "G3's 2 % (Nick set no bar of its own)"
+    },
+    "G4": {
+     "falls": 2,
+     "fall_envs": [
+      12,
+      25
+     ],
+     "pass": false,
+     "n": 64
+    },
+    "tilt_centre": {
+     "tilt_change_deg": [],
+     "pass": false
+    }
+   },
+   "random": {
+    "n_random": 64,
+    "g2_share": 1.0,
+    "g2_and_lifted": 64,
+    "g2_share_of_lifted": 1.0,
+    "g3_robots_of_lifted": [
+     3,
+     64
+    ],
+    "not_six_loaded": 0,
+    "falls": 2,
+    "never_lifted": 0
+   },
+   "corners_passing_all": [
+    0,
+    0
+   ],
+   "by_level": {
+    "0": {
+     "n_random": 6,
+     "g2_share": 1.0,
+     "g2_and_lifted": 6,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      0,
+      6
+     ],
+     "not_six_loaded": 0,
+     "falls": 0,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 0.649,
+     "rise_err_in_p50_abs": 0.012
+    },
+    "1": {
+     "n_random": 6,
+     "g2_share": 1.0,
+     "g2_and_lifted": 6,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      0,
+      6
+     ],
+     "not_six_loaded": 0,
+     "falls": 0,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 0.954,
+     "rise_err_in_p50_abs": 0.012
+    },
+    "2": {
+     "n_random": 5,
+     "g2_share": 1.0,
+     "g2_and_lifted": 5,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      1,
+      5
+     ],
+     "not_six_loaded": 0,
+     "falls": 0,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 0.798,
+     "rise_err_in_p50_abs": 0.013
+    },
+    "3": {
+     "n_random": 4,
+     "g2_share": 1.0,
+     "g2_and_lifted": 4,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      0,
+      4
+     ],
+     "not_six_loaded": 0,
+     "falls": 0,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 0.889,
+     "rise_err_in_p50_abs": 0.017
+    },
+    "4": {
+     "n_random": 4,
+     "g2_share": 1.0,
+     "g2_and_lifted": 4,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      0,
+      4
+     ],
+     "not_six_loaded": 0,
+     "falls": 0,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 0.918,
+     "rise_err_in_p50_abs": 0.011
+    },
+    "5": {
+     "n_random": 7,
+     "g2_share": 1.0,
+     "g2_and_lifted": 7,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      2,
+      7
+     ],
+     "not_six_loaded": 0,
+     "falls": 1,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 1.43,
+     "rise_err_in_p50_abs": 0.007
+    },
+    "6": {
+     "n_random": 7,
+     "g2_share": 1.0,
+     "g2_and_lifted": 7,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      0,
+      7
+     ],
+     "not_six_loaded": 0,
+     "falls": 0,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 1.431,
+     "rise_err_in_p50_abs": 0.013
+    },
+    "7": {
+     "n_random": 8,
+     "g2_share": 1.0,
+     "g2_and_lifted": 8,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      0,
+      8
+     ],
+     "not_six_loaded": 0,
+     "falls": 0,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 1.566,
+     "rise_err_in_p50_abs": 0.007
+    },
+    "8": {
+     "n_random": 6,
+     "g2_share": 1.0,
+     "g2_and_lifted": 6,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      0,
+      6
+     ],
+     "not_six_loaded": 0,
+     "falls": 0,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 2.22,
+     "rise_err_in_p50_abs": 0.004
+    },
+    "9": {
+     "n_random": 11,
+     "g2_share": 1.0,
+     "g2_and_lifted": 11,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      0,
+      11
+     ],
+     "not_six_loaded": 0,
+     "falls": 1,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 2.977,
+     "rise_err_in_p50_abs": 0.009
+    }
+   },
+   "by_tile": {
+    "omni_field_dense": {
+     "n_random": 8,
+     "g2_share": 1.0,
+     "g2_and_lifted": 8,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      1,
+      8
+     ],
+     "not_six_loaded": 0,
+     "falls": 0,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 2.414,
+     "rise_err_in_p50_abs": 0.011
+    },
+    "omni_field_sparse": {
+     "n_random": 20,
+     "g2_share": 1.0,
+     "g2_and_lifted": 20,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      2,
+      20
+     ],
+     "not_six_loaded": 0,
+     "falls": 2,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 1.325,
+     "rise_err_in_p50_abs": 0.011
+    },
+    "parkour_flat": {
+     "n_random": 36,
+     "g2_share": 1.0,
+     "g2_and_lifted": 36,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      0,
+      36
+     ],
+     "not_six_loaded": 0,
+     "falls": 0,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 1.235,
+     "rise_err_in_p50_abs": 0.011
+    }
+   },
+   "falls": [
+    {
+     "env": 12,
+     "kind": "random",
+     "level": 9,
+     "tile": "omni_field_sparse",
+     "worst_tilt_deg": 2.8,
+     "corner_gap_min_in": -0.9,
+     "corner_gap_min_t_s": 0.0,
+     "lift_off_s": 2.2799999713897705,
+     "terrain_spread_under_toes_in": 4.277
+    },
+    {
+     "env": 25,
+     "kind": "random",
+     "level": 5,
+     "tile": "omni_field_sparse",
+     "worst_tilt_deg": 2.6,
+     "corner_gap_min_in": -0.55,
+     "corner_gap_min_t_s": 0.30000001192092896,
+     "lift_off_s": 4.940000057220459,
+     "terrain_spread_under_toes_in": 3.096
+    }
+   ],
+   "toe_xy_drift_mm_max": 31.4,
+   "toe0_above_terrain_in_min": 0.078,
+   "wall_s": 117.15602231025696
+  },
+  "levels_0_1": {
+   "what": "64 random, levels 0-1",
+   "dir": "out/pilot/b0_1",
+   "servo": "priv",
+   "slop": false,
+   "slop_env": null,
+   "pre_lift_cap": "on",
+   "seed": 4242,
+   "repeats": 0,
+   "num_envs": 64,
+   "levels": [
+    0,
+    1
+   ],
+   "coarse_mm_row9": 45.0,
+   "lowered_mm_p50_max": [
+    21.4,
+    81.3
+   ],
+   "teacher": {
+    "cl_gain": 0.3,
+    "cl_max_m": 0.04,
+    "goal_dt_s": 0.109,
+    "td_ramp_s": 1.0,
+    "load_frac_loaded": 0.15,
+    "lift_gap_m": 0.00254,
+    "h_ki_per_s": 0.5,
+    "h_max_m": 0.15,
+    "h_load_share": 0.5,
+    "h_max_pre_lift_m": 0.05
+   },
+   "verdict": {
+    "G2": {
+     "share_within_1in": 1.0,
+     "pass": true,
+     "n": 64
+    },
+    "G3": {
+     "share_unloaded_ge_0p5s_after_liftoff": 0.015625,
+     "pass": true,
+     "n": 64,
+     "not_a_gate_share_from_touchdown": 0.203125
+    },
+    "six_loaded_top": {
+     "share_not_six_loaded": 0.015625,
+     "pass": true,
+     "n": 64,
+     "bar": "G3's 2 % (Nick set no bar of its own)"
+    },
+    "G4": {
+     "falls": 1,
+     "fall_envs": [
+      20
+     ],
+     "pass": false,
+     "n": 64
+    },
+    "tilt_centre": {
+     "tilt_change_deg": [],
+     "pass": false
+    }
+   },
+   "random": {
+    "n_random": 64,
+    "g2_share": 1.0,
+    "g2_and_lifted": 64,
+    "g2_share_of_lifted": 1.0,
+    "g3_robots_of_lifted": [
+     1,
+     64
+    ],
+    "not_six_loaded": 1,
+    "falls": 1,
+    "never_lifted": 0
+   },
+   "corners_passing_all": [
+    0,
+    0
+   ],
+   "by_level": {
+    "0": {
+     "n_random": 28,
+     "g2_share": 1.0,
+     "g2_and_lifted": 28,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      0,
+      28
+     ],
+     "not_six_loaded": 0,
+     "falls": 0,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 0.809,
+     "rise_err_in_p50_abs": 0.01
+    },
+    "1": {
+     "n_random": 36,
+     "g2_share": 1.0,
+     "g2_and_lifted": 36,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      1,
+      36
+     ],
+     "not_six_loaded": 1,
+     "falls": 1,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 0.795,
+     "rise_err_in_p50_abs": 0.01
+    }
+   },
+   "by_tile": {
+    "omni_field_dense": {
+     "n_random": 8,
+     "g2_share": 1.0,
+     "g2_and_lifted": 8,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      0,
+      8
+     ],
+     "not_six_loaded": 0,
+     "falls": 0,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 1.238,
+     "rise_err_in_p50_abs": 0.004
+    },
+    "omni_field_sparse": {
+     "n_random": 20,
+     "g2_share": 1.0,
+     "g2_and_lifted": 20,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      0,
+      20
+     ],
+     "not_six_loaded": 0,
+     "falls": 1,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 0.716,
+     "rise_err_in_p50_abs": 0.011
+    },
+    "parkour_flat": {
+     "n_random": 36,
+     "g2_share": 1.0,
+     "g2_and_lifted": 36,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      1,
+      36
+     ],
+     "not_six_loaded": 1,
+     "falls": 0,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 0.827,
+     "rise_err_in_p50_abs": 0.01
+    }
+   },
+   "falls": [
+    {
+     "env": 20,
+     "kind": "random",
+     "level": 1,
+     "tile": "omni_field_sparse",
+     "worst_tilt_deg": 2.0,
+     "corner_gap_min_in": -0.65,
+     "corner_gap_min_t_s": 0.0,
+     "lift_off_s": 3.0199999809265137,
+     "terrain_spread_under_toes_in": 2.325
+    }
+   ],
+   "toe_xy_drift_mm_max": 32.7,
+   "toe0_above_terrain_in_min": 0.078,
+   "wall_s": 108.79540991783142
+  },
+  "levels_2_3": {
+   "what": "64 random, levels 2-3",
+   "dir": "out/pilot/b2_3",
+   "servo": "priv",
+   "slop": false,
+   "slop_env": null,
+   "pre_lift_cap": "on",
+   "seed": 4242,
+   "repeats": 0,
+   "num_envs": 64,
+   "levels": [
+    2,
+    3
+   ],
+   "coarse_mm_row9": 45.0,
+   "lowered_mm_p50_max": [
+    25.0,
+    86.5
+   ],
+   "teacher": {
+    "cl_gain": 0.3,
+    "cl_max_m": 0.04,
+    "goal_dt_s": 0.109,
+    "td_ramp_s": 1.0,
+    "load_frac_loaded": 0.15,
+    "lift_gap_m": 0.00254,
+    "h_ki_per_s": 0.5,
+    "h_max_m": 0.15,
+    "h_load_share": 0.5,
+    "h_max_pre_lift_m": 0.05
+   },
+   "verdict": {
+    "G2": {
+     "share_within_1in": 1.0,
+     "pass": true,
+     "n": 64
+    },
+    "G3": {
+     "share_unloaded_ge_0p5s_after_liftoff": 0.046875,
+     "pass": false,
+     "n": 64,
+     "not_a_gate_share_from_touchdown": 0.265625
+    },
+    "six_loaded_top": {
+     "share_not_six_loaded": 0.0,
+     "pass": true,
+     "n": 64,
+     "bar": "G3's 2 % (Nick set no bar of its own)"
+    },
+    "G4": {
+     "falls": 2,
+     "fall_envs": [
+      15,
+      52
+     ],
+     "pass": false,
+     "n": 64
+    },
+    "tilt_centre": {
+     "tilt_change_deg": [],
+     "pass": false
+    }
+   },
+   "random": {
+    "n_random": 64,
+    "g2_share": 1.0,
+    "g2_and_lifted": 64,
+    "g2_share_of_lifted": 1.0,
+    "g3_robots_of_lifted": [
+     3,
+     64
+    ],
+    "not_six_loaded": 0,
+    "falls": 2,
+    "never_lifted": 0
+   },
+   "corners_passing_all": [
+    0,
+    0
+   ],
+   "by_level": {
+    "2": {
+     "n_random": 28,
+     "g2_share": 1.0,
+     "g2_and_lifted": 28,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      2,
+      28
+     ],
+     "not_six_loaded": 0,
+     "falls": 0,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 1.073,
+     "rise_err_in_p50_abs": 0.012
+    },
+    "3": {
+     "n_random": 36,
+     "g2_share": 1.0,
+     "g2_and_lifted": 36,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      1,
+      36
+     ],
+     "not_six_loaded": 0,
+     "falls": 2,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 1.05,
+     "rise_err_in_p50_abs": 0.013
+    }
+   },
+   "by_tile": {
+    "omni_field_dense": {
+     "n_random": 8,
+     "g2_share": 1.0,
+     "g2_and_lifted": 8,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      1,
+      8
+     ],
+     "not_six_loaded": 0,
+     "falls": 2,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 2.235,
+     "rise_err_in_p50_abs": 0.006
+    },
+    "omni_field_sparse": {
+     "n_random": 20,
+     "g2_share": 1.0,
+     "g2_and_lifted": 20,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      1,
+      20
+     ],
+     "not_six_loaded": 0,
+     "falls": 0,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 1.218,
+     "rise_err_in_p50_abs": 0.014
+    },
+    "parkour_flat": {
+     "n_random": 36,
+     "g2_share": 1.0,
+     "g2_and_lifted": 36,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      1,
+      36
+     ],
+     "not_six_loaded": 0,
+     "falls": 0,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 0.891,
+     "rise_err_in_p50_abs": 0.013
+    }
+   },
+   "falls": [
+    {
+     "env": 15,
+     "kind": "random",
+     "level": 3,
+     "tile": "omni_field_dense",
+     "worst_tilt_deg": 2.8,
+     "corner_gap_min_in": -0.58,
+     "corner_gap_min_t_s": 0.0,
+     "lift_off_s": 5.059999942779541,
+     "terrain_spread_under_toes_in": 2.523
+    },
+    {
+     "env": 52,
+     "kind": "random",
+     "level": 3,
+     "tile": "omni_field_dense",
+     "worst_tilt_deg": 2.2,
+     "corner_gap_min_in": -0.53,
+     "corner_gap_min_t_s": 0.05999999865889549,
+     "lift_off_s": 6.980000019073486,
+     "terrain_spread_under_toes_in": 2.317
+    }
+   ],
+   "toe_xy_drift_mm_max": 28.9,
+   "toe0_above_terrain_in_min": 0.043,
+   "wall_s": 112.53792881965637
+  },
+  "levels_4_5": {
+   "what": "64 random, levels 4-5",
+   "dir": "out/pilot/b4_5",
+   "servo": "priv",
+   "slop": false,
+   "slop_env": null,
+   "pre_lift_cap": "on",
+   "seed": 4242,
+   "repeats": 0,
+   "num_envs": 64,
+   "levels": [
+    4,
+    5
+   ],
+   "coarse_mm_row9": 45.0,
+   "lowered_mm_p50_max": [
+    24.9,
+    95.8
+   ],
+   "teacher": {
+    "cl_gain": 0.3,
+    "cl_max_m": 0.04,
+    "goal_dt_s": 0.109,
+    "td_ramp_s": 1.0,
+    "load_frac_loaded": 0.15,
+    "lift_gap_m": 0.00254,
+    "h_ki_per_s": 0.5,
+    "h_max_m": 0.15,
+    "h_load_share": 0.5,
+    "h_max_pre_lift_m": 0.05
+   },
+   "verdict": {
+    "G2": {
+     "share_within_1in": 1.0,
+     "pass": true,
+     "n": 64
+    },
+    "G3": {
+     "share_unloaded_ge_0p5s_after_liftoff": 0.078125,
+     "pass": false,
+     "n": 64,
+     "not_a_gate_share_from_touchdown": 0.3125
+    },
+    "six_loaded_top": {
+     "share_not_six_loaded": 0.0,
+     "pass": true,
+     "n": 64,
+     "bar": "G3's 2 % (Nick set no bar of its own)"
+    },
+    "G4": {
+     "falls": 2,
+     "fall_envs": [
+      11,
+      25
+     ],
+     "pass": false,
+     "n": 64
+    },
+    "tilt_centre": {
+     "tilt_change_deg": [],
+     "pass": false
+    }
+   },
+   "random": {
+    "n_random": 64,
+    "g2_share": 1.0,
+    "g2_and_lifted": 64,
+    "g2_share_of_lifted": 1.0,
+    "g3_robots_of_lifted": [
+     5,
+     64
+    ],
+    "not_six_loaded": 0,
+    "falls": 2,
+    "never_lifted": 0
+   },
+   "corners_passing_all": [
+    0,
+    0
+   ],
+   "by_level": {
+    "4": {
+     "n_random": 28,
+     "g2_share": 1.0,
+     "g2_and_lifted": 28,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      2,
+      28
+     ],
+     "not_six_loaded": 0,
+     "falls": 1,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 1.095,
+     "rise_err_in_p50_abs": 0.01
+    },
+    "5": {
+     "n_random": 36,
+     "g2_share": 1.0,
+     "g2_and_lifted": 36,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      3,
+      36
+     ],
+     "not_six_loaded": 0,
+     "falls": 1,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 1.333,
+     "rise_err_in_p50_abs": 0.011
+    }
+   },
+   "by_tile": {
+    "omni_field_dense": {
+     "n_random": 8,
+     "g2_share": 1.0,
+     "g2_and_lifted": 8,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      2,
+      8
+     ],
+     "not_six_loaded": 0,
+     "falls": 1,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 1.466,
+     "rise_err_in_p50_abs": 0.009
+    },
+    "omni_field_sparse": {
+     "n_random": 20,
+     "g2_share": 1.0,
+     "g2_and_lifted": 20,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      3,
+      20
+     ],
+     "not_six_loaded": 0,
+     "falls": 1,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 2.454,
+     "rise_err_in_p50_abs": 0.009
+    },
+    "parkour_flat": {
+     "n_random": 36,
+     "g2_share": 1.0,
+     "g2_and_lifted": 36,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      0,
+      36
+     ],
+     "not_six_loaded": 0,
+     "falls": 0,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 1.032,
+     "rise_err_in_p50_abs": 0.013
+    }
+   },
+   "falls": [
+    {
+     "env": 11,
+     "kind": "random",
+     "level": 4,
+     "tile": "omni_field_dense",
+     "worst_tilt_deg": 4.0,
+     "corner_gap_min_in": -0.61,
+     "corner_gap_min_t_s": 0.10000000149011612,
+     "lift_off_s": 2.619999885559082,
+     "terrain_spread_under_toes_in": 4.245
+    },
+    {
+     "env": 25,
+     "kind": "random",
+     "level": 5,
+     "tile": "omni_field_sparse",
+     "worst_tilt_deg": 2.7,
+     "corner_gap_min_in": -0.55,
+     "corner_gap_min_t_s": 0.2800000011920929,
+     "lift_off_s": 4.960000038146973,
+     "terrain_spread_under_toes_in": 3.096
+    }
+   ],
+   "toe_xy_drift_mm_max": 27.3,
+   "toe0_above_terrain_in_min": 0.092,
+   "wall_s": 103.26425576210022
+  },
+  "levels_6_7": {
+   "what": "64 random, levels 6-7",
+   "dir": "out/pilot/b6_7",
+   "servo": "priv",
+   "slop": false,
+   "slop_env": null,
+   "pre_lift_cap": "on",
+   "seed": 4242,
+   "repeats": 0,
+   "num_envs": 64,
+   "levels": [
+    6,
+    7
+   ],
+   "coarse_mm_row9": 45.0,
+   "lowered_mm_p50_max": [
+    27.3,
+    117.3
+   ],
+   "teacher": {
+    "cl_gain": 0.3,
+    "cl_max_m": 0.04,
+    "goal_dt_s": 0.109,
+    "td_ramp_s": 1.0,
+    "load_frac_loaded": 0.15,
+    "lift_gap_m": 0.00254,
+    "h_ki_per_s": 0.5,
+    "h_max_m": 0.15,
+    "h_load_share": 0.5,
+    "h_max_pre_lift_m": 0.05
+   },
+   "verdict": {
+    "G2": {
+     "share_within_1in": 1.0,
+     "pass": true,
+     "n": 64
+    },
+    "G3": {
+     "share_unloaded_ge_0p5s_after_liftoff": 0.0625,
+     "pass": false,
+     "n": 64,
+     "not_a_gate_share_from_touchdown": 0.296875
+    },
+    "six_loaded_top": {
+     "share_not_six_loaded": 0.0,
+     "pass": true,
+     "n": 64,
+     "bar": "G3's 2 % (Nick set no bar of its own)"
+    },
+    "G4": {
+     "falls": 3,
+     "fall_envs": [
+      1,
+      38,
+      41
+     ],
+     "pass": false,
+     "n": 64
+    },
+    "tilt_centre": {
+     "tilt_change_deg": [],
+     "pass": false
+    }
+   },
+   "random": {
+    "n_random": 64,
+    "g2_share": 1.0,
+    "g2_and_lifted": 64,
+    "g2_share_of_lifted": 1.0,
+    "g3_robots_of_lifted": [
+     4,
+     64
+    ],
+    "not_six_loaded": 0,
+    "falls": 3,
+    "never_lifted": 0
+   },
+   "corners_passing_all": [
+    0,
+    0
+   ],
+   "by_level": {
+    "6": {
+     "n_random": 28,
+     "g2_share": 1.0,
+     "g2_and_lifted": 28,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      2,
+      28
+     ],
+     "not_six_loaded": 0,
+     "falls": 2,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 1.655,
+     "rise_err_in_p50_abs": 0.011
+    },
+    "7": {
+     "n_random": 36,
+     "g2_share": 1.0,
+     "g2_and_lifted": 36,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      2,
+      36
+     ],
+     "not_six_loaded": 0,
+     "falls": 1,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 1.785,
+     "rise_err_in_p50_abs": 0.009
+    }
+   },
+   "by_tile": {
+    "omni_field_dense": {
+     "n_random": 8,
+     "g2_share": 1.0,
+     "g2_and_lifted": 8,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      3,
+      8
+     ],
+     "not_six_loaded": 0,
+     "falls": 1,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 2.102,
+     "rise_err_in_p50_abs": 0.006
+    },
+    "omni_field_sparse": {
+     "n_random": 20,
+     "g2_share": 1.0,
+     "g2_and_lifted": 20,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      1,
+      20
+     ],
+     "not_six_loaded": 0,
+     "falls": 2,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 2.285,
+     "rise_err_in_p50_abs": 0.01
+    },
+    "parkour_flat": {
+     "n_random": 36,
+     "g2_share": 1.0,
+     "g2_and_lifted": 36,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      0,
+      36
+     ],
+     "not_six_loaded": 0,
+     "falls": 0,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 1.601,
+     "rise_err_in_p50_abs": 0.01
+    }
+   },
+   "falls": [
+    {
+     "env": 1,
+     "kind": "random",
+     "level": 7,
+     "tile": "omni_field_dense",
+     "worst_tilt_deg": 2.1,
+     "corner_gap_min_in": -0.59,
+     "corner_gap_min_t_s": 0.0,
+     "lift_off_s": 1.7000000476837158,
+     "terrain_spread_under_toes_in": 3.646
+    },
+    {
+     "env": 38,
+     "kind": "random",
+     "level": 6,
+     "tile": "omni_field_sparse",
+     "worst_tilt_deg": 1.6,
+     "corner_gap_min_in": -0.62,
+     "corner_gap_min_t_s": 0.0,
+     "lift_off_s": 2.700000047683716,
+     "terrain_spread_under_toes_in": 2.215
+    },
+    {
+     "env": 41,
+     "kind": "random",
+     "level": 6,
+     "tile": "omni_field_sparse",
+     "worst_tilt_deg": 5.9,
+     "corner_gap_min_in": -1.12,
+     "corner_gap_min_t_s": 0.0,
+     "lift_off_s": 4.559999942779541,
+     "terrain_spread_under_toes_in": 6.991
+    }
+   ],
+   "toe_xy_drift_mm_max": 46.0,
+   "toe0_above_terrain_in_min": 0.05,
+   "wall_s": 121.89313983917236
+  },
+  "levels_8_9": {
+   "what": "64 random, levels 8-9",
+   "dir": "out/pilot/b8_9",
+   "servo": "priv",
+   "slop": false,
+   "slop_env": null,
+   "pre_lift_cap": "on",
+   "seed": 4242,
+   "repeats": 0,
+   "num_envs": 64,
+   "levels": [
+    8,
+    9
+   ],
+   "coarse_mm_row9": 45.0,
+   "lowered_mm_p50_max": [
+    35.4,
+    131.9
+   ],
+   "teacher": {
+    "cl_gain": 0.3,
+    "cl_max_m": 0.04,
+    "goal_dt_s": 0.109,
+    "td_ramp_s": 1.0,
+    "load_frac_loaded": 0.15,
+    "lift_gap_m": 0.00254,
+    "h_ki_per_s": 0.5,
+    "h_max_m": 0.15,
+    "h_load_share": 0.5,
+    "h_max_pre_lift_m": 0.05
+   },
+   "verdict": {
+    "G2": {
+     "share_within_1in": 1.0,
+     "pass": true,
+     "n": 64
+    },
+    "G3": {
+     "share_unloaded_ge_0p5s_after_liftoff": 0.078125,
+     "pass": false,
+     "n": 64,
+     "not_a_gate_share_from_touchdown": 0.296875
+    },
+    "six_loaded_top": {
+     "share_not_six_loaded": 0.046875,
+     "pass": false,
+     "n": 64,
+     "bar": "G3's 2 % (Nick set no bar of its own)"
+    },
+    "G4": {
+     "falls": 7,
+     "fall_envs": [
+      12,
+      20,
+      38,
+      45,
+      52,
+      53,
+      56
+     ],
+     "pass": false,
+     "n": 64
+    },
+    "tilt_centre": {
+     "tilt_change_deg": [],
+     "pass": false
+    }
+   },
+   "random": {
+    "n_random": 64,
+    "g2_share": 1.0,
+    "g2_and_lifted": 64,
+    "g2_share_of_lifted": 1.0,
+    "g3_robots_of_lifted": [
+     5,
+     64
+    ],
+    "not_six_loaded": 3,
+    "falls": 7,
+    "never_lifted": 0
+   },
+   "corners_passing_all": [
+    0,
+    0
+   ],
+   "by_level": {
+    "8": {
+     "n_random": 28,
+     "g2_share": 1.0,
+     "g2_and_lifted": 28,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      2,
+      28
+     ],
+     "not_six_loaded": 1,
+     "falls": 2,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 2.332,
+     "rise_err_in_p50_abs": 0.01
+    },
+    "9": {
+     "n_random": 36,
+     "g2_share": 1.0,
+     "g2_and_lifted": 36,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      3,
+      36
+     ],
+     "not_six_loaded": 2,
+     "falls": 5,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 1.878,
+     "rise_err_in_p50_abs": 0.011
+    }
+   },
+   "by_tile": {
+    "omni_field_dense": {
+     "n_random": 8,
+     "g2_share": 1.0,
+     "g2_and_lifted": 8,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      1,
+      8
+     ],
+     "not_six_loaded": 1,
+     "falls": 1,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 3.49,
+     "rise_err_in_p50_abs": 0.008
+    },
+    "omni_field_sparse": {
+     "n_random": 20,
+     "g2_share": 1.0,
+     "g2_and_lifted": 20,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      2,
+      20
+     ],
+     "not_six_loaded": 1,
+     "falls": 6,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 2.992,
+     "rise_err_in_p50_abs": 0.009
+    },
+    "parkour_flat": {
+     "n_random": 36,
+     "g2_share": 1.0,
+     "g2_and_lifted": 36,
+     "g2_share_of_lifted": 1.0,
+     "g3_robots_of_lifted": [
+      2,
+      36
+     ],
+     "not_six_loaded": 1,
+     "falls": 0,
+     "never_lifted": 0,
+     "terrain_spread_under_toes_in_p50": 1.82,
+     "rise_err_in_p50_abs": 0.012
+    }
+   },
+   "falls": [
+    {
+     "env": 12,
+     "kind": "random",
+     "level": 9,
+     "tile": "omni_field_sparse",
+     "worst_tilt_deg": 2.8,
+     "corner_gap_min_in": -0.9,
+     "corner_gap_min_t_s": 0.0,
+     "lift_off_s": 2.2799999713897705,
+     "terrain_spread_under_toes_in": 4.277
+    },
+    {
+     "env": 20,
+     "kind": "random",
+     "level": 9,
+     "tile": "omni_field_sparse",
+     "worst_tilt_deg": 2.8,
+     "corner_gap_min_in": -0.85,
+     "corner_gap_min_t_s": 0.019999999552965164,
+     "lift_off_s": 2.640000104904175,
+     "terrain_spread_under_toes_in": 3.195
+    },
+    {
+     "env": 38,
+     "kind": "random",
+     "level": 8,
+     "tile": "omni_field_sparse",
+     "worst_tilt_deg": 1.7,
+     "corner_gap_min_in": -0.64,
+     "corner_gap_min_t_s": 0.0,
+     "lift_off_s": 3.700000047683716,
+     "terrain_spread_under_toes_in": 4.156
+    },
+    {
+     "env": 45,
+     "kind": "random",
+     "level": 9,
+     "tile": "omni_field_sparse",
+     "worst_tilt_deg": 2.7,
+     "corner_gap_min_in": -0.74,
+     "corner_gap_min_t_s": 0.0,
+     "lift_off_s": 1.8600000143051147,
+     "terrain_spread_under_toes_in": 4.79
+    },
+    {
+     "env": 52,
+     "kind": "random",
+     "level": 9,
+     "tile": "omni_field_dense",
+     "worst_tilt_deg": 2.1,
+     "corner_gap_min_in": -0.58,
+     "corner_gap_min_t_s": 0.0,
+     "lift_off_s": 1.8200000524520874,
+     "terrain_spread_under_toes_in": 3.752
+    },
+    {
+     "env": 53,
+     "kind": "random",
+     "level": 9,
+     "tile": "omni_field_sparse",
+     "worst_tilt_deg": 9.1,
+     "corner_gap_min_in": -0.51,
+     "corner_gap_min_t_s": 0.03999999910593033,
+     "lift_off_s": 9.119999885559082,
+     "terrain_spread_under_toes_in": 0.689
+    },
+    {
+     "env": 56,
+     "kind": "random",
+     "level": 8,
+     "tile": "omni_field_sparse",
+     "worst_tilt_deg": 1.9,
+     "corner_gap_min_in": -0.51,
+     "corner_gap_min_t_s": 0.11999999731779099,
+     "lift_off_s": 4.860000133514404,
+     "terrain_spread_under_toes_in": 4.09
+    }
+   ],
+   "toe_xy_drift_mm_max": 36.3,
+   "toe0_above_terrain_in_min": 0.057,
+   "wall_s": 104.0794186592102
+  }
+ }
+}

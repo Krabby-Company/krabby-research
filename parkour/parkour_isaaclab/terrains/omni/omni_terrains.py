@@ -155,11 +155,13 @@ def ring_height_field(
     return height_field_raw, goals * hs, goal_heights
 
 
-def flat_height_field(difficulty: float, cfg, num_goals: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def flat_height_field(difficulty: float, cfg, num_goals: int, rng=None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Pure body of `omni_flat_terrain`: an all-zero field (plus roughness noise) and the
     same `num_goals` sector anchors `ring_height_field` places, so every sub-terrain type
     in the omni generator exposes the identical anchor layout regardless of whether it
-    carries blocks."""
+    carries blocks. With ``cfg.coarse_amp_m`` set (default 0: off), :func:`coarse_ground`'s
+    long waves are added after the roughness, drawn from ``rng`` (default the ambient
+    ``numpy.random``)."""
     width_pixels, length_pixels = _tile_pixel_dims(cfg)
     height_field_raw = np.zeros((width_pixels, length_pixels))
 
@@ -168,8 +170,71 @@ def flat_height_field(difficulty: float, cfg, num_goals: int) -> tuple[np.ndarra
     height_field_raw = padding_height_field_raw(height_field_raw, cfg)
     if cfg.apply_roughness:
         height_field_raw = random_uniform_terrain(difficulty, cfg, height_field_raw)
+    height_field_raw = _add_coarse(np.random if rng is None else rng, difficulty, cfg, height_field_raw)
 
     return height_field_raw, goals * cfg.horizontal_scale, goal_heights
+
+
+# ============================================================================ the COARSE layer
+#
+# P6b PR 1 (2026-12-20, Nick's call): the roughness above has knots every ``downsampled_scale``
+# (0.075 m) at +-0.02 m, so the field's ground only has short bumps between its obstacles. The
+# coarse layer is smoothed noise of the same kind, random knots on a grid, but with the knots about
+# ``coarse_spacing_m`` (1 m) apart over the whole tile, so the six toes of a standing robot (0.7-1.5 m
+# apart) stand at different heights, as sn3's per-leg floor pads stood in for. Its knots are uniform
+# in +-``amp``, with ``amp = coarse_amp_m`` times the tile's place in ``coarse_d_range`` (0 at the
+# range's low end, the whole amplitude at its high end): on a curriculum generator each row is a
+# level, so pinning an env's level draws its amplitude. It is added after the roughness, onto the
+# padded field, so bars, slabs and pits sit on top of it, the stamped copy (walls, occupancy) never
+# sees it, and the roughness draws are those of the field without it. Off by default
+# (``coarse_amp_m`` 0 or absent): no draw, no change, byte for byte.
+#
+# The knots are joined by smoothstep-weighted bilinear interpolation (value noise), not the
+# roughness's cubic spline: through 1 m knots the spline overshot the knots' +-amp by up to 2x
+# (40 seeded tiles), and the layer's amplitude is meant to bound it.
+
+
+def coarse_ground(rng, difficulty: float, cfg, shape: tuple[int, int]) -> np.ndarray | None:
+    """The coarse layer for a tile of ``shape`` pixels, in ``cfg.vertical_scale`` units (int16), or
+    None when it is off (``cfg.coarse_amp_m`` 0 or absent; nothing is drawn).
+
+    ``rng`` needs ``.uniform(lo, hi, size)`` (``numpy.random`` or a ``RandomState``). The knots sit on
+    a regular grid spanning the tile, ``round(size / coarse_spacing_m) + 1`` per axis (at least 2),
+    each ``U(-amp, amp)``; each pixel centre takes the smoothstep-weighted mean of its cell's four
+    knots, so the layer stays inside the knots' range and its slope is continuous.
+    """
+    amp_top = float(getattr(cfg, "coarse_amp_m", 0.0) or 0.0)
+    if amp_top <= 0.0:
+        return None
+    lo, hi = (float(x) for x in getattr(cfg, "coarse_d_range", (0.0, 1.0)))
+    frac = 1.0 if hi <= lo else min(max((float(difficulty) - lo) / (hi - lo), 0.0), 1.0)
+    amp = amp_top * frac
+    spacing = float(getattr(cfg, "coarse_spacing_m", 1.0))
+    hs, vs = float(cfg.horizontal_scale), float(cfg.vertical_scale)
+    w, ell = int(shape[0]), int(shape[1])
+    nx = max(2, int(round(w * hs / spacing)) + 1)
+    ny = max(2, int(round(ell * hs / spacing)) + 1)
+    knots = rng.uniform(-amp, amp, size=(nx, ny))
+
+    def cells(n_px: int, n_knots: int):
+        g = (np.arange(n_px) + 0.5) / n_px * (n_knots - 1)       # pixel centres in knot units
+        i0 = np.clip(np.floor(g).astype(int), 0, n_knots - 2)
+        t = g - i0
+        return i0, t * t * (3.0 - 2.0 * t)
+
+    ix, sx = cells(w, nx)
+    iy, sy = cells(ell, ny)
+    sx, sy = sx[:, None], sy[None, :]
+    z = ((1.0 - sx) * (1.0 - sy) * knots[ix][:, iy] + sx * (1.0 - sy) * knots[ix + 1][:, iy]
+         + (1.0 - sx) * sy * knots[ix][:, iy + 1] + sx * sy * knots[ix + 1][:, iy + 1])
+    return np.rint(z / vs).astype(np.int16)
+
+
+def _add_coarse(rng, difficulty: float, cfg, height_field_raw: np.ndarray) -> np.ndarray:
+    layer = coarse_ground(rng, difficulty, cfg, height_field_raw.shape)
+    if layer is None:
+        return height_field_raw
+    return (height_field_raw + layer).astype(np.int16)
 
 
 # ============================================================================ omni FIELD
@@ -392,7 +457,7 @@ def field_height_field(
     a 7th value and (b), only when ``cfg.vertical_edges`` is set, the riser field that forces
     vertical walls on block edges (``convert_height_field_to_mesh(riser_field=...)``). Roughness
     is added AFTER the copy is taken, so roughness can never mark a pixel as a block or raise a
-    wall.
+    wall; so is the coarse layer (:func:`coarse_ground`, off by default), after the roughness.
     """
     raw, _occupancy, _n_placed = field_layout(rng, difficulty, cfg)
     stamped = np.rint(raw).astype(np.int16)
@@ -402,6 +467,7 @@ def field_height_field(
     height_field_raw = padding_height_field_raw(raw.copy(), cfg)
     if cfg.apply_roughness:
         height_field_raw = random_uniform_terrain(difficulty, cfg, height_field_raw)
+    height_field_raw = _add_coarse(rng, difficulty, cfg, height_field_raw)
 
     return height_field_raw, goals * cfg.horizontal_scale, goal_heights, stamped
 

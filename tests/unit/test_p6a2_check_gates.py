@@ -1,5 +1,6 @@
 """P6a2 PR D: the table-rise check's pass numbers (``experiments/2026-12-18_p6a2_servos_check/scripts/check_gates.py``):
-sn3's numbers, with G3 counted after lift-off plus six legs loaded at the top (Nick 12-18, after PR #52's review)."""
+sn3's numbers, with G3 counted after lift-off plus six legs loaded at the top (Nick 12-18, after PR #52's review), and
+G4's belly corners measured from the start (Nick 12-20, P6b PR 1)."""
 from __future__ import annotations
 
 import importlib.util
@@ -16,7 +17,8 @@ _spec.loader.exec_module(g)
 def _env(i=0, **kw):
     e = {"env": i, "kind": "random", "rise_err_in": -0.3, "longest_unloaded_s": 0.0,
          "longest_unloaded_after_liftoff_s": 0.0, "top_load_frac_min": [0.9] * 6, "worst_abs_roll_pitch_deg": 3.0,
-         "corner_gap_min_in": -0.1, "tilt_change_deg": 2.0}
+         "corner_gap_min_in": -0.1, "corner_gap_start_in": [0.0] * 4, "corner_gap_min_per_corner_in": [-0.1] * 4,
+         "tilt_change_deg": 2.0}
     e.update(kw)
     e.update(g.env_flags(e))
     return e
@@ -54,3 +56,24 @@ def test_the_verdict_holds_six_loaded_to_g3s_share_and_tilt_to_every_centre_copy
     rand[1] = _env(1, top_load_frac_min=[0.0] * 6)
     assert not g.verdict(rand, rand, cen[:1])["six_loaded_top"]["pass"]  # 3 % > 2 %
     assert g.verdict([], [], []) is None
+
+
+def _corners(start, low, tilt=3.0):
+    return _env(corner_gap_start_in=start, corner_gap_min_per_corner_in=low, corner_gap_min_in=min(low),
+                worst_abs_roll_pitch_deg=tilt)["G4_fell"]
+
+
+def test_g4_measures_a_belly_corner_from_where_it_started():
+    """P6b PR 1 (Nick 12-20): a corner that starts in the table plane (the first toe to touch props the other side)
+    falls only once it drops more than 0.5 in below its start; one that starts above it, past -0.5 in as before;
+    exactly 0.5 in is no fall; past 15 deg of roll or pitch falls whatever the corners do."""
+    assert not _corners([-0.7, 0.2, 0.3, 0.4], [-0.7, 0.2, 0.3, 0.4])            # starts at -0.7 and stays there
+    assert _corners([-0.2, 0.2, 0.3, 0.4], [-0.8, 0.2, 0.3, 0.4])                # -0.2 -> -0.8: drops 0.6
+    assert not _corners([-0.25, 0.2, 0.3, 0.4], [-0.75, 0.2, 0.3, 0.4])          # drops exactly 0.5
+    assert _corners([-0.25, 0.2, 0.3, 0.4], [-0.7501, 0.2, 0.3, 0.4])
+    assert not _corners([0.0, 0.5, 0.5, 0.5], [-0.5, 0.5, 0.5, 0.5])             # from above the plane: -0.5 is none
+    assert _corners([0.3, 0.5, 0.5, 0.5], [-0.51, 0.5, 0.5, 0.5])                # ... -0.51 is
+    assert _corners([-0.7, 0.2, 0.3, 0.4], [-0.7, -0.6, 0.3, 0.4])               # a low start excuses only its own corner
+    assert not _corners([1.0, 0.5, 0.5, 0.5], [0.3, 0.5, 0.5, 0.5])              # drops 0.7 but stays above the plane
+    assert _corners([-0.7, 0.2, 0.3, 0.4], [-0.7, 0.2, 0.3, 0.4], tilt=15.1)     # past 15 deg
+    assert not _corners([-0.7, 0.2, 0.3, 0.4], [-0.7, 0.2, 0.3, 0.4], tilt=15.0)

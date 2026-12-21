@@ -426,6 +426,42 @@ class TestDecoratedField:
         assert np.all(heights[np.hypot(dx, dy) < PAD_R] == 0)
 
 
+# ============================================================================== coarse layer
+class TestCoarseLayer:
+    """P6b PR 1 (2026-12-20): the coarse ground layer (``coarse_ground``, knob ``KRABBY_FIELD_COARSE``) on the
+    field and flat bodies, its amplitude scaled over ``coarse_d_range`` (0 at its low end)."""
+
+    @pytest.mark.parametrize("body", ["field", "flat"])
+    def test_off_is_identical_and_on_draws_the_spread_at_the_toes_spacing(self, body):
+        amp, d_range = 0.045, (0.2, 1.0)
+        for seed in range(6):
+            for d in (0.2, 0.6, 1.0):
+                def run(**kw):
+                    cfg = make_field_cfg(14, size=REDUCED, apply_roughness=True, **kw)
+                    np.random.seed(seed)       # the roughness draws from the global stream
+                    if body == "field":
+                        return omni.field_height_field(np.random.RandomState(seed), d, cfg, 8)[0]
+                    return omni.flat_height_field(d, cfg, 8, rng=np.random.RandomState(seed))[0]
+
+                base = run()                                    # the cfg as shipped: no coarse fields at all
+                off = run(coarse_amp_m=0.0, coarse_spacing_m=1.0, coarse_d_range=d_range)
+                assert off.dtype == base.dtype and np.array_equal(off, base)
+                layer = (run(coarse_amp_m=amp, coarse_spacing_m=1.0, coarse_d_range=d_range).astype(np.int64)
+                         - base) * VS
+                a = amp * (d - d_range[0]) / (d_range[1] - d_range[0])
+                assert np.abs(layer).max() <= a + VS / 2 + 1e-12        # inside the drawn +-amp
+                if a == 0.0:
+                    assert not layer.any()
+                    continue
+                # points the toes' spacing apart (0.72-1.44 m, along x and y) stand at different heights
+                diffs = np.concatenate([np.abs(layer[k:] - layer[:-k]).ravel() for k in range(9, 19)]
+                                       + [np.abs(layer[:, k:] - layer[:, :-k]).ravel() for k in range(9, 19)])
+                assert np.percentile(diffs, 90) >= 0.6 * a and diffs.max() >= a
+                # long waves, not bumps: neighbouring pixels differ by the smoothstep's slope, not the spread
+                step = max(np.abs(np.diff(layer, axis=0)).max(), np.abs(np.diff(layer, axis=1)).max())
+                assert step <= 0.3 * a + VS + 1e-12
+
+
 # ============================================================================== walls
 def _expected_riser_edges(rf: np.ndarray) -> np.ndarray:
     """The low side of every riser: a pixel with a strictly higher neighbour on EXACTLY one side

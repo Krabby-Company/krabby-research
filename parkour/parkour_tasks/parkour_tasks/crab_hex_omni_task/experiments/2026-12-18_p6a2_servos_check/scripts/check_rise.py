@@ -1,7 +1,23 @@
 #!/usr/bin/env python3
 """P6a2 PR D's check (plan section 4): sn3's table rise on the duty robot, with either servo, over the provisional bands.
 
-The scenario is sn3's (``2026-12-09_sn3_real_stand``): ``sn3_kit.compose``'s table and pads, the robot on its belly on
+**P6b PR 1 (2026-12-20): the rise on the pipeline's terrain.** sn3's floor pads, the scene lift and sn3's per-leg
+fitted floors are gone. The ground is SH's own field generator (the ``P2__S1_s18`` overlay's terrain keys, read from
+H19's ``p2a.train.env``: flat, sparse and dense columns, difficulty 0.2-1.0 over the 10 rows) with the coarse ground
+layer on (``KRABBY_FIELD_COARSE``, ``--coarse-mm`` at the top row, 0 at row 0). Every env stands on a FLAT column (the
+fine +-2 cm roughness and the coarse layer; no bars, slabs or pits under the toes: Nick 12-20, "Keep blocks off",
+after the pilot put block-tile robots' belly corners past G4 at the start, ``2026-12-20_p6b_bands/RECORD.md``; SH's
+own spawn keeps blocks off its pad too). Each env's tile is pinned (curriculum frozen): the random envs draw a level
+in ``--levels`` (0-9) and a flat column, the others sit on level 0 of a flat column; every env stands at a random
+spot on its tile, at least ``XY_HALF_M`` clear of its seams. The table top is the drawn 22.5-24 in above the mean terrain under the six toes' start xy (as the tape read from
+the floor), and its start slope is drawn from front-down through level to sn3's front-up (P6 DESIGN decision 4). The
+toes' xy is read from a first placement high over the terrain; the table is then placed at its height, raised by
+enough that no toe starts inside the terrain and lowered onto it at ``DESCENT_M_S`` after the settle (a toe that would
+start below the terrain otherwise starts with a depenetration kick). The teacher's floor offsets are the terrain under
+each toe's start xy, relative to their mean (the ray probe below), net of slop's toe drop as before.
+
+Before P6b (the text below keeps PR D's and the slop PR's account): the scenario was sn3's
+(``2026-12-09_sn3_real_stand``): ``sn3_kit.compose``'s table and pads, the robot on its belly on
 the table at a hover, its floors placed below the hover toes at sn3's clearances (``sn3_res0.L1_CELL["clear"]`` plus
 U(-25, 25) mm per leg, ``floor_clear_in`` at the env's table: world-fixed floors), table 22.5-24 in, rise 2-4 in at
 5 mm/s, T_end 5 s at the top, then duty 0 for 3 s. Plant ``A15+B_hw1124_sla08`` in duty mode with the hip pin draws
@@ -49,13 +65,17 @@ With slop the from_start teacher also gets each leg's drawn toe drop (its floor 
 the true body height for its height loop (``TeacherRule.step``'s ``h_err``).
 
 Each row also carries diagnostics (the slop PR's extra round): each phase's lowest belly corner and when the lowest
-came, the corners and the legs' load at the start, each toe's height over the terrain at the floors' placement and
-how far each pad top lands below the terrain (a buried pad: the toe stands on the terrain instead).
+came, the corners and the legs' load at the start; and (P6b) its tile (level, column, kind, difficulty, the coarse
+layer's amplitude there), its spot, the terrain under each toe relative to the mean, how far the table was lowered,
+and each toe's height over the terrain at the rise's start.
 
 The pass numbers and the verdict are ``check_gates.py``'s (G3 counted after lift-off, plus six legs loaded at the top:
-Nick 12-18).
+Nick 12-18; G4's belly corners measured from the start, Nick 12-20, so each row carries every corner's lowest gap).
+``--pre-lift-cap`` stays on by default (Nick 12-20: "Keep it on").
 
 Writes ``check.json`` (per-env rows, the verdict per pass number) and ``trace.npz`` (a per-tick subsample).
+
+``--pre-lift-cap off`` (P6b) lifts the teacher's 0.05 m cap on ``I_h`` before the first lift-off (to ``h_max_m``).
 
   run under the shared GPU lock: python check_rise.py --out DIR --servo priv --headless
 """
@@ -76,24 +96,30 @@ REPO = EXPS.parents[4]
 PARKOUR = REPO / "parkour"
 SHARED = "/home/nickmagus/krabby/krabby-research/"
 EVAL_ENV = EXPS / "2026-11-25_hw1124_full_retrain/results/H19/bake/student_play_hw1124.env"
+#: SH's training env of record (the ``P2__S1_s18`` overlay on the hw1124 plant): its terrain keys are the rise's ground
+SH_ENV = EXPS / "2026-11-25_hw1124_full_retrain/H19/envs/p2a.train.env"
+TERRAIN_KEYS = ("KRABBY_FLAT_TERRAIN_MODE", "KRABBY_FLAT_TERRAIN_GEOM", "KRABBY_FLAT_TERRAIN_FLAT_FRAC",
+                "KRABBY_FLAT_TERRAIN_DIFF", "KRABBY_FLAT_TERRAIN_CURRICULUM", "KRABBY_FIELD_PAD_R", "KRABBY_FIELD_BLOCKS",
+                "KRABBY_FIELD_KINDS", "KRABBY_FIELD_EDGES")
 SN3_DIR = EXPS / "2026-12-09_sn3_real_stand/scripts"
 Q_JSON = EXPS / "2026-12-18_p6a2_duty_plant/results/q_sla08_nominal.json"
 TASK = "Isaac-Crab-Hex-Omni-Walk-Play-v0"
 IN = 0.0254
 ROOT_ABOVE_BELLY_M = 0.15875
-RATE_M_S, T_END_S, SETTLE_S, PADS_S, DUTY0_S = 0.005, 5.0, 0.8, 0.2, 3.0
-#: The scene's lift above sn3_kit's ground reference (the highest terrain point + 0.06 m), the SLA08 slop PR's pad fix
-#: (Nick 12-20: "Fix the scenario so we dont have buried legs"). Table, robot and pads all sit relative to the
-#: reference, so this only moves the rough terrain out of reach: slop's toe drop (up to 6.5 in lower than rigid at the
-#: settle) had put pads under it and toes on it. Every pad top and settled toe is checked to clear it by PAD_TERRAIN_MIN_M.
-SCENE_LIFT_M = 0.25
-PAD_TERRAIN_MIN_M = 0.0254
-# sn3's scenario (sn3_res0.draw_plant / sn3_train): nominal and bands
-L1_CLEAR_IN = (0.235, 1.562, 2.5, 2.125, 1.036, 0.0)    # sn3_res0.L1_CELL["clear"], legs FL FR ML MR RL RR
-FIT_TABLE_IN = 23.5                                     # sn3_res0.FIT_TABLE_IN
+RATE_M_S, T_END_S, SETTLE_S, DUTY0_S = 0.005, 5.0, 0.8, 3.0
+# P6b PR 1: the start on the terrain. The first placement sits this far over the highest terrain point near the spot
+# (no toe can touch); the table is then raised so the lowest toe clears the terrain by DESCENT_CLEAR_M (the footpad's
+# centre and corners probed), lowered at DESCENT_M_S after the settle, and the robot settles POST_DESCENT_S on it.
+FIRST_PLACE_CLEAR_M, DESCENT_CLEAR_M, DESCENT_M_S, POST_DESCENT_S = 0.30, 0.01, 0.05, 0.5
+#: The spot on the tile: uniform in +-XY_HALF_M about the tile's centre on both axes (10 m tiles: at least 2.0 m from a
+#: seam, beyond the toes' 1.46 m reach and the table's 0.75 m half-length).
+XY_HALF_M = 2.9
+#: The pilot's top (P6b PR 1, RECORD.md): the random envs' highest level and the coarse layer's amplitude at row 9.
+TOP_LEVEL_DEFAULT, COARSE_MM_DEFAULT = 9, 45.0
+# sn3's scenario (sn3_res0.draw_plant / sn3_train): nominal and bands; P6b: the start slope from front-down to front-up
 SCENARIO = {  # name: (centre, lo, hi): uniform draws; the centre is sn3's nominal
-    "table_in": (23.0, 22.5, 24.0), "rise_in": (3.0, 2.0, 4.0), "tilt_pitch_deg": (2.6, 1.5, 3.5),
-    "tilt_roll_deg": (0.0, -1.0, 1.0), "clear_off_mm": (0.0, -25.0, 25.0), "mass_kg": (159.3, 128.0, 159.3),
+    "table_in": (23.0, 22.5, 24.0), "rise_in": (3.0, 2.0, 4.0), "tilt_pitch_deg": (2.6, -3.5, 3.5),
+    "tilt_roll_deg": (0.0, -1.0, 1.0), "mass_kg": (159.3, 128.0, 159.3),
     "hover_d_counts": (0.0, -10.0, 10.0)}
 # sn3's pass numbers (Nick 12-18: kept)
 
@@ -108,6 +134,16 @@ for ln in EVAL_ENV.read_text().splitlines():
         want[k] = v
 want.pop("KRABBY_HIP_ACTUATOR", None)
 want.pop("KRABBY_OMNI_FACING_OBS_CLIP", None)
+SH_TERRAIN = {}
+for ln in SH_ENV.read_text().splitlines():
+    ln = ln.strip()
+    if ln and not ln.startswith("#") and ln.split("=", 1)[0] in TERRAIN_KEYS:
+        SH_TERRAIN[ln.split("=", 1)[0]] = ln.split("=", 1)[1]
+assert set(SH_TERRAIN) == set(TERRAIN_KEYS) and SH_TERRAIN["KRABBY_FLAT_TERRAIN_GEOM"] == "field", SH_TERRAIN
+want.update(SH_TERRAIN)
+_cm = sys.argv[sys.argv.index("--coarse-mm") + 1] if "--coarse-mm" in sys.argv[1:] else str(COARSE_MM_DEFAULT)
+if float(_cm) > 0.0:
+    want["KRABBY_FIELD_COARSE"] = f"{float(_cm) / 1000.0:g}"
 want.update({"KRABBY_PLANT": "A15+B_hw1124_sla08", "KRABBY_LEG_GEOMETRY": "hw_2026_11_24_sla08",
              "KRABBY_HEX_SPAWN_Z": "0.964",
              "KRABBY_HEX_USD_PATH": str(REPO / "assets/variants/crab_simple__splay15_axis2p5in_body194lb_hw1124sla08.usda"),
@@ -154,6 +190,12 @@ ap.add_argument("--gain", type=float, default=None, help="posture: duty per m; d
 ap.add_argument("--band-mm", type=float, default=None, help="posture: dead band; default POSTURE_DEAD_BAND_M")
 ap.add_argument("--sweep-gains", default="50,100,200,400")
 ap.add_argument("--sweep-bands", default="0.5,1,2")
+ap.add_argument("--levels", default=f"0:{TOP_LEVEL_DEFAULT}",
+                help="LO:HI, the rows the random envs' levels are drawn from (P6b PR 1's pilot sets the top)")
+ap.add_argument("--coarse-mm", type=float, default=COARSE_MM_DEFAULT,
+                help="the coarse ground layer's amplitude at row 9 (mm; 0 at row 0; read before Kit)")
+ap.add_argument("--pre-lift-cap", choices=("on", "off"), default="on",
+                help="off: the teacher's I_h may reach h_max_m before the first lift-off (P6b's cap runs)")
 from isaaclab.app import AppLauncher  # noqa: E402
 
 AppLauncher.add_app_launcher_args(ap)
@@ -203,27 +245,44 @@ out_dir = Path(args.out)
 out_dir.mkdir(parents=True, exist_ok=True)
 gen = torch.Generator(device="cpu")
 gen.manual_seed(args.seed + 17)
+#: P6b: the terrain draws (tile and spot) from their own stream, so the scenario draws keep #54's sequence
+gen_terrain = torch.Generator(device="cpu")
+gen_terrain.manual_seed(args.seed + 29)
+#: the field generator's columns (OMNI_FIELD_TERRAINS_CFG, FLAT_FRAC 0.5: the curriculum's column -> sub-terrain
+#: rule over proportions 0.5 / 0.25 / 0.25); checked against the built generator's names below
+N_ROWS, N_COLS, FLAT_COLS = 10, 20, tuple(range(10))
+LEVEL_LO, LEVEL_HI = (int(x) for x in args.levels.split(":"))
+assert 0 <= LEVEL_LO <= LEVEL_HI < N_ROWS, args.levels
 
 
 def U(lo, hi, shape=()):
     return lo + (hi - lo) * torch.rand(shape, generator=gen, dtype=torch.float64)
 
 
+def terrain_draw(random_env: bool) -> dict:
+    """A random env: a level in ``--levels``; the others: level 0. Both: a flat column and a spot on the tile."""
+    level = int(torch.randint(LEVEL_LO, LEVEL_HI + 1, (1,), generator=gen_terrain)) if random_env else 0
+    col = FLAT_COLS[int(torch.randint(0, len(FLAT_COLS), (1,), generator=gen_terrain))]
+    xy = (-XY_HALF_M + 2.0 * XY_HALF_M * torch.rand((2,), generator=gen_terrain, dtype=torch.float64)).tolist()
+    return {"level": level, "col": col, "xy_off_m": [float(x) for x in xy]}
+
+
 # ---------------------------------------------------------------------------------------------- the rows
 def scen_centre():
-    return {k: v[0] for k, v in SCENARIO.items()} | {"clear_off_mm": [0.0] * 6, "hover_d_counts": [0.0] * 12}
+    return {k: v[0] for k, v in SCENARIO.items()} | {"hover_d_counts": [0.0] * 12} | terrain_draw(False)
 
 
 rows = []
 if args.rowset == "check":
     for i in range(args.n_random):
-        rows.append({"kind": "random", "band": None, "end": None,
-                     "table_in": float(U(*SCENARIO["table_in"][1:])), "rise_in": float(U(*SCENARIO["rise_in"][1:])),
-                     "tilt_pitch_deg": float(U(*SCENARIO["tilt_pitch_deg"][1:])),
-                     "tilt_roll_deg": float(U(*SCENARIO["tilt_roll_deg"][1:])),
-                     "clear_off_mm": [float(x) for x in U(-25.0, 25.0, (6,))],
-                     "mass_kg": float(U(*SCENARIO["mass_kg"][1:])),
-                     "hover_d_counts": [float(x) for x in U(-10.0, 10.0, (12,))]})
+        r = {"kind": "random", "band": None, "end": None,
+             "table_in": float(U(*SCENARIO["table_in"][1:])), "rise_in": float(U(*SCENARIO["rise_in"][1:])),
+             "tilt_pitch_deg": float(U(*SCENARIO["tilt_pitch_deg"][1:])),
+             "tilt_roll_deg": float(U(*SCENARIO["tilt_roll_deg"][1:]))}
+        U(-25.0, 25.0, (6,))          # #54's floor-clearance draw, discarded: the draws after it stay #54's
+        r.update({"mass_kg": float(U(*SCENARIO["mass_kg"][1:])),
+                  "hover_d_counts": [float(x) for x in U(-10.0, 10.0, (12,))]})
+        rows.append(r | terrain_draw(True))
     for rep_i in range(args.repeats):
         rows.append({"kind": "centre", "band": None, "end": None, "rep": rep_i, **scen_centre()})
         rows.append({"kind": "mount", "band": "pins.measured_mount", "end": None, "rep": rep_i, **scen_centre()})
@@ -291,7 +350,7 @@ if args.rowset == "check":
             for end, val in (("lo", lo), ("hi", hi)):
                 r = {"kind": "corner", "band": name, "end": end, "value": val, "rep": rep_i, **scen_centre()}
                 if kind == "scenario":
-                    r[key] = [val] * 6 if key == "clear_off_mm" else [val] * 12 if key == "hover_d_counts" else val
+                    r[key] = [val] * 12 if key == "hover_d_counts" else val
                 rows.append(r)
 N = len(rows)
 print(f"[CHECK] {N} envs ({len(BANDS)} bands)", flush=True)
@@ -300,10 +359,41 @@ torch.manual_seed(args.seed)
 np.random.seed(args.seed)
 env_cfg = parse_env_cfg(TASK, device=args.device, num_envs=N, use_fabric=True)
 env_cfg.seed = args.seed
-notes = KIT.compose(env_cfg, episode_s=120.0)
+notes = KIT.compose(env_cfg, episode_s=120.0, pads=False)
+# P6b: SH's field, every env's tile pinned (the curriculum would move levels at each reset)
+tg_cfg = env_cfg.scene.terrain.terrain_generator
+env_cfg.parkours.base_parkour.freeze_terrain_levels = True
+assert tg_cfg.curriculum and not tg_cfg.random_difficulty and (tg_cfg.num_rows, tg_cfg.num_cols) == (N_ROWS, N_COLS), \
+    (tg_cfg.curriculum, tg_cfg.random_difficulty, tg_cfg.num_rows, tg_cfg.num_cols)
+D_LO, D_HI = (float(x) for x in tg_cfg.difficulty_range)
+TERRAIN_CFG = {"difficulty_range": [D_LO, D_HI], "size": list(tg_cfg.size),
+               "sub_terrains": {k: {"proportion": float(v.proportion), "class": type(v).__name__,
+                                    "clear_radius": float(v.clear_radius),
+                                    "n_blocks": getattr(v, "n_blocks", None), "vertical_edges": getattr(v, "vertical_edges", None),
+                                    "coarse_amp_m": float(v.coarse_amp_m), "coarse_spacing_m": float(v.coarse_spacing_m),
+                                    "coarse_d_range": list(v.coarse_d_range), "noise_range": list(v.noise_range)}
+                                for k, v in tg_cfg.sub_terrains.items()}}
+print("[CHECK] terrain", json.dumps(TERRAIN_CFG), flush=True)
 env = gym.make(TASK, cfg=env_cfg)
 uw = env.unwrapped
 dev = uw.device
+terr = uw.scene.terrain
+tile_names = terr.terrain_generator_class.terrain_names[..., 0]
+assert tile_names.shape == (N_ROWS, N_COLS), tile_names.shape
+assert all(tile_names[0, c] == "parkour_flat" for c in FLAT_COLS) and \
+    not any(tile_names[0, c] == "parkour_flat" for c in range(N_COLS) if c not in FLAT_COLS), tile_names[0]
+lv_t = torch.tensor([r["level"] for r in rows], dtype=terr.terrain_levels.dtype, device=terr.terrain_levels.device)
+col_t = torch.tensor([r["col"] for r in rows], dtype=terr.terrain_types.dtype, device=terr.terrain_types.device)
+terr.terrain_levels[:] = lv_t
+terr.terrain_types[:] = col_t
+terr.env_origins[:] = terr.terrain_origins[lv_t, col_t]       # in place: the parkour term holds the same tensor
+for r in rows:
+    r["tile"] = str(tile_names[r["level"], r["col"]])
+    r["difficulty"] = D_LO + (D_HI - D_LO) * r["level"] / (N_ROWS - 1)
+    sub = tg_cfg.sub_terrains[r["tile"]]
+    lo_c, hi_c = sub.coarse_d_range
+    r["coarse_amp_mm"] = 1000.0 * float(sub.coarse_amp_m) * min(max((r["difficulty"] - lo_c) / (hi_c - lo_c), 0.0), 1.0)
+assert all(r["tile"] == "parkour_flat" for r in rows), "an env off the flat columns"
 term = uw.action_manager.get_term("joint_pos")
 duty, pin_dr, contract = term._duty, term._hip_pin_dr, term._contract
 assert duty is not None and pin_dr is not None and contract is not None, "duty / pins / contract not armed"
@@ -451,7 +541,7 @@ contract.redraw = contract_redraw
 sc = object.__new__(KIT.Scene)
 sc.torch, sc.env, sc.dev, sc.n = torch, uw, dev, N
 sc.robot, sc.table = robot, uw.scene["sn3_table"]
-sc.pads = [uw.scene[f"sn3_pad_{leg}"] for leg in KIT.LEGS]
+assert not any(k.startswith("sn3_pad_") for k in uw.scene.rigid_objects), "pads in the scene"
 bn = list(robot.body_names)
 jn = list(robot.joint_names)
 sc.foot_ids = [bn.index(f"{leg}_Footpad") for leg in KIT.LEGS]
@@ -489,8 +579,18 @@ def terrain_probe(xy):
     return z
 
 
-ground = sc.ground_reference(terrain_probe)
-sc.z_ground = sc.z_ground + SCENE_LIFT_M    # the table, robot and pads sit this far higher: no toe or pad meets the terrain
+# P6b: the spot on the tile, and the first placement high over the terrain near it (the toes' xy is read from it)
+xy_off = torch.tensor([r["xy_off_m"] for r in rows], dtype=torch.float32, device=dev)
+spot = sc.origin[:, :2] + xy_off
+_g = torch.linspace(-1.8, 1.8, 19, device=dev)
+_gx, _gy = torch.meshgrid(_g, _g, indexing="ij")
+_pts = torch.stack([_gx.reshape(-1), _gy.reshape(-1)], dim=-1)
+z_near = terrain_probe((spot[:, None, :] + _pts[None]).reshape(-1, 2)).reshape(N, -1)
+z_first = z_near.max(dim=1).values + FIRST_PLACE_CLEAR_M
+sc.z_ground = z_first.clone()
+ground = {"near_spot_terrain_max_minus_min_m": [round(float(x), 4) for x in (z_near.max(dim=1).values
+                                                                             - z_near.min(dim=1).values).quantile(
+    torch.tensor([0.0, 0.5, 1.0], device=dev))]}
 masses = robot.root_physx_view.get_masses()
 plant_total = masses.sum(dim=1).to(dev)
 body_mass0 = masses[:, 0].clone().to(dev)
@@ -502,7 +602,6 @@ def col(key):
 
 table_in, rise_in = col("table_in"), col("rise_in")
 mass_kg = col("mass_kg")
-clear_off_in = torch.tensor([r["clear_off_mm"] for r in rows], dtype=torch.float32, device=dev) / 25.4
 h_start = table_in * IN + ROOT_ABOVE_BELLY_M
 h_cmd = h_start + rise_in * IN
 assert float(h_cmd.max()) <= qmap.h_range[1]
@@ -529,8 +628,7 @@ if SLOP:
 jp = robot.data.default_joint_pos.clone()
 jp[:, hip_ids] = th_start.float()
 jp[:, knee_ids] = (tk_start * knee_sign).float()
-ids_all = torch.arange(N, device=dev)
-KIT.START.update({"z_ground": sc.z_ground.clone(),
+KIT.START.update({"z_ground": sc.z_ground.clone(), "xy_off": xy_off,
                   "q_table": sc.table_quat(col("tilt_pitch_deg").cpu(), col("tilt_roll_deg").cpu()),
                   "top_rel": table_in * IN, "joint_pos": jp,
                   "body_mass": body_mass0 + (mass_kg - plant_total)})
@@ -588,27 +686,61 @@ def contract_rods():
     return (raw["hip_rod"][:, contract.inv_perm["hip"]], raw["knee_rod"][:, contract.inv_perm["knee"]], bits)
 
 
+q_table = KIT.START["q_table"]
+up_table = quat_apply(q_table, torch.tensor([0.0, 0.0, 1.0], device=dev).expand(N, 3))
+
+
+def place_table(z_ground_now):
+    """The table's top at ``z_ground_now + table_in`` over the env's spot (sn3_kit.sn3_start_event's placement)."""
+    top_c = torch.cat([spot, (z_ground_now + table_in * IN)[:, None]], dim=1)
+    sc.table.write_root_pose_to_sim(torch.cat([top_c - 0.5 * KIT.TABLE_H * up_table, q_table], dim=-1))
+
+
 t_wall = time.time()
-for _ in range(int(round(SETTLE_S / dt))):
+for _ in range(int(round(SETTLE_S / dt))):                 # settled on the table, high over the terrain
     uw.step(zero)
+# P6b: the terrain under each toe's start xy (the ray probe at the toe's centre; the table only moves vertically from
+# here, so the xy is the start's). The ground is their mean: the table top sits table_in above it.
+toe_xy = robot.data.body_pos_w[:, sc.foot_ids, :2].clone()
+terr_toe = terrain_probe(toe_xy.reshape(-1, 2)).reshape(N, 6)
+z_final = terr_toe.mean(dim=1)
+f_leg = z_final[:, None] - terr_toe                       # + = this toe's terrain lower than the mean: it reaches further
+# the start: no toe inside the terrain (footpad centre and corners probed); the table is raised by what that needs and
+# lowered onto the terrain below
+_c = torch.tensor([[0.0, 0.0], [0.03, 0.03], [0.03, -0.03], [-0.03, 0.03], [-0.03, -0.03]], device=dev)
+terr_pad = terrain_probe((toe_xy[:, :, None, :] + _c[None, None]).reshape(-1, 2)).reshape(N, 6, 5).max(dim=2).values
+toe_at_final = sc.toe_bottom_z() - (z_first - z_final)[:, None]
+descent = ((terr_pad - toe_at_final).max(dim=1).values + DESCENT_CLEAR_M).clamp_min(0.0)
+z_hi = z_final + descent
+shift = (z_first - z_hi)[:, None]
+root = robot.data.root_link_pose_w.clone()
+root[:, 2] -= shift[:, 0]
+place_table(z_hi)
+robot.write_root_pose_to_sim(root)
+robot.write_root_velocity_to_sim(torch.zeros((N, 6), device=dev))
+n_desc = int(math.ceil(float(descent.max()) / DESCENT_M_S / dt)) + 1
+toe_moved = []          # the toes' xy drift from where the terrain was read: after the move, the descent, the settle
+for k in range(n_desc):
+    uw.step(zero)
+    if k == 0:
+        toe_moved.append((robot.data.body_pos_w[:, sc.foot_ids, :2] - toe_xy).norm(dim=-1).max(dim=1).values)
+    place_table(torch.maximum(z_final, z_hi - DESCENT_M_S * (k + 1) * dt))
+sc.z_ground = z_final.clone()
+KIT.START["z_ground"] = z_final.clone()
+toe_moved.append((robot.data.body_pos_w[:, sc.foot_ids, :2] - toe_xy).norm(dim=-1).max(dim=1).values)
+for _ in range(int(round(POST_DESCENT_S / dt))):
+    uw.step(zero)
+toe_moved.append((robot.data.body_pos_w[:, sc.foot_ids, :2] - toe_xy).norm(dim=-1).max(dim=1).values)
+toe_moved = torch.stack(toe_moved, dim=1)
+print(f"[CHECK] toes' xy drift (max over legs; mm) after the move / descent / settle: p50 "
+      f"{[round(1000 * float(x), 1) for x in toe_moved.median(dim=0).values]}, max "
+      f"{[round(1000 * float(x), 1) for x in toe_moved.max(dim=0).values]}", flush=True)
 toe0 = sc.toe_bottom_z()
-clear_fit = torch.tensor(L1_CLEAR_IN, device=dev)[None, :] + clear_off_in
-clear_eff = (clear_fit - (FIT_TABLE_IN - table_in[:, None])).clamp_min(0.0)     # sn3_res0.floor_clear_in
-floors = toe0 - clear_eff * IN
-# the terrain under each toe (diagnostic, the SLA08 slop PR's extra round): a pad whose top lands below it is buried and
-# the toe stands on the terrain instead, higher than the floor the teacher was given
-terr_toe = terrain_probe(robot.data.body_pos_w[:, sc.foot_ids, :2].reshape(-1, 2)).reshape(N, 6).to(floors.dtype)
-assert bool((floors - terr_toe >= PAD_TERRAIN_MIN_M).all()) and bool((toe0 - terr_toe >= PAD_TERRAIN_MIN_M).all()), \
-    f"a pad top or settled toe within {PAD_TERRAIN_MIN_M} m of the terrain: min pad {float((floors - terr_toe).min()):.3f} m, " \
-    f"min toe {float((toe0 - terr_toe).min()):.3f} m"
-f_leg = floors.mean(dim=1, keepdim=True) - floors
-sc.place_pads(ids_all, floors)
-floor_rel = floors - sc.z_ground.reshape(-1)[:, None].to(floors.dtype)       # vs the ground q(h)'s h is measured from
+toe0_terr = terrain_probe(robot.data.body_pos_w[:, sc.foot_ids, :2].reshape(-1, 2)).reshape(N, 6)
 i_cen = next((i for i, r in enumerate(rows) if r["kind"] == "centre"), 0)
-print(f"[CHECK] floors above the ground, centre env: {[round(float(x) / IN, 2) for x in floor_rel[i_cen]]} in "
-      f"(mean {float(floor_rel.mean()) / IN:.2f} in over all envs)", flush=True)
-for _ in range(int(round(PADS_S / dt))):
-    uw.step(zero)
+print(f"[CHECK] terrain under the toes vs their mean, centre env: {[round(-float(x) / IN, 2) for x in f_leg[i_cen]]} in; "
+      f"lowered {float(descent.min()) * 1000:.0f}-{float(descent.max()) * 1000:.0f} mm "
+      f"(median {float(descent.median()) * 1000:.0f}) in {n_desc} ticks", flush=True)
 
 if args.servo == "priv":
     servo = ds.PrivilegedServo(lk, qmap, tick_s=dt, kp_per_s=ds.PRIV_KP_PER_S if args.kp is None else args.kp)
@@ -624,7 +756,8 @@ else:
         servo = ds.PostureServo(lk, qmap, gain_per_m=ds.POSTURE_GAIN_PER_M if args.gain is None else args.gain,
                                 dead_band_m=ds.POSTURE_DEAD_BAND_M if args.band_mm is None else args.band_mm / 1000.0)
         servo_cfg = {"gain_per_m": servo.gain, "dead_band_m": servo.band}
-teacher = ds.TeacherRule(N, dev, rule=args.teacher_rule)
+teacher = ds.TeacherRule(N, dev, rule=args.teacher_rule,
+                         **({} if args.pre_lift_cap == "on" else {"h_max_pre_lift_m": ds.TEACHER["h_max_m"]}))
 # the from_start teacher (SLA08 slop PR): floor offsets net of each leg's drawn toe drop (privileged), and a height
 # loop on the true body height, h_start plus the belly corners' mean gap gain (as G2 measures the rise)
 toe_drop_m = slop.toe_in * IN if SLOP and slop.toe_in is not None else None
@@ -649,6 +782,7 @@ top_lf_min = torch.full((N, 6), float("inf"), device=dev)   # each leg's least l
 tilt_abs = torch.zeros(N, device=dev)
 tilt_dev = torch.zeros(N, device=dev)
 gap_min = torch.full((N,), float("inf"), device=dev)
+gap_min_c = torch.full((N, 4), float("inf"), device=dev)   # each belly corner's lowest gap (G4, measured from the start)
 gapN = torch.full((N,), float("nan"), device=dev)
 z_end_N = torch.full((N,), float("nan"), device=dev)
 lift_t = torch.full((N,), float("nan"), device=dev)
@@ -727,6 +861,7 @@ for kt in range(n_N + n_0):
     gm1 = gmin.min(dim=1).values
     gap_min_t = torch.where(gm1 < gap_min, torch.full_like(gap_min_t, t), gap_min_t)
     gap_min = torch.minimum(gap_min, gm1)
+    gap_min_c = torch.minimum(gap_min_c, gmin)
     ph_now = torch.where(active, torch.where(t < t_ramp, 0, 1), 2)
     gap_min_ph = torch.minimum(gap_min_ph, torch.where(torch.arange(3, device=dev)[None, :] == ph_now[:, None],
                                                        gm1[:, None], torch.full_like(gap_min_ph, float("inf"))))
@@ -785,7 +920,9 @@ for i, r in enumerate(rows):
          "tilt_change_deg": math.degrees(float(tilt_dev[i])),
          "corner_gap_min_in": float(gap_min[i]) / IN,
          "corner_gap_min_t_s": float(gap_min_t[i]),
-         "corner_gap_start_in": [round(float(x) / IN, 3) for x in g_start[i]],
+         # env_flags reads these two and top_load_frac_min: unrounded, or a value just past a bar rounds onto it
+         "corner_gap_start_in": [float(x) / IN for x in g_start[i]],
+         "corner_gap_min_per_corner_in": [float(x) / IN for x in gap_min_c[i]],
          "corner_gap_min_by_phase_in": {n: (round(float(gap_min_ph[i, k]) / IN, 3)
                                             if math.isfinite(float(gap_min_ph[i, k])) else None)
                                         for k, n in enumerate(PHASES)},
@@ -794,13 +931,15 @@ for i, r in enumerate(rows):
          "longest_unloaded_leg": int(unl_max[i].argmax()),
          "longest_unloaded_after_liftoff_s": float(unl_max_lo[i].max()),
          "longest_unloaded_after_liftoff_leg": int(unl_max_lo[i].argmax()),
-         "top_load_frac_min": [round(float(x), 4) for x in top_lf_min[i]],
+         "top_load_frac_min": [float(x) for x in top_lf_min[i]],
          "teacher_i_h_mm": round(1000 * float(teacher.i_h[i]), 1),
          "t_touchdown_s": [None if not math.isfinite(float(x)) else round(float(x), 3) for x in teacher.t_td[i]],
-         "floors_f_leg_in": [round(float(x) / IN, 3) for x in f_leg[i]],
-         "floors_above_ground_in": [round(float(x) / IN, 3) for x in floor_rel[i]],
-         "toe0_above_terrain_in": [round(float(x) / IN, 3) for x in (toe0[i] - terr_toe[i])],
-         "pad_below_terrain_in": [round(float(x) / IN, 3) for x in (terr_toe[i] - floors[i])],
+         "f_leg_in": [round(float(x) / IN, 3) for x in f_leg[i]],
+         "terrain_under_toes_vs_mean_in": [round(-float(x) / IN, 3) for x in f_leg[i]],
+         "terrain_under_toes_spread_in": round(float(terr_toe[i].max() - terr_toe[i].min()) / IN, 3),
+         "lowered_onto_terrain_mm": round(1000 * float(descent[i]), 1),
+         "toe_xy_drift_mm_move_descent_settle": [round(1000 * float(x), 1) for x in toe_moved[i]],
+         "toe0_above_terrain_in": [round(float(x) / IN, 3) for x in (toe0[i] - toe0_terr[i])],
          "hip_stall_n": round(float(stall_h[i].mean()), 1), "knee_stall_n": round(float(stall_k[i].mean()), 1),
          "phases": by_phase(i),
          "read_err_mm": {"hip": qs((EH[:, i].abs() * 1000).flatten()), "knee": qs((EK[:, i].abs() * 1000).flatten()),
@@ -823,7 +962,7 @@ for i, r in enumerate(rows):
 
 rand = [e for e in res_env if e["kind"] == "random"]
 cen = [e for e in res_env if e["kind"] == "centre"]
-res = {"what": "P6a2 PR D check: sn3's table rise on the duty robot", "servo": args.servo, "servo_cfg": servo_cfg,
+res = {"what": "P6a2 PR D check: sn3's table rise on the duty robot; P6b PR 1: on SH's field terrain", "servo": args.servo, "servo_cfg": servo_cfg,
        "set": args.rowset, "verdict": GATES.verdict(rand, res_env, cen),
        "teacher_rule": args.teacher_rule, "repeats": args.repeats, "rows": res_env, "bands": [b[:2] + b[3:] for b in BANDS],
        "imported": imported, "env_vars": want, "compose_notes": notes, "front": front, "ground": ground,
@@ -833,8 +972,15 @@ res = {"what": "P6a2 PR D check: sn3's table rise on the duty robot", "servo": a
        "teacher": teacher.cfg if args.servo in ("priv", "posture_floors") else None,
        "teacher_toe_drop_netted": toe_drop_m is not None and args.teacher_rule == "from_start",
        "scenario": {"hover": "sn3_replay.HOVER + hover_d_counts through sn3_wrapper.CountMaps", "rate_m_s": RATE_M_S, "t_end_s": T_END_S, "duty0_s": DUTY0_S,
-                    "bands": SCENARIO, "l1_clear_in": L1_CLEAR_IN, "fit_table_in": FIT_TABLE_IN,
-                    "scene_lift_m": SCENE_LIFT_M, "pad_terrain_min_m": PAD_TERRAIN_MIN_M},
+                    "bands": SCENARIO,
+                    "terrain": {"sh_env": str(SH_ENV.relative_to(REPO)), "sh_keys": SH_TERRAIN,
+                                "flat_columns_only": True, "coarse": want.get("KRABBY_FIELD_COARSE"),
+                                "coarse_mm_row9": args.coarse_mm, "levels": [LEVEL_LO, LEVEL_HI], "xy_half_m": XY_HALF_M,
+                                "generator": TERRAIN_CFG, "first_place_clear_m": FIRST_PLACE_CLEAR_M,
+                                "descent_clear_m": DESCENT_CLEAR_M, "descent_m_s": DESCENT_M_S,
+                                "post_descent_s": POST_DESCENT_S, "lowered_mm_p50_max": [
+                                    round(1000 * float(descent.median()), 1), round(1000 * float(descent.max()), 1)]}},
+       "pre_lift_cap": args.pre_lift_cap,
        "pass_numbers": GATES.PASS_NUMBERS}
 (out_dir / "check.json").write_text(json.dumps(res, indent=1))
 sel = sorted(set([i for i, r in enumerate(rows) if r["kind"] != "random"] + list(range(min(32, N)))))

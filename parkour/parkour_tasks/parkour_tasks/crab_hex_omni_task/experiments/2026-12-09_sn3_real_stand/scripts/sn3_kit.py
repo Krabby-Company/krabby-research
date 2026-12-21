@@ -65,7 +65,8 @@ SLOP_ALLOC = {
     "KRABBY_DR_SLOP_ROD_OBS": "1",
 }
 
-# module-level state the reset event reads (filled by the harness before a reset)
+# module-level state the reset event reads (filled by the harness before a reset). Optional keys (P6b PR 1's table
+# rise; sn3's own scripts set neither): ``xy_off`` (N, 2) m, the table and robot placed that far from the env origin.
 START: dict = {}
 DONE: dict = {}
 
@@ -147,6 +148,8 @@ def sn3_start_event(env, env_ids):
     robot = env.scene["robot"]
     table = env.scene["sn3_table"]
     origin = env.scene.env_origins[ids].clone()
+    if START.get("xy_off") is not None:
+        origin[:, :2] = origin[:, :2] + START["xy_off"][ids].to(origin.dtype)
     zg = START["z_ground"][ids]
     q_t = START["q_table"][ids]
     top = zg + START["top_rel"][ids]
@@ -164,6 +167,8 @@ def sn3_start_event(env, env_ids):
     robot.set_joint_position_target(jp, env_ids=ids)
     robot.set_joint_velocity_target(torch.zeros_like(jp), env_ids=ids)
     for leg in LEGS:
+        if f"sn3_pad_{leg}" not in env.scene.rigid_objects:     # compose(pads=False)
+            continue
         pad = env.scene[f"sn3_pad_{leg}"]
         p = origin.clone()
         p[:, 2] = PARK_Z
@@ -192,9 +197,10 @@ def sn3_done_term(env):
     return d
 
 
-def compose(env_cfg, *, episode_s: float, friction: float | None = None) -> list[str]:
+def compose(env_cfg, *, episode_s: float, friction: float | None = None, pads: bool = True) -> list[str]:
     """The env cfg for sn3: terminations -> a long time-out + :func:`sn3_done_term`; events: randomisation / pushes /
-    RSI / reset_robot_joints off, one friction, :func:`sn3_start_event` LAST; scene: the table and six pads."""
+    RSI / reset_robot_joints off, one friction, :func:`sn3_start_event` LAST; scene: the table and six pads (``pads``
+    False: the table alone, P6b PR 1's rise on the terrain)."""
     import copy  # noqa: PLC0415
 
     import isaaclab.sim as sim_utils  # noqa: PLC0415
@@ -245,7 +251,9 @@ def compose(env_cfg, *, episode_s: float, friction: float | None = None) -> list
     env_cfg.scene.sn3_table = RigidObjectCfg(prim_path="{ENV_REGEX_NS}/Sn3Table",
                                              spawn=cuboid((TABLE_X, TABLE_Y, TABLE_H), (0.55, 0.36, 0.20)),
                                              init_state=RigidObjectCfg.InitialStateCfg(pos=(0.0, 0.0, PARK_Z)))
-    for i, leg in enumerate(LEGS):
+    if not pads:
+        notes.append("no floor pads")
+    for i, leg in enumerate(LEGS if pads else ()):
         setattr(env_cfg.scene, f"sn3_pad_{leg}",
                 RigidObjectCfg(prim_path="{ENV_REGEX_NS}/Sn3Pad" + leg,
                                spawn=cuboid((PAD_X, PAD_Y, PAD_H), (0.3, 0.3, 0.35)),

@@ -165,7 +165,8 @@ class TeacherRule:
         self.next_goal = torch.zeros(int(num_envs), device=device)
 
     def reset(self, env_ids, f_leg: torch.Tensor, t0: float = 0.0, toe_drop_m: torch.Tensor | None = None) -> None:
-        """Start ``env_ids`` with floor offsets ``f_leg`` ``(k, 6)`` (m, from the floors as placed). ``toe_drop_m``
+        """Start ``env_ids`` with floor offsets ``f_leg`` ``(k, 6)`` (m, from the floors as placed; since P6b PR 1 the
+        rise check passes the terrain under each toe's start xy relative to the six's mean). ``toe_drop_m``
         ``(k, 6)`` (m; leg slop's hidden toe drop, privileged; None = none): with ``from_start`` the offsets are taken
         net of it, ``f_leg - (drop - mean drop)``, the floors seen from where the rods put each toe."""
         f = f_leg.to(self.f_leg.dtype)
