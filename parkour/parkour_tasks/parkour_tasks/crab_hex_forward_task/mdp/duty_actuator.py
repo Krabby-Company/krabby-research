@@ -84,6 +84,13 @@ ADC_MAX = 4095
 MA_NUM, MA_DEN = 3300 * 1000000, 4095 * 1430 * 212
 MA_PER_ADC = MA_NUM / MA_DEN  # 2.658 mA per count; full scale 10,885 mA
 VREF_MA_PER_MV = 3.3  # nominal current limit per VREF mV (DESIGN table; desk rig JointModelParams.ma_per_vref_mv)
+#: The highest VREF the board sets (mV): ``leg_config_valid`` (config.c) refuses a motor page's ``current_vref_mv``
+#: outside 1..3000 on every load and write, and the config is the only path to the DAC (``set_current_limit``). The DAC
+#: write itself (``board_pins_stm32.c``) would take up to 3266 mV; that bound is never reached.
+VREF_MAX_MV = 3000.0
+#: The most current limit the board can set (A), 9.9 A nominal: every drawn ``i_lim`` is capped here (P6b PR 3, Nick
+#: 12-20), so the SLA08's label band (8-12 A) draws at most 9.9 A.
+I_LIM_MAX_A = VREF_MA_PER_MV * VREF_MAX_MV / 1000.0
 STATUS_PERIOD_S = 0.050
 
 
@@ -163,7 +170,8 @@ def _sla08() -> dict:
                 f"{src}; F_stall / (10 A - I_idle): the label's max current taken as the stall current"),
         "i_idle": (i_idle, 0.2, 2.0, f"{src}; no-load current not on the label: 0.8 A stand-in (8% of the max), "
                                      "0.2-2 A (the old 1.8 A was the nonexistent 2000 N variant's)"),
-        "i_lim": (i_max, 0.8 * i_max, 1.2 * i_max, f"{src}; the label's max current, the VREF limit's centre"),
+        "i_lim": (i_max, 0.8 * i_max, 1.2 * i_max, f"{src}; the label's max current, the VREF limit's centre; each "
+                                                   "draw capped at the board's 9.9 A (3000 mV, I_LIM_MAX_A)"),
         "f_hold": (600.0, 0.0, 2000.0, "holding a pose at duty 0, not driving: the robot stood on these SLA08 hips "
                                        "before the 11-16 swap (Nick 12-18; powered or at rest unknown), and the YH8 "
                                        "hips' passive six-leg stand did not back-drive (11-26, memory "
@@ -667,6 +675,8 @@ class DutyActuator:
                 centre, lo, hi, _ = self.priors[typ][name]
                 idx = [col[(typ, name, leg)] for leg in range(self.n_legs)]
                 vals = triangular(u[:, idx], lo, centre, hi)
+                if name == "i_lim":
+                    vals = vals.clamp(max=I_LIM_MAX_A)                  # the most the board can set
                 if name == "creep":
                     p_creep = self.priors[typ]["creep_p"][0]
                     creeps = u[:, [col[(typ, "creeps", leg)] for leg in range(self.n_legs)]] < p_creep

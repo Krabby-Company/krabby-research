@@ -921,6 +921,12 @@ def test_draws_are_private_seeded_bounded_and_only_for_the_reset_envs():
             vals = a.laws[typ].p[name]
             assert float(vals.min()) >= lo - 1e-6 * max(1.0, abs(lo)) and float(vals.max()) <= hi + 1e-6 * max(1.0, abs(hi))
     assert not torch.equal(a.laws["hip"].p["v_max"][0], a.laws["hip"].p["v_max"][1])
+    # P6b PR 3 (Nick 12-20): every drawn current limit is one the board can set, 3000 mV x 3.3 mA/mV; the SLA08's
+    # label band (8-12 A) draws past it, so some of its draws sit at the cap
+    assert da.I_LIM_MAX_A == pytest.approx(9.9)
+    for typ in da.TYPES:
+        assert float(a.laws[typ].p["i_lim"].max()) <= da.I_LIM_MAX_A + 1e-6, typ
+    assert bool((a.laws["hip"].p["i_lim"] == torch.tensor(da.I_LIM_MAX_A, dtype=a.laws["hip"].p["i_lim"].dtype)).any())
     c = _duty(seed=4)
     c.reset(t, torch.arange(N))
     assert not torch.equal(a.laws["hip"].p["v_max"], c.laws["hip"].p["v_max"])

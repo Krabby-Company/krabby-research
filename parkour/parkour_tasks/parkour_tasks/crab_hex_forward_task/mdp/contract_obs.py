@@ -24,7 +24,7 @@ home or centre error, rounding). The drawn truth differs from the nominal calibr
 (``nominal_calibration``); the per-robot constants a calibration holds (travel limits, stall readings, long-arc ends)
 come from the drawn robot. The board's LOWER / UPPER flags are its own counts against its limits (pot 0 counts as
 lower: the firmware's pot-0 rule), and the motor law refuses duty into them a substep later. The calibration's VREF is
-the law's current limit, at most the board's settable 3266 mV (:data:`VREF_MAX_MV`); its hip pins are the drawn robot's
+the law's current limit, at most the board's settable 3000 mV (:data:`VREF_MAX_MV`); its hip pins are the drawn robot's
 offsets from the geometry's pins (``hip_pin_dr``, P6a2 PR D; 0 while the draws are off) and its crank K the contract's.
 The builder still converts with the contract's maps (the nominal pins), as the Orin's runtime does: the pins are
 calibration data for decision 3's range check, not an input. Duty is the law's applied
@@ -73,9 +73,11 @@ GRAVITY = 9.81
 #: The board's STATUS current scale (``duty_actuator.MA_NUM / MA_DEN``, checked by the test) and the nominal VREF limit.
 MA_NUM, MA_DEN, ADC_MAX = 3300 * 1000000, 4095 * 1430 * 212, 4095
 VREF_MA_PER_MV = 3.3
-#: The highest VREF the board sets (``board_pins_stm32.c`` ``stm32_set_current_limit``: the DAC code
-#: ``(mV * 4096 * 101 + 165000) / 330000`` must stay at or under 4095, so 3266 mV, under its 3300 mV bound).
-VREF_MAX_MV = 3266.0
+#: The highest VREF the board sets (``duty_actuator.VREF_MAX_MV``, checked by the test): ``leg_config_valid``
+#: (``config.c``) refuses a motor page's ``current_vref_mv`` over 3000 on every load and write, and the config is the
+#: only path to the DAC. The DAC write (``board_pins_stm32.c`` ``stm32_set_current_limit``) would take up to 3266 mV
+#: (code at most 4095), a bound never reached (P6b PR 3; was 3266 here).
+VREF_MAX_MV = 3000.0
 
 #: Stop reasons, as bits.
 STOP_BITS = {"board_stale": 1, "uncalibrated": 2, "pot_invalid": 4, "hip_pot_dead_zone": 8, "imu_invalid": 16,
