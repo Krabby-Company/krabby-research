@@ -4,7 +4,8 @@ joint models (``JointModel``, A9), with no rig, bus, firmware or wall clock.
 - ``FakeCtx``: a ``RoutineContext`` whose VREF readiness, previous routine and file the test
   sets, over a board whose config answers as the firmware core's does (``core/config.c``): SET
   and GET act on the joints' fields in RAM, SAVE copies RAM to flash, LOAD copies flash to RAM
-  (``NO_SAVED_CONFIG``, RAM untouched, when the flash holds none) and DEFAULTS resets RAM. Only
+  (``NO_SAVED_CONFIG``, RAM untouched, when the flash holds none) and DEFAULTS resets its page's
+  RAM, or every page's for ``CONFIG_PAGE_ALL`` (the node page isn't modelled). Only
   the fields a routine sets are modelled; the rest read 0. It records every config request.
 - ``PlantCtx``: a ``FakeCtx`` over joint models, each driven at its joint's VREF in RAM.
 - ``drive``: ticks a routine as the bus owner does, steps each joint with the duty the routine
@@ -93,7 +94,8 @@ class FakeCtx:
             else:
                 self.ram = copy.deepcopy(self.flash)
         elif op == ids.CONFIG_OP_DEFAULTS:
-            self.ram = {j: default_joint() for j in ids.JOINT_IDS}
+            for joint in ids.JOINT_IDS if page == ids.CONFIG_PAGE_ALL else (page,) if page in ids.JOINT_IDS else ():
+                self.ram[joint] = default_joint()
         self._replies[len(self.requests)] = ConfigReply(0, op, page, field, result, out)
         return len(self.requests)
 

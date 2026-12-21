@@ -897,7 +897,7 @@ def test_owner_gone(clock):
     sim.run(0.2)
     ack = sim.cmd(lambda: sim.owner.owner_gone("page-8", "closed"))
     assert ack.ok and ack.warnings and sim.mode() == "routine"
-    arrival = sim.now
+    arrival = sim.now - 0.005  # the channel closed before the owner handles it
     n = len(sim.sent())
     assert sim.cmd(lambda: sim.owner.owner_gone("page-7", "channel closed", arrival=arrival)).ok
     assert sim.mode() == "stopped"
