@@ -4,7 +4,7 @@ in ``parkour_actions.py``, and the action-mode knob (``crab_hex_omni_task/config
 Pinned:
 
 * the module is pure (torch / math / hashlib) and its priors are the documented ones (datasheet ratios, the VREF limit
-  from the VREF of record, the dead band from the motor's own constants, every centre inside its band, every entry
+  from the VREF band, the dead band from the motor's own constants, every centre inside its band, every entry
   sourced);
 * the law's limits and edge cases: the dead band, no-load speed linear in duty above it, speed falling linearly with
   opposing load on the motor's line and stalling at the current limit's force (a rated point under the cap stays on
@@ -113,9 +113,10 @@ def test_motor_priors_follow_the_labels():
     assert p["i_idle"][0] != 1.8 and p["v_max"][0] != pytest.approx(0.035)
     k_f, i0 = p["k_f"][0], p["i_idle"][0]
     assert p["dead_band"][0] == pytest.approx(k_f * i0 / (fs + k_f * i0))
-    # v0.3 has no PWM ramp: the hip's breakaway centres on the knees' figure, the old fw3 boards' 0.23 s its top
-    assert p["t_brk"][:3] == (0.04, 0.0, 0.23)
-    # YH8-523D: 40 mm/s at 500 N on the line; the current limit from the VREF of record (1000-3000 mV), not the
+    # v0.3 has no PWM ramp: the hip's breakaway centres on the knees' figure; its top covers P3a sitting 1's ~0.25 s
+    # start on the bench SLA08 (P6b PR 3, #45's F5; was the old fw3 boards' 0.23 s)
+    assert p["t_brk"][:3] == (0.04, 0.0, 0.35)
+    # YH8-523D: 40 mm/s at 500 N on the line; the current limit from the VREF band (1000-3000 mV), not the
     # label's 80 W / 24 V, which put the rated point at stall (review round 1, D3)
     y = da.motor_priors("yh8", "knee")
     assert y["v_max"][1] == pytest.approx(0.040) and y["v_max"][0] == pytest.approx(0.040 * 38.0 / 33.0)
@@ -140,6 +141,26 @@ def test_motor_priors_follow_the_labels():
     for name, (centre, lo, hi, src) in da.ENV_PRIORS.items():
         assert lo <= centre <= hi and src, name
     assert da.ENV_PRIORS["delay_s"][2] < 0.02                                       # under one policy step
+
+
+def test_the_yaw_band_holds_the_12_17_pulses_inside_its_draws():
+    """P6b PR 3: on 12-17 the yaw moved 8 and 10 counts on +/-0.15 duty pulses of 0.48 s under VREF 99.7 mV (0.33 A
+    nominal); every draw of the old idle band (0.25-1.0 A) above about 0.28 A stood still, so the log sat above the
+    draws' p95 (0 counts). The idle band's low end now lets the log sit inside p5-p95."""
+    pri = da.motor_priors("z5d120", "yaw")
+    n = 2048
+    u = torch.rand((n, len(da.LAW_PARAMS)), generator=torch.Generator().manual_seed(7), dtype=torch.float64)
+    params = {name: da.triangular(u[:, j], *(pri[name][1], pri[name][0], pri[name][2])).reshape(n, 1)
+              for j, name in enumerate(da.LAW_PARAMS)}
+    params["i_lim"] = torch.full((n, 1), da.VREF_MA_PER_MV * 99.7 / 1000.0, dtype=torch.float64)
+    law = da.DutyLaw(params, travel_limits=False)
+    counts = torch.zeros(n, 1, dtype=torch.float64)
+    for duty, t in ((0.15, 0.48), (0.0, 0.4)):
+        law.command(torch.full((n, 1), duty, dtype=torch.float64))
+        for _ in range(int(round(t / DT))):
+            counts += law.step(DT) * 981.0 / (2.0 * math.pi)                         # 981 hall counts a cam turn
+    assert float(torch.quantile(counts.abs(), 0.05)) <= 8.0
+    assert float(torch.quantile(counts.abs(), 0.95)) >= 10.0
 
 
 def test_the_yaw_label_and_the_repo_cam_figure_agree():
@@ -739,6 +760,19 @@ def test_the_load_fed_back_through_the_joint_pd_settles_on_the_line():
     (f2, v2, rod2), _ = _pd_plant(0.4, load, hip_params={**SLA08_CENTRE, "t_brk": 0.0})
     assert float(v2.abs().max()) == 0.0 and float((rod2[-1] - rod2[0]).abs().max()) == 0.0
     assert float((f2[-100:] - load).abs().max()) < 0.02 * load
+
+
+def test_a_rod_whose_joint_follows_reaches_63_percent_of_its_speed_within_its_drawn_ramp():
+    """#45's F1: the solve took the PD's whole damping as the rod's load per unit speed, about ``2 D dt / arm^2`` of
+    mass on the rod, so a hip in the air reached 63% of its speed in 70 ms, not its drawn 20 ms ramp. A light joint
+    (it follows the target within a substep) now loads the rod by its own inertia only; a blocked one still by the
+    PD's damping (the settle test above)."""
+    (f, v, rod), d = _pd_plant(1.0, 0.0, steps=40, hip_params={**SLA08_CENTRE, "t_brk": 0.0}, inertia=0.05)
+    p = d.laws["hip"].p
+    reached = (v[:, 0, 0] >= 0.63 * p["v_max"][0, 0]).nonzero()
+    t63 = (int(reached[0]) + 1) * 0.005                                             # the substep's end
+    assert t63 <= da.WAKE_S + float(p["t_ramp"][0, 0]) + 0.005
+    assert float(v[-10:].min()) > 0.99 * float(p["v_max"].min())                    # and holds it, no chatter
 
 
 @pytest.mark.parametrize("creep", [2e-5, 5e-5])

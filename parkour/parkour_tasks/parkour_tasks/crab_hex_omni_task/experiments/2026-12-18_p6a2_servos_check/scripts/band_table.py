@@ -115,8 +115,8 @@ def rows():
     for name, (c, lo, hi, src) in da.ENV_PRIORS.items():
         shape = "triangular, per env and joint type" if name == "duty_cap" else "triangular, per env"
         out.append(("firmware / runtime", name, c, lo, hi, shape, src, PILOT.get(("env", name), "")))
-    c, lo, hi, src = da.VREF_OF_RECORD_MV["yh8"]
-    out.append(("motor law", "knee (YH8): VREF band [mV] -> i_lim at 3.3 mA/mV (da.VREF_OF_RECORD_MV: the band's "
+    c, lo, hi, src = da.VREF_BAND_MV["yh8"]
+    out.append(("motor law", "knee (YH8): VREF band [mV] -> i_lim at 3.3 mA/mV (da.VREF_BAND_MV: the band's "
                 "centre, not a VREF of record)", c, lo, hi, "triangular (as i_lim)",
                 src + ". No knee VREF of record yet: P3a sitting 1 recorded only a provisional YH8 seek pair (400 mV "
                 "at duty 0.5), and P3b's ladder sets the knee's pair; the sitting-1 strokes ran at 1000 mV, the "
