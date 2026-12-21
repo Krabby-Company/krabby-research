@@ -4,17 +4,27 @@
 #45 (P6a2 PR B) stabilised the duty law's load loop: each rod's load is read from the joint PD's applied torque, and
 the law solves its speed with the PD's damping term. Slop replaces those joint gains with soft series springs
 (``SlopDR.joint_gains``: k from kv and ratio, d from zeta), so the loop changes. Same plant and mode as #45's runs
-(``A15+B_hw1124_sla08``, ``KRABBY_ACTION_MODE=duty``, no pins, no contract), 64 envs, slop armed at four corners
-(kv 2500 and 10000 N/m x ratio 1/3 and 3, zeta 0.1 on every joint; no play, yaw, home or toe), every hip law call
-traced per substep:
+(``A15+B_hw1124_sla08``, ``KRABBY_ACTION_MODE=duty``, no pins, no contract), 16 envs per corner, every law call traced
+per substep. The corners (:data:`CORNERS`, P6b PR 2's bands: kv 1.5 and 25 kN/m x knee / hip ratio 1/3 and 3 x lash 0
+and 7 mm on every joint; zeta 0.03; no yaw, home or toe; ``--corners`` and ``--zeta`` for others):
 
-* (a) envs 0-15 (four per corner), the law at its prior centre, duty cap 1, no delay: 1.5 s at duty 0, then all six
+* (a) four envs per corner, the law at its prior centre, duty cap 1, no delay: 1.5 s at duty 0, then all six
   hips at +1 (two envs per corner) or +0.4 (two) for 3 s, knees at 0. Settles = no substep sign flip of the read
   load, no assisting read, no current step over 3 A, and over the drive's last 1 s the read steady (substep change)
   and the law's speed the line's.
-* (b) envs 16-63 (twelve per corner), the law's own draws, duty 0 throughout (4.5 s); the odd envs have every hip's
+* (b) twelve per corner, the law's own draws, duty 0 throughout (4.5 s); the odd envs have every hip's
   creep forced onto 2e-5..5e-5 m/s/N (#45's D2 case). No chatter = no hip pegged above 5 kN, none whose law speed
-  is over 50 mm/s on more than half the substeps of the last 1 s, no robot sinking more than 10 mm.
+  is over 50 mm/s on more than half the substeps of the last 1 s. The sink (P6b PR 2, in place of #45's 10 mm, a
+  stiff-leg threshold):
+  - it settles: the body's rate over the last 1 s is under 1 mm/s plus the creep law's own rate, both laws' rod speeds
+    (at duty 0 they are the creep) through each joint's lever from rod to body height, mean over the legs;
+  - it stays within the static sag plus the creep law's sink (the same speeds, integrated), +20 %. Static sag: the drawn
+    springs and lash at the start pose's levers, a level body, no friction at the toes. Both sinks count from the body's
+    height as the legs reach the ground (the mean gap from the toes' start height to the lowest each got).
+A robot that ends tilted past 15 degrees (G4's line) toppled: it fails both, whatever its height.
+
+``--hip-law`` separates a law gone unstable from a leg folding (the soft corner's trace): ``frozen`` holds the hip rods
+where they are; ``steady:V`` moves the driven hips' at V mm/s whatever the load, the law's push without its load loop.
 
 Terminations are off (a 60 s time-out only, as ``check_rise.py``'s), so no robot resets mid-trace. (b) also records
 #45's creep cross-check over 2.5-4.5 s: the hip creep the law predicts at the read load beside the body's sink rate.
@@ -38,8 +48,12 @@ PARKOUR = REPO / "parkour"
 SHARED = "/home/nickmagus/krabby/krabby-research/"
 EVAL_ENV = EXPS / "2026-11-25_hw1124_full_retrain/results/H19/bake/student_play_hw1124.env"
 TASK = "Isaac-Crab-Hex-Omni-Walk-Play-v0"
-CORNERS = [(2500.0, 1 / 3), (2500.0, 3.0), (10000.0, 1 / 3), (10000.0, 3.0)]
-ZETA = 0.1
+CORNERS = [(kv, ratio, lash) for kv in (1500.0, 25000.0) for ratio in (1 / 3, 3.0) for lash in (0.0, 7.0)]
+ZETA = 0.03
+if "--corners" in sys.argv[1:]:             # KV:RATIO:LASH_MM,...
+    CORNERS = [tuple(float(x) for x in c.split(":")) for c in sys.argv[sys.argv.index("--corners") + 1].split(",")]
+if "--zeta" in sys.argv[1:]:
+    ZETA = float(sys.argv[sys.argv.index("--zeta") + 1])
 T_HOLD_S, T_DRIVE_S = 1.5, 3.0
 
 for k in [k for k in os.environ if k.startswith(("KRABBY_", "SH_", "SN_", "P2_", "RT_", "RSD_", "TP_", "HWC_"))]:
@@ -54,8 +68,8 @@ want.pop("KRABBY_HIP_ACTUATOR", None)
 want.update({"KRABBY_PLANT": "A15+B_hw1124_sla08", "KRABBY_LEG_GEOMETRY": "hw_2026_11_24_sla08",
              "KRABBY_HEX_SPAWN_Z": "0.964",
              "KRABBY_HEX_USD_PATH": str(REPO / "assets/variants/crab_simple__splay15_axis2p5in_body194lb_hw1124sla08.usda"),
-             "KRABBY_ACTION_MODE": "duty", "KRABBY_DR_SLOP_KV": "2500:10000", "KRABBY_DR_SLOP_RATIO": f"{1 / 3!r}:3",
-             "KRABBY_DR_SLOP_ZETA": f"{ZETA}:{ZETA}"})
+             "KRABBY_ACTION_MODE": "duty", "KRABBY_DR_SLOP_KV": "1500:25000", "KRABBY_DR_SLOP_RATIO": f"{1 / 3!r}:3",
+             "KRABBY_DR_SLOP_ZETA": f"{ZETA}:{ZETA}", "KRABBY_DR_SLOP_PLAY": "0:7"})
 os.environ.update(want)
 dropped = [p for p in sys.path if p.startswith(SHARED)]
 for p in dropped:
@@ -68,6 +82,9 @@ for p in (str(PARKOUR), str(PARKOUR / "parkour_tasks")):
 ap = argparse.ArgumentParser()
 ap.add_argument("--out", required=True)
 ap.add_argument("--seed", type=int, default=4242)
+ap.add_argument("--corners", help="KV:RATIO:LASH_MM[,...] in place of CORNERS (read before Kit)")
+ap.add_argument("--zeta", type=float, help="in place of ZETA (read before Kit)")
+ap.add_argument("--hip-law", default="law", help="law, frozen, or steady:MM_PER_S (see the docstring)")
 from isaaclab.app import AppLauncher  # noqa: E402
 
 AppLauncher.add_app_launcher_args(ap)
@@ -92,7 +109,9 @@ assert all(v.startswith(str(REPO) + "/") for v in imported.values()), imported
 out = Path(args.out)
 out.mkdir(parents=True, exist_ok=True)
 
-N = 64
+NA, NB = 4, 12                              # envs per corner in (a) and in (b)
+N_A = NA * len(CORNERS)
+N = N_A + NB * len(CORNERS)
 torch.manual_seed(args.seed)
 np.random.seed(args.seed)
 env_cfg = parse_env_cfg(TASK, device=args.device, num_envs=N, use_fabric=True)
@@ -117,7 +136,7 @@ robot = uw.scene["robot"]
 A = uw.action_manager.total_action_dim
 dt, pdt = float(uw.step_dt), float(uw.physics_dt)
 
-corner = [e // 4 if e < 16 else (e - 16) // 12 for e in range(N)]
+corner = [e // NA if e < N_A else (e - N_A) // NB for e in range(N)]
 _orig_draw = slop.draw
 
 
@@ -128,6 +147,7 @@ def draw_corners(k):
         return d
     d["kv"][:] = torch.tensor([CORNERS[c][0] for c in corner], dtype=torch.float64)[:, None]
     d["ratio"][:] = torch.tensor([CORNERS[c][1] for c in corner], dtype=torch.float64)[:, None]
+    d["play_mm"][:] = torch.tensor([CORNERS[c][2] for c in corner], dtype=torch.float64)[:, None]
     return d
 
 
@@ -136,7 +156,7 @@ obs, _ = env.get_observations()
 slop.reset(term, None)                     # the corners' gains written; re-sync the rods to the live pose (no snap)
 term._rod_sync_needed[:] = True
 k_h = slop.k[0].clone()
-A_ENVS = slice(0, 16)
+A_ENVS = slice(0, N_A)
 for typ in ("hip", "knee"):
     for name in da.LAW_PARAMS:
         v = float(duty.priors[typ][name][0])
@@ -145,42 +165,81 @@ duty.duty_cap[A_ENVS] = 1.0
 duty.delay_s[A_ENVS] = 0.0
 gen = torch.Generator().manual_seed(args.seed)
 forced = torch.zeros(N, dtype=torch.bool)
-forced[16:] = torch.arange(16, N) % 2 == 1
+forced[N_A:] = torch.arange(N_A, N) % 2 == 1
 cr = 2e-5 + 3e-5 * torch.rand((N, 6), generator=gen)
 duty.laws["hip"].p["creep"][forced.to(dev)] = cr[forced].to(dev, duty.laws["hip"].dtype)
 
-trace = {"f": [], "speed": [], "current": []}
-_orig_step = duty.laws["hip"].step
+trace = {"f": [], "speed": [], "current": [], "knee_f": [], "knee_speed": []}
+_orig_step = {typ: duty.laws[typ].step for typ in ("hip", "knee")}
+HIP_LAW, _, _v = args.hip_law.partition(":")
+assert HIP_LAW in ("law", "frozen", "steady") and (HIP_LAW == "steady") == bool(_v), args.hip_law
+STEADY_M_S = float(_v) / 1000.0 if _v else 0.0
 
 
 def traced_step(dt_, force=None, **kw):
-    dx = _orig_step(dt_, force=force, **kw)
+    dx = _orig_step["hip"](dt_, force=force, **kw)
+    if HIP_LAW != "law":
+        dx = torch.zeros_like(dx) + (duty.laws["hip"].applied != 0) * STEADY_M_S * dt_
     trace["f"].append(force.detach().float().cpu().clone())
     trace["speed"].append((dx / dt_).detach().float().cpu().clone())
     trace["current"].append(duty.laws["hip"].current.detach().float().cpu().clone())
     return dx
 
 
-duty.laws["hip"].step = traced_step
+def traced_knee_step(dt_, force=None, **kw):
+    dx = _orig_step["knee"](dt_, force=force, **kw)
+    trace["knee_f"].append(force.detach().float().cpu().clone())
+    trace["knee_speed"].append((dx / dt_).detach().float().cpu().clone())
+    return dx
+
+
+duty.laws["hip"].step, duty.laws["knee"].step = traced_step, traced_knee_step
+MOUNT = getattr(term, "knee_mount", duty.linkage.DEFAULT_KNEE_MOUNT)
+feet = [list(robot.body_names).index(f"{leg}_Footpad") for leg in slop.legs]
+hip_ids, knee_ids = list(term._pitch_joint_ids), list(term._knee_joint_ids)
+
+
+def pose():
+    """Per env and leg, now: body height, tilt, toe height, joint angles and targets (rad), and each joint's levers: the
+    toe's height per rad (``|dz/dtheta|``, PhysX's Jacobian) and the rod's arm (m)."""
+    q, qt = robot.data.joint_pos, robot.data.joint_pos_target
+    th, tk = q[:, hip_ids], q[:, knee_ids] * term._knee_sign
+    jac = robot.root_physx_view.get_jacobians()[:, feet, 2, 6:]                     # (N, 6 toes, joints)
+    legs_ = torch.arange(6, device=dev)
+    up = -robot.data.projected_gravity_b[:, 2]
+    return {k: v.detach().float().cpu().clone() for k, v in {
+        "z": robot.data.root_pos_w[:, 2], "tilt": torch.rad2deg(torch.arccos(up.clamp(-1, 1))),
+        "toe_z": robot.data.body_pos_w[:, feet, 2], "th": th, "tk": tk, "th_t": qt[:, hip_ids],
+        "tk_t": qt[:, knee_ids] * term._knee_sign,
+        "jz_h": jac[:, legs_, torch.tensor(hip_ids, device=dev)].abs(),
+        "jz_k": jac[:, legs_, torch.tensor(knee_ids, device=dev)].abs(),
+        "arm_h": duty.linkage.hip_moment_arm(th),
+        "arm_k": duty.linkage.knee_moment_arm(th, tk, mount=MOUNT)}.items()}
+
+
+P0, poses = pose(), []
 n_hold, n_drive = int(round(T_HOLD_S / dt)), int(round(T_DRIVE_S / dt))
 z, dones = [], []
 drive = torch.zeros(N, device=dev)
-drive[0:16] = torch.tensor([1.0 if e % 4 < 2 else 0.4 for e in range(16)], device=dev)
+drive[A_ENVS] = torch.tensor([1.0 if e % 4 < 2 else 0.4 for e in range(N_A)], device=dev)
 for t in range(n_hold + n_drive):
     a = torch.zeros((N, A), device=dev)
     if t >= n_hold:
         for c in term._pitch_action_cols:
             a[:, c] = drive
     obs, _, d, _ = env.step(a)
-    z.append(robot.data.root_pos_w[:, 2].detach().cpu().clone())
+    poses.append(pose())
+    z.append(poses[-1]["z"])
     dones.append(d.detach().cpu().clone())
-F, V, I = (torch.stack(trace[k]).numpy() for k in ("f", "speed", "current"))   # (substeps, N, 6)
+F, V, I, FK, VK = (torch.stack(trace[k]).numpy() for k in ("f", "speed", "current", "knee_f", "knee_speed"))  # (substeps, N, 6)
+P = {k: torch.stack([q[k] for q in poses]).numpy() for k in P0}               # (steps, N[, 6])
 Z, D = torch.stack(z).numpy(), torch.stack(dones).numpy()
 n_steps = n_hold + n_drive
 assert len(F) % n_steps == 0, (len(F), n_steps)
 S = len(F) // n_steps                       # hip law calls per env step (the term's substeps)
 print(f"[LOAD LOOP] {len(F)} law calls over {n_steps} steps: {S} per step (step {dt} s, physics {pdt} s)", flush=True)
-np.savez_compressed(out / "trace.npz", f=F, speed=V, current=I, z=Z)
+np.savez_compressed(out / "trace.npz", f=F, speed=V, current=I, knee_f=FK, knee_speed=VK,
+                    **{f"start_{k}": v.numpy() for k, v in P0.items()}, corner=np.array(corner), drive=drive.cpu().numpy(), forced=forced.numpy(), S=S, dt=dt, **P)
 s_drive, s_last = n_hold * S, (n_steps - int(round(1.0 / dt))) * S
 p = {k: v.detach().float().cpu().numpy() for k, v in duty.laws["hip"].p.items()}
 cap = duty.duty_cap[:, 0].detach().float().cpu().numpy()
@@ -195,6 +254,37 @@ def line_speed(e, j, d, f):
     return math.copysign(1.0, d) * share * q["v_max"] * (max(0.0, 1.0 - f_opp / f_eff) if f_eff > 0 else 0.0)
 
 
+MASS = robot.root_physx_view.get_masses().sum(dim=1).cpu().numpy()
+K = {j: slop.k[j].double().cpu().numpy() for j in (0, 1)}                    # joint stiffness (N, 6)
+LASH = {j: 2.0 * slop.band[j].double().cpu().numpy() for j in (0, 1)}        # full lash at the joint (rad)
+# the creep law's sink rate (m/s) per env step: both laws' rod speeds through rod -> joint -> toe height, mean over the legs
+CREEP = np.abs(V).reshape(n_steps, S, N, 6).mean(axis=1) * P["jz_h"] / P["arm_h"].clip(1e-3) \
+    + np.abs(VK).reshape(n_steps, S, N, 6).mean(axis=1) * P["jz_k"] / P["arm_k"].clip(1e-3)
+CREEP = CREEP.mean(axis=2)
+TOPPLED = set(np.flatnonzero(P["tilt"][-1] > 15.0).tolist())
+
+
+def sink_check(e):
+    """The two conditions on env ``e``'s sink at duty 0 (the module docstring), in mm and mm/s."""
+    jh, jk = P0["jz_h"][e].double().numpy(), P0["jz_k"][e].double().numpy()
+    kv = 1.0 / (jh ** 2 / K[0][e] + jk ** 2 / K[1][e])                      # the drawn springs at the start pose (N/m)
+    lash = jh * LASH[0][e] + jk * LASH[1][e]
+    n1 = int(round(1.0 / dt))
+    gap = P0["toe_z"][e].double().numpy() - P["toe_z"][:, e].min(axis=0)     # a toppled robot's toes come up again
+    lo, hi = 0.0, 3.0
+    for _ in range(60):
+        mid = 0.5 * (lo + hi)
+        lo, hi = (mid, hi) if (kv * np.clip(mid - gap - lash, 0.0, None)).sum() < MASS[e] * 9.81 else (lo, mid)
+    static = 1000 * float(hi - gap.mean())
+    creep = 1000 * float(CREEP[:, e].sum() * dt)
+    sink = 1000 * float(float(P0["z"][e]) - float(Z[-1, e]) - gap.mean())
+    rate, creep_rate = 1000 * float(Z[-1 - n1, e] - Z[-1, e]), 1000 * float(CREEP[-n1:, e].mean())
+    return {"env": e, "sink_mm": sink, "static_sag_mm": static, "creep_sink_mm": creep, "rate_last1s_mm_s": rate,
+            "creep_rate_last1s_mm_s": creep_rate, "tilt_deg_end": float(P["tilt"][-1, e]),
+            "toppled": bool(e in TOPPLED), "settles": bool(e not in TOPPLED and rate < 1.0 + creep_rate),
+            "within_sag": bool(e not in TOPPLED and sink <= 1.2 * (static + creep))}
+
+
 def lag1(x):
     dx = np.diff(x)
     if dx.std() < 1e-9:
@@ -202,7 +292,8 @@ def lag1(x):
     return float(np.corrcoef(dx[:-1], dx[1:])[0, 1])
 
 
-res = {"what": "SLA08 slop PR: #45's load-loop acceptance (a), (b) at slop's stiffness corners", "imported": imported,
+res = {"what": "#45's load-loop acceptance (a), (b) at slop's corners (P6b PR 2)", "imported": imported,
+       "hip_law": args.hip_law, "mass_kg": float(MASS.mean()),
        "env_vars": want, "seed": args.seed, "step_dt": dt, "physics_dt": pdt, "zeta": ZETA, "dones": int(D.sum()),
        "nan": bool(not np.isfinite(F).all()), "a": [], "b": [],
        "done_envs": {int(e): int(np.argmax(D[:, e])) for e in range(N) if D[:, e].any()}}
@@ -214,10 +305,10 @@ def alternating(f):
     df = np.diff(f, axis=0)
     return float(((df[1:] * df[:-1] < 0) & (np.abs(df[1:]) > 50) & (np.abs(df[:-1]) > 50)).mean())
 
-for c, (kv, ratio) in enumerate(CORNERS):
+for c, (kv, ratio, lash_mm) in enumerate(CORNERS):
     kh = k_h[[e for e in range(N) if corner[e] == c]].float().cpu().numpy()
     for dval in (1.0, 0.4):
-        es = [e for e in range(16) if corner[e] == c and abs(float(drive[e]) - dval) < 1e-6]
+        es = [e for e in range(N_A) if corner[e] == c and abs(float(drive[e]) - dval) < 1e-6]
         f, v, cur = F[s_drive:, es], V[s_drive:, es], I[s_drive:, es]
         flips = (np.sign(f[1:]) * np.sign(f[:-1]) < 0).mean()
         assisting = (f < -1.0).mean()                             # + = the rod pushes against an extending drive
@@ -225,7 +316,7 @@ for c, (kv, ratio) in enumerate(CORNERS):
         fl, vl = F[s_last:, es], V[s_last:, es]
         dev_line = [abs(float(vl[s, i, j]) - line_speed(e, j, dval, float(fl[s, i, j]))) / float(p["v_max"][e, j])
                     for s in range(vl.shape[0]) for i, e in enumerate(es) for j in range(6)]
-        res["a"].append({"kv": kv, "ratio": ratio, "duty": dval, "envs": es,
+        res["a"].append({"kv": kv, "ratio": ratio, "lash_mm": lash_mm, "duty": dval, "envs": es,
                          "hip_k_nm_per_rad": [float(kh.min()), float(kh.max())],
                          "sign_flip_frac": float(flips), "assisting_read_frac": float(assisting),
                          "current_step_gt_3A_frac": float(cur_step),
@@ -236,13 +327,16 @@ for c, (kv, ratio) in enumerate(CORNERS):
                                                                           float(max(dev_line))],
                          "last1s_speed_mm_s_max": float(1000 * np.abs(vl).max()),
                          "lag1_autocorr_median": float(np.median([lag1(F[s_drive:, e, j]) for e in es for j in range(6)])),
+                         "tilt_deg_end": [float(P["tilt"][-1, e]) for e in es], "toppled": sum(e in TOPPLED for e in es),
+                         "last_sign_flip_s_after_drive": max((float(k) * pdt for k in np.flatnonzero(
+                             (np.sign(f[1:]) * np.sign(f[:-1]) < 0).any(axis=(1, 2)))), default=None),
                          "body_rise_mm": [float(1000 * (Z[-1, e] - Z[n_hold - 1, e])) for e in es],
                          "alternating_gt_50N_frac": alternating(f),
                          "last1s_load_range_n_max": float((fl.max(0) - fl.min(0)).max()),
                          "last1s_body_z_range_mm": [float(1000 * (Z[-50:, e].max() - Z[-50:, e].min())) for e in es],
                          "envs_with_done": [e for e in es if e in DONE]})
     for frc in (False, True):
-        es = [e for e in range(16, N) if corner[e] == c and bool(forced[e]) == frc]
+        es = [e for e in range(N_A, N) if corner[e] == c and bool(forced[e]) == frc]
         fl, vl = F[s_last:, es], V[s_last:, es]
         chat = (np.abs(vl) > 0.05).mean(axis=0) > 0.5
         sink = [float(1000 * (Z[-1, e] - Z[int(round(0.5 / dt)), e])) for e in es]
@@ -258,7 +352,10 @@ for c, (kv, ratio) in enumerate(CORNERS):
                                 "law_hip_speed_mm_s": float(1000 * np.abs(V[s_late:, e]).mean()),
                                 "body_sink_mm_s": float(-1000 * (Z[-1, e] - Z[int(round(2.5 / dt)), e])
                                                         / (len(Z) * dt - 2.5 - dt))})
-        res["b"].append({"kv": kv, "ratio": ratio, "creep_forced": frc, "envs": es,
+        sinks = [sink_check(e) for e in es]
+        res["b"].append({"kv": kv, "ratio": ratio, "lash_mm": lash_mm, "creep_forced": frc, "envs": es,
+                         "toppled": sum(x["toppled"] for x in sinks), "settles": sum(x["settles"] for x in sinks), "within_sag": sum(x["within_sag"] for x in sinks),
+                         "sinks": sinks,
                          "pegged_gt_5kN": int((np.abs(F[-1, es]) > 5000).sum()), "largest_read_n": float(np.abs(F[:, es]).max()),
                          "chattering_hips": int(chat.sum()), "hips": int(chat.size),
                          "largest_law_speed_mm_s_last1s": float(1000 * np.abs(vl).max()),
@@ -273,17 +370,17 @@ for c, (kv, ratio) in enumerate(CORNERS):
 (out / "load_loop.json").write_text(json.dumps(res, indent=1))
 print("LOAD LOOP", json.dumps({k: res[k] for k in ("dones", "nan")}), flush=True)
 for r in res["a"]:
-    print("A", r["kv"], round(r["ratio"], 3), r["duty"], "flip", round(r["sign_flip_frac"], 4), "assist",
+    print("A", r["kv"], round(r["ratio"], 3), r["lash_mm"], r["duty"], "flip", round(r["sign_flip_frac"], 4), "assist",
           round(r["assisting_read_frac"], 4), "Istep", round(r["current_step_gt_3A_frac"], 4), "load",
-          [round(x) for x in r["last1s_load_n_p5_p95"]], "dF", [round(x, 1) for x in r["last1s_substep_change_n_median_p99"]],
+          [round(x) for x in r["last1s_load_n_p5_p95"]], "TOPPLED", r["toppled"], "last flip", r["last_sign_flip_s_after_drive"], "dF", [round(x, 1) for x in r["last1s_substep_change_n_median_p99"]],
           "dev", [round(x, 3) for x in r["last1s_speed_dev_from_line_frac_vmax_p90_max"]], "rise",
           [round(x, 1) for x in r["body_rise_mm"]], "alt", round(r["alternating_gt_50N_frac"], 4), "range",
           round(r["last1s_load_range_n_max"]), "zrange", [round(x, 1) for x in r["last1s_body_z_range_mm"]], "done",
           r["envs_with_done"], flush=True)
 for r in res["b"]:
-    print("B", r["kv"], round(r["ratio"], 3), "forced" if r["creep_forced"] else "drawn", "pegged", r["pegged_gt_5kN"],
+    print("B", r["kv"], round(r["ratio"], 3), r["lash_mm"], "forced" if r["creep_forced"] else "drawn", "pegged", r["pegged_gt_5kN"],
           "chat", f"{r['chattering_hips']}/{r['hips']}", "vmax", round(r["largest_law_speed_mm_s_last1s"], 2),
-          "sank", r["sank_gt_10mm"], "sink", [round(x, 2) for x in r["sink_mm_worst_median"]], "neglag1",
+          "TOPPLED", r["toppled"], "SETTLES", r["settles"], "WITHIN", r["within_sag"], "of", len(r["envs"]), "sank", r["sank_gt_10mm"], "sink", [round(x, 2) for x in r["sink_mm_worst_median"]], "neglag1",
           r["neg_lag1_hips"], "late", [round(x, 2) for x in r["sink_2p5_to_4p5s_mm_worst_median"]],
           r["sank_2p5_to_4p5s_gt_10mm"], "alt", round(r["alternating_gt_50N_frac"], 4), "done", r["envs_with_done"],
           flush=True)
