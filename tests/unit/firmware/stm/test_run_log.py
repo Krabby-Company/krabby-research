@@ -371,7 +371,9 @@ def test_a_slow_disk_never_blocks_the_callers(tmp_path, monkeypatch) -> None:
             time.sleep(0.002)
 
     thread = threading.Thread(target=caller)
-    gc.disable()  # a full collection late in a long test run takes over 100 ms, inside a timed call
+    # A full collection late in a long test run can land inside a timed call. CI's failures took
+    # 106-177 ms; a full pass here took about 60 ms locally.
+    gc.disable()
     try:
         thread.start()
         thread.join()
