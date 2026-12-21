@@ -65,6 +65,10 @@ jobs:
     timeout-minutes: 45
     needs: unit
     continue-on-error: true
+    # Every branch tests against the same live bench, so run one at a time; the rest wait, none is cancelled.
+    concurrency:
+      group: fleet-bench-e2e
+      queue: max
     # Same-repo PRs and pushes only — fork PRs cannot assume the fleet OIDC role.
     if: >-
       github.event_name == 'push'
