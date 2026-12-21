@@ -56,16 +56,17 @@ since removed) and draws over all 20 columns; its six per-env `check.json` files
 | 6-7 | 100 % | 3 | 36 / 0 / 0 | 28 / 3 / 4 |
 | 8-9 | 100 % | 7 | 36 / 0 / 2 | 28 / 7 / 3 |
 
-Scored with G4 as it was then (the plane rule). All 17 falls were on block tiles, and by their start values and times
-all 17 were start-pose trips: a belly corner already 0.40-1.12 in below the table plane at the start, lowest within
-the first 0.30 s, tilt 9.1° at most (a toe propped on a bar, slab or pit edge rolls the 48 in belly on the 20.5 in
-table). The pilot's JSONs carry no per-corner minima, so they can't be re-scored with the new G4 (below). No robot
-failed to lift off. The stop-and-ask fired (the rigid teacher fails G4 even at levels 0-1).
+Scored with G4 as it was then (the plane rule). All 17 falls were on block tiles. 16 of them were start trips by this
+record's definition (a belly corner already below -0.5 in at the start, by 1.12 in at most). The other, env 56 of the
+8-9 band, started at -0.402 in and reached -0.509 in at 0.12 s. All 17 were at their lowest within the first 0.30 s,
+tilt 9.1° at most (a toe propped on a bar, slab or pit edge rolls the 48 in belly on the 20.5 in table). The pilot's
+JSONs carry no per-corner minima, so they can't be re-scored with the new G4 (below). No robot failed to lift off. The
+stop-and-ask fired (the rigid teacher fails G4 even at levels 0-1).
 
-**Nick (12-20): "Keep blocks off".** The rise stands on the flat columns only; the no-pad knob was removed. The
-top from the pilot's flat rows: **level 9, coarse 45 mm** (0 falls in 216 flat draws at every band, G3 4 of 216
-lifted). No level was cut. Shown on 12-21 that the 17 falls were start trips, **Nick kept blocks off**, on G3 alone:
-14 of 140 on block tiles against 4 of 180 on flat (the five band runs), cause untraced.
+**Nick (12-20): "Keep blocks off".** The rise stands on the flat columns only; the no-pad knob was removed. The top
+from the pilot's flat rows: **level 9, coarse 45 mm** (0 falls in 216 flat draws at every band, G3 4 of 216 lifted).
+No level was cut. Told on 12-21 that all 17 falls were start trips (it is 16, above), **Nick kept blocks off**, on G3
+alone: 14 of 140 on block tiles against 4 of 180 on flat (the five band runs), cause untraced.
 
 ### G4 measured from the start (Nick 12-20; `2026-12-18_p6a2_servos_check/scripts/check_gates.py`)
 
@@ -80,7 +81,7 @@ hanging clear, or keeping G4 as written):
   still falls, whatever the corners do.
 - The `min(start, 0)` keeps the rule from counting what the plane rule would not: a corner that starts above the
   plane falls past -0.5 in as before. A pure drop from the start (any corner 0.5 in below its start) would count a
-  tilted belly levelling out as a fall: 151 of 904 rigid privileged envs. In 68 of them the dropping corner ends
+  tilted belly levelling out as a fall: 151 of 904 rigid privileged envs. In 68 of them the dropping corner goes
   below the plane, by 0.28 in at most; none reaches -0.5 in.
 - check_rise records each corner's lowest gap (`corner_gap_min_per_corner_in`) beside its start
   (`corner_gap_start_in`). The baselines were re-run for it (the same seeds and K; every other number came out
@@ -94,10 +95,13 @@ hanging clear, or keeping G4 as written):
   | rigid, privileged | 0 | 1 | 0 |
   | slop, privileged | 26 | 32 | 32 |
   | slop, posture + floors | 251 | 268 | 264 |
-  | rigid, posture + floors | 48 | 66 | 65 |
+  | rigid, posture + floors | 49 | 68 | 66 |
 
   "Start trips only": a corner that starts below -0.5 in falls past its start - 0.5 in, any other past -0.5 in.
-  "0.25 in buffer": a corner falls past `min(-0.5, start - 0.25)`.
+  "0.25 in buffer": a corner falls past `min(-0.5, start - 0.25)`. Nick was shown 48 / 66 / 65 in the last row: the
+  gate then read gaps rounded to 0.001 in, which put envs 153 (-0.5001 in) and 182 (-0.5003 in) exactly on the limit.
+  It now reads them unrounded, and the two rigid posture + floors runs were re-run for it (same seed and K). Only env
+  182's fall and the unrounded fields changed.
 - **P6c scores with this gate too.**
 
 ### The pre-lift cap (slop, privileged, K=4, seed 4242)
@@ -108,8 +112,9 @@ hanging clear, or keeping G4 as written):
 | cap off | 98.8 % | 249 / 256 | 45 / 252 | 59 | 26 | 4 |
 
 The rule keeps the run with fewer never-lifted robots; both have 4, so it could not pick. On this ground the cap
-hardly binds (4 never lift off either way, against 23 with the cap at #54), and the rigid runs are identical with it
-on and off. **Nick (12-20): "Keep it on".** check_rise's default stays on; the off runs are in `results/campaign.json`.
+hardly binds (4 never lift off either way, against 23 with the cap at #54), and the rigid privileged runs are identical
+with it on and off. The rigid posture + floors runs are not (corrected 12-21; Nick was told all the rigid runs were):
+never lifted 29 on and 23 off, G3 207 of 227 and 215 of 233, falls 49 and 50. **Nick (12-20): "Keep it on".** check_rise's default stays on; the off runs are in `results/campaign.json`.
 
 ### Baselines beside #54 (K=4, seed 4242, cap on; `results/campaign.json`)
 
@@ -122,7 +127,7 @@ on and off. **Nick (12-20): "Keep it on".** check_rise's default stays on; the o
 | slop, privileged | 98.4 % | 249 / 256 | 45 / 252 | 58 | 26 | 4 | 138 / 174 |
 | **rigid, privileged** | **100 %** | 256 / 256 | **7 / 256** | 5 | **0** | 0 | 159 / 160 |
 | slop, posture + floors | 94.5 % | 158 / 256 | 134 / 162 | 178 | 251 | 94 | 40 / 174 |
-| rigid, posture + floors | 97.7 % | 225 / 256 | 207 / 227 | 218 | 48 | 29 | 41 / 160 |
+| rigid, posture + floors | 97.7 % | 225 / 256 | 207 / 227 | 218 | 49 | 29 | 41 / 160 |
 
 The four runs' per-env files are `results/check_{rigid,slop}_{priv,posture_floors}.json` (the full `check.json`,
 compact). Not kept: the four cap-off runs' files, the first pass of all eight (before each corner's lowest gap was
@@ -143,15 +148,25 @@ privileged runs and fails for posture + floors, as at #54.
 | slop, privileged | 26 | 24 | 2 | 42: 36 / 6 | 68 |
 | slop, posture + floors | 251 | 164 | 87 | 39: 24 / 15 | 290 |
 | rigid, privileged | 0 | 0 | 0 | 5: 5 / 0 | 5 |
-| rigid, posture + floors | 48 | 1 | 47 | 23: 4 / 19 | 71 |
+| rigid, posture + floors | 49 | 1 | 48 | 22: 4 / 18 | 71 |
 
-A start trip is a robot with a corner already below -0.5 in at the start; the others sank past it later in the run.
+The split is per robot. A start trip is a robot with a corner already below -0.5 in at the start; the others sank past
+it later in the run. A start trip can also have a second corner that sank past -0.5 in later, and four do:
+
+- **rigid, privileged (the done-when run), env 68:** one corner starts at -0.667 in and stays there; another goes from
+  -0.4996 to -0.570 in.
+- slop, posture + floors, envs 53 (-0.174 to -0.568 in) and 174 (-0.391 to -0.581 in).
+- rigid, posture + floors, env 115 (-0.242 to -0.564 in).
+
+So "excuse start trips only" adds to the falls as built each run's sank-later robots plus these: 0 + 1, 6 + 0, 15 + 2
+and 18 + 1 in the table's order.
 
 Over the random draws alone slop privileged has 17 falls. **Slop is still worse than at #54** (26 falls against 2, 24
-of them tipped past 15°; G3 45 of 252 lifted robots against 0; not six-loaded 58 against 1), though 4 never lift
-off against 23. **The cause isn't traced.** The toe drop sets the start load, but the rest stays with it off. Two
-control runs from PR #57's review (slop, privileged, cap on, K=4, seed 4242, one seed each, the other slop bands
-unchanged; `check_rise.py --slop-env`, files not kept):
+of them tipped past 15°; G3 45 of 252 lifted robots against 0; not six-loaded 58 against 1), though 4 never lift off
+against 23. **The cause was traced on 12-21 to the teacher's tilt gain** (`cl_gain` 0.3, too fast for soft legs, so
+the body rocks); PR 2 changes it and records the evidence. The toe drop sets the start load, but the rest stays with
+it off. Two control runs from PR #57's review (slop, privileged, cap on, K=4, seed 4242, one seed each, the other slop
+bands unchanged; `check_rise.py --slop-env`, files not kept):
 
 | toe drop | legs' load at the start, of 6 shares (p50) | G2 | G3 robots of lifted | not six-loaded | never lifted | G4 falls (all envs) |
 |---|---|---|---|---|---|---|
@@ -162,7 +177,7 @@ unchanged; `check_rise.py --slop-env`, files not kept):
 All but the falls are over the 256 random draws, which are the same robots in the three runs (every recorded draw but
 the toe drop is equal). The start load for comparison: rigid here 1.25; #54 with its lifted pads, slop 0.20 and rigid
 2.37. The band's toe drop is still wider per leg than the construction supports (the construction check), but narrowing
-it won't bring slop back by itself, so PR 2 starts by tracing the cause (Nick, 12-21).
+it won't bring slop back by itself.
 
 ### The hand-off to P6c
 

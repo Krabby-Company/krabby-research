@@ -8395,7 +8395,7 @@
   },
   "rigid_posture_floors_cap_on": {
    "what": "rigid, posture + floors, cap on",
-   "dir": "out/camp2/rigid_pf_cap_on",
+   "dir": "out/camp3/rigid_pf_cap_on",
    "servo": "posture_floors",
    "slop": false,
    "slop_env": null,
@@ -8443,7 +8443,7 @@
      "bar": "G3's 2 % (Nick set no bar of its own)"
     },
     "G4": {
-     "falls": 48,
+     "falls": 49,
      "fall_envs": [
       2,
       5,
@@ -8480,6 +8480,7 @@
       155,
       158,
       162,
+      182,
       185,
       201,
       203,
@@ -8517,7 +8518,7 @@
      227
     ],
     "not_six_loaded": 218,
-    "falls": 48,
+    "falls": 49,
     "never_lifted": 29
    },
    "corners_passing_all": [
@@ -8525,24 +8526,24 @@
     160
    ],
    "g4_all_envs": {
-    "falls": 48,
+    "falls": 49,
     "tipped_past_15deg": 1,
-    "corner_dropped_only": 47,
+    "corner_dropped_only": 48,
     "plane_rule_falls": 71,
-    "plane_rule_falls_not_counted_now": 23,
+    "plane_rule_falls_not_counted_now": 22,
     "of_those_start_trips": 4,
-    "of_those_sank_past_later": 19,
+    "of_those_sank_past_later": 18,
     "pure_drop_rule_falls": 340,
     "start_corner_min_in": -0.763
    },
    "g4_random": {
-    "falls": 48,
+    "falls": 49,
     "tipped_past_15deg": 1,
-    "corner_dropped_only": 47,
+    "corner_dropped_only": 48,
     "plane_rule_falls": 71,
-    "plane_rule_falls_not_counted_now": 23,
+    "plane_rule_falls_not_counted_now": 22,
     "of_those_start_trips": 4,
-    "of_those_sank_past_later": 19,
+    "of_those_sank_past_later": 18,
     "pure_drop_rule_falls": 103,
     "start_corner_min_in": -0.763
    },
@@ -8677,7 +8678,7 @@
       20
      ],
      "not_six_loaded": 21,
-     "falls": 2,
+     "falls": 3,
      "never_lifted": 2,
      "terrain_spread_under_toes_in_p50": 1.522,
      "rise_err_in_p50_abs": 0.073
@@ -8709,7 +8710,7 @@
       227
      ],
      "not_six_loaded": 218,
-     "falls": 48,
+     "falls": 49,
      "never_lifted": 29,
      "terrain_spread_under_toes_in_p50": 1.117,
      "rise_err_in_p50_abs": 0.108
@@ -9102,6 +9103,17 @@
      "terrain_spread_under_toes_in": 0.721
     },
     {
+     "env": 182,
+     "kind": "random",
+     "level": 8,
+     "tile": "parkour_flat",
+     "worst_tilt_deg": 10.3,
+     "corner_gap_min_in": -0.5,
+     "corner_gap_min_t_s": 9.579999923706055,
+     "lift_off_s": 13.520000457763672,
+     "terrain_spread_under_toes_in": 3.1
+    },
+    {
      "env": 185,
      "kind": "random",
      "level": 1,
@@ -9247,11 +9259,11 @@
    ],
    "toe_xy_drift_mm_max": 33.5,
    "toe0_above_terrain_in_min": 0.028,
-   "wall_s": 125.48951005935669
+   "wall_s": 128.98880219459534
   },
   "rigid_posture_floors_cap_off": {
    "what": "rigid, posture + floors, cap off",
-   "dir": "out/camp2/rigid_pf_cap_off",
+   "dir": "out/camp3/rigid_pf_cap_off",
    "servo": "posture_floors",
    "slop": false,
    "slop_env": null,
@@ -9299,7 +9311,7 @@
      "bar": "G3's 2 % (Nick set no bar of its own)"
     },
     "G4": {
-     "falls": 49,
+     "falls": 50,
      "fall_envs": [
       2,
       5,
@@ -9336,6 +9348,7 @@
       155,
       158,
       162,
+      182,
       185,
       193,
       201,
@@ -9374,7 +9387,7 @@
      233
     ],
     "not_six_loaded": 218,
-    "falls": 49,
+    "falls": 50,
     "never_lifted": 23
    },
    "corners_passing_all": [
@@ -9382,24 +9395,24 @@
     160
    ],
    "g4_all_envs": {
-    "falls": 49,
+    "falls": 50,
     "tipped_past_15deg": 2,
-    "corner_dropped_only": 47,
+    "corner_dropped_only": 48,
     "plane_rule_falls": 72,
-    "plane_rule_falls_not_counted_now": 23,
+    "plane_rule_falls_not_counted_now": 22,
     "of_those_start_trips": 4,
-    "of_those_sank_past_later": 19,
+    "of_those_sank_past_later": 18,
     "pure_drop_rule_falls": 340,
     "start_corner_min_in": -0.763
    },
    "g4_random": {
-    "falls": 49,
+    "falls": 50,
     "tipped_past_15deg": 2,
-    "corner_dropped_only": 47,
+    "corner_dropped_only": 48,
     "plane_rule_falls": 72,
-    "plane_rule_falls_not_counted_now": 23,
+    "plane_rule_falls_not_counted_now": 22,
     "of_those_start_trips": 4,
-    "of_those_sank_past_later": 19,
+    "of_those_sank_past_later": 18,
     "pure_drop_rule_falls": 103,
     "start_corner_min_in": -0.763
    },
@@ -9534,7 +9547,7 @@
       21
      ],
      "not_six_loaded": 21,
-     "falls": 2,
+     "falls": 3,
      "never_lifted": 1,
      "terrain_spread_under_toes_in_p50": 1.522,
      "rise_err_in_p50_abs": 0.073
@@ -9566,7 +9579,7 @@
       233
      ],
      "not_six_loaded": 218,
-     "falls": 49,
+     "falls": 50,
      "never_lifted": 23,
      "terrain_spread_under_toes_in_p50": 1.117,
      "rise_err_in_p50_abs": 0.101
@@ -9959,6 +9972,17 @@
      "terrain_spread_under_toes_in": 0.721
     },
     {
+     "env": 182,
+     "kind": "random",
+     "level": 8,
+     "tile": "parkour_flat",
+     "worst_tilt_deg": 10.3,
+     "corner_gap_min_in": -0.5,
+     "corner_gap_min_t_s": 9.579999923706055,
+     "lift_off_s": 13.520000457763672,
+     "terrain_spread_under_toes_in": 3.1
+    },
+    {
      "env": 185,
      "kind": "random",
      "level": 1,
@@ -10115,7 +10139,7 @@
    ],
    "toe_xy_drift_mm_max": 33.5,
    "toe0_above_terrain_in_min": 0.028,
-   "wall_s": 134.52535820007324
+   "wall_s": 129.50629305839539
   }
  }
 }

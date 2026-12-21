@@ -37,7 +37,7 @@ def g4_split(rows):
         out |= {"plane_rule_falls": sum(plane), "plane_rule_falls_not_counted_now": len(gone),
                 "of_those_start_trips": trips, "of_those_sank_past_later": len(gone) - trips,
                 "pure_drop_rule_falls": sum(drop),
-                "start_corner_min_in": min(min(e["corner_gap_start_in"]) for e in rows)}
+                "start_corner_min_in": round(min(min(e["corner_gap_start_in"]) for e in rows), 3)}
     return out
 
 

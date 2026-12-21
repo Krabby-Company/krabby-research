@@ -920,8 +920,9 @@ for i, r in enumerate(rows):
          "tilt_change_deg": math.degrees(float(tilt_dev[i])),
          "corner_gap_min_in": float(gap_min[i]) / IN,
          "corner_gap_min_t_s": float(gap_min_t[i]),
-         "corner_gap_start_in": [round(float(x) / IN, 3) for x in g_start[i]],
-         "corner_gap_min_per_corner_in": [round(float(x) / IN, 3) for x in gap_min_c[i]],
+         # env_flags reads these two and top_load_frac_min: unrounded, or a value just past a bar rounds onto it
+         "corner_gap_start_in": [float(x) / IN for x in g_start[i]],
+         "corner_gap_min_per_corner_in": [float(x) / IN for x in gap_min_c[i]],
          "corner_gap_min_by_phase_in": {n: (round(float(gap_min_ph[i, k]) / IN, 3)
                                             if math.isfinite(float(gap_min_ph[i, k])) else None)
                                         for k, n in enumerate(PHASES)},
@@ -930,7 +931,7 @@ for i, r in enumerate(rows):
          "longest_unloaded_leg": int(unl_max[i].argmax()),
          "longest_unloaded_after_liftoff_s": float(unl_max_lo[i].max()),
          "longest_unloaded_after_liftoff_leg": int(unl_max_lo[i].argmax()),
-         "top_load_frac_min": [round(float(x), 4) for x in top_lf_min[i]],
+         "top_load_frac_min": [float(x) for x in top_lf_min[i]],
          "teacher_i_h_mm": round(1000 * float(teacher.i_h[i]), 1),
          "t_touchdown_s": [None if not math.isfinite(float(x)) else round(float(x), 3) for x in teacher.t_td[i]],
          "f_leg_in": [round(float(x) / IN, 3) for x in f_leg[i]],
