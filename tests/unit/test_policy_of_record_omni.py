@@ -31,6 +31,7 @@ none, and no history: the history checks skip naming the missing commits).
 import ast
 import copy
 import difflib
+import functools
 import hashlib
 import importlib.util
 import json
@@ -157,8 +158,14 @@ def _tool():
     return _load(TOOL, "bundle_policy_omni")
 
 
-def _m() -> dict:
+@functools.cache
+def _manifest() -> dict:
     return yaml.safe_load((POLICY / "manifest.yaml").read_text())
+
+
+def _m() -> dict:
+    """The manifest, parsed once per run; each caller gets its own copy to change."""
+    return copy.deepcopy(_manifest())
 
 
 #: the 2026-11-30 H19 bake moved the rough-terrain record (every block above) to `superseded:` VERBATIM -- the walker
@@ -2924,7 +2931,8 @@ def _mutated_manifest(tmp_path: Path, mutate) -> Path:
     m = _rec()
     mutate(m)
     p = tmp_path / "manifest.yaml"
-    p.write_text(yaml.safe_dump(m, sort_keys=False))
+    # libyaml's writer: the tool only reads this file back, and it is about eight times faster
+    p.write_text(yaml.dump(m, Dumper=getattr(yaml, "CSafeDumper", yaml.SafeDumper), sort_keys=False))
     return p
 
 
