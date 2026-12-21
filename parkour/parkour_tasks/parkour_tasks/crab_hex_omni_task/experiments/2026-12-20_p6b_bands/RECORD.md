@@ -485,3 +485,244 @@ Under `scripts/` and `results/` here, `pr3_` files (the scratch scripts as run; 
 ### Still open
 
 - The SLA08 stall force (no measurement by Denny yet) and the IMU bands (no P2b results), as above.
+
+## PR 2: the leg's slop bands
+
+Branch `p6b-slop-bands` from main @ `bce378ab`. **Stopped before its PR: two of the plan's stop conditions hold.**
+
+1. The privileged rise on the new bands has **2 falls (G4's bar is 0)**. G2 (94.1 %) and G3 (0 of 240) pass.
+2. The load loop fails its criterion at the 1.5 kN/m corners, and **the duty law tips soft robots inside the new bands**
+   that stand with their hips frozen. It isn't chatter: the law lets loaded hips give way and light ones run on, and on
+   soft legs that feeds the tilt.
+
+The two are probably one thing, and both are Nick's to decide ("For Nick", below). Part A stands on its own: at tilt gain
+0.1 the rigid privileged rise meets PR 1's done-when.
+
+### Why the gain changed: the trace, in short
+
+The full report is `slop_trace_report.md` here, with its patch in `results/slop_trace_check_rise.patch`. Its 14 runs
+used PR #57's code.
+
+- **Cause:** the teacher's tilt integral (`TEACHER["cl_gain"]` 0.3 per goal tick, sn3's number) corrects faster than a
+  soft-legged body settles, so it feeds a fore-and-aft rock with a 2 s period, and a front or rear leg unloads.
+- **Deciding runs:** the same 512 robots, ground and bands with only the gain changed. G3's misses go from 79 of 506
+  lifted robots (0.3) to 1 of 506 (0.1) and 7 of 506 (0); the robots rocking over 1 degree go from 144 to 1 and 0. The
+  springs alone still rock (95 of 491); without them 1 robot does.
+- **Ruled out:** the floor reading under each toe, pre-load, the table rule, toe drop, lash, yaw backlash, knee home.
+- **The real robot:** sn3's network made three powered lifts on the old boards (run 11, 12.9 s; run 14, 21 s; run 15,
+  22 s), and none shows a 2 s rock. Run 11's IMU has about 0.16 degrees of pitch in the 1.5-3 s band, against more than 1
+  degree for a rocking sim robot. Runs 14 and 15 are read from written notes only.
+
+Nick, 12-21: "yes, 0.1". The default rule now has 0.1; the `sn3` rule keeps 0.3, so its past runs reproduce.
+
+### Part A: the baselines at gain 0.1, on PR 3's actuator bands
+
+Two fixes in `check_rise.py` went in first. The rod-load read had missed the damping term PR 3 added to the actuator, and
+the centre robots' SLA08 hips ran at 10 A, over the board's 9.9 A (`slop_load_loop.py` had the same). No gate used either.
+
+K=4, seed 4242, cap on. G4 is over every env, the rest over the 256 random draws:
+
+| run | G2 | G2 and lifted | G3 robots of lifted | not six-loaded | G4 falls | never lifted | corners passing all |
+|---|---|---|---|---|---|---|---|
+| **rigid, privileged** | **100 %** | 256 / 256 | **4 / 256** | 4 | **0** | 0 | 159 / 160 |
+| #57 (gain 0.3, old actuator) | 100 % | 256 / 256 | 7 / 256 | 5 | 0 | 0 | 159 / 160 |
+| **slop, privileged** | 99.6 % | 251 / 256 | 1 / 251 | 0 | 1 | 5 | 174 / 174 |
+| the same at gain 0.3 | 99.2 % | 250 / 256 | 45 / 251 | 66 | 23 | 5 | 133 / 174 |
+| #57 (gain 0.3, old actuator) | 98.4 % | 249 / 256 | 45 / 252 | 58 | 26 | 4 | 138 / 174 |
+| **rigid, posture + floors** | 96.1 % | 218 / 256 | 182 / 221 | 205 | 47 | 35 | 95 / 160 |
+| #57 | 97.7 % | 225 / 256 | 207 / 227 | 218 | 49 | 29 | 41 / 160 |
+| **slop, posture + floors** | 96.1 % | 162 / 256 | 119 / 164 | 163 | 107 | 92 | 171 / 174 |
+| #57 | 94.5 % | 158 / 256 | 134 / 162 | 178 | 251 | 94 | 40 / 174 |
+
+- **PR 1's done-when holds** (G2 at least 90 %, 0 falls, G3 at most 9 of 256). `check_gates.py`'s own 2 % G3 verdict now
+  passes too, at 1.6 %.
+- **The gain did it, not PR 3's actuator:** at 0.3 on today's actuator, slop's G3 is 45 of 251 and it falls 23 times,
+  as at #57.
+- **Slop's one fall** (env 183) never lifted. Its hips and knees sat at their stall limit for 88 % of the rise, on ground
+  2.2 in uneven under its toes; it had tilted to 11 degrees and dropped one corner 0.71 in by the end.
+- Posture + floors still misses G3 on most lifted robots, rigid or slop. Its slop falls drop from 251 to 107 and more slop
+  corners pass, but the gain and the actuator changed together there, so this doesn't say which did it.
+
+### Part B: the bands as drawn
+
+Code: `slop_dr.py`, `hip_pin_dr.py`, `duty_actuator.py`; ranges in `band_table.py` (`SLOP_ENV`), table in
+`2026-12-18_p6a2_servos_check/results/bands_draft.md`. "Common" is one value per robot. The sources are the construction
+check and the leg-slop campaign, named row by row in the table.
+
+| band | before | now | shape | in the likely range |
+|---|---|---|---|---|
+| stiffness, the elastic part | 2.5-10 kN/m, each leg alone | common 1.5-25 kN/m; each leg x or / up to 1.25 | common: triangular in log, peak 6.1; leg: log-uniform, held inside the band | 4-9 kN/m: 49 % of robots, 48 % of legs |
+| lash | 0-7 mm, each joint alone | common 0-7 mm; each joint +-1 mm | both uniform, held inside the band | 1-5 mm: 58 % of joints |
+| damping (zeta) | 0.1-1 | 0.03-1, each joint alone | uniform | under 0.3: 28 % of joints |
+| toe drop | 0-5.5 in, each leg alone | common 0-3 in; each leg +-1.5 in | both uniform, a leg may pass 0 or 3 | - |
+| hip pins | u +-1.25, d +-1.5, r +-0.5 in, phase +-5 deg, each leg alone | the same widths, common; each leg +-1/8 in more | both uniform | measured mount: 1.06 in inboard at p8, 0.38 in low at p62 |
+| SLA08 hold | 0-2000 N, peak 600 | 0-2000 N, centre 375 | 70 % uniform in 150-600 N, 15 % below, 15 % above | 150-600 N: 70 % (was 28 %) |
+| knee home | +-20 counts | the same, now named linkage error | magnitude uniform, random sign | - |
+| knee / hip ratio, yaw backlash | 1/3-3; 15-40 counts | unchanged, each leg alone | log-uniform; uniform | - |
+
+- **One robot's legs are now alike.** Its stiffest leg over its softest is 1.39 at the median and 1.56 at most (was 2.77
+  and 3.99). Its toe drops span 2.2 in at the median (was 4.1). Its hip pins sit within 1/4 in of each other.
+- **Old runs:** a slop run without a per-leg spread draws exactly as before. Runs with the hip pins armed, or on the SLA08
+  plant (the hold), don't reproduce from here on.
+- **Stand-ins, with no figure behind them:** the 1.25 factor, the 1 mm, the log-triangular shape and the hold's 70 %.
+
+**The whole robot's standing sag** (`results/pr2_band_stats.json`, 20,000 robots drawn on the CPU: a level body on flat
+ground, lash then springs; no toe drop, creep or friction):
+
+| 128-159 kg | p5 | p50 | p95 |
+|---|---|---|---|
+| **now** | **1.04 in** | **2.29 in** | **4.77 in** |
+| of it, the springs | 0.57 | 1.50 | 3.97 |
+| before | 2.00 | 2.47 | 3.10 |
+
+The 1.5 in per leg pooled from the old lowerings sits at about p17 now; it was below every drawn robot before. PR 4 tests
+it. No band was fitted to it.
+
+### Part C: the soft corner and the load loop
+
+`slop_load_loop.py`, 159 kg, no offsets, 16 robots a corner: four driven for 3 s after 1.5 s at duty 0 (a), twelve held at
+duty 0 for 4.5 s (b). A corner gives all six legs the same extreme. (b)'s 10 mm limit is replaced as planned: the sink
+settles (last-second rate under 1 mm/s plus the creep law's rate), and stays within the static sag plus the creep law's
+sink, +20 %. A robot that ends tilted past 15 degrees toppled and fails both. Numbers: `results/pr2_load_loop.json`; traces
+over time: `results/pr2_soft_corner.json`. #54's `slop_load_loop.json` keeps the old corners and limit.
+
+**At the new corners** (zeta 0.03, lash 0 and 7 mm):
+
+| corners | (a) load trace | (b) settles | (b) within the sag | toppled |
+|---|---|---|---|---|
+| 25 kN/m, ratio 1/3 and 3 | steady in 8 of 8 groups | 48 of 48 | 46 of 48 | 0 of 64 |
+| **1.5 kN/m, ratio 1/3 and 3** | **0 of 8** | **5 of 48** | **9 of 48** | **55 of 64** |
+
+At 25 kN/m three of the eight (a) groups, all ratio 3, flip the read load's sign a few times in the first 90 ms of drive,
+then never. The two robots over the sag limit are 0.7 and 2.7 mm over, both at ratio 1/3 without lash and
+tilted 4.5-5 degrees by uneven creep.
+
+**Does the knee fold, or does the law go unstable? The robot tips over as a whole. Which of the two starts it depends on
+the stiffness.**
+
+- **At 1.5 kN/m, the stance.** With the hips frozen it goes over just the same: 62 of 64 against 55 with the law live. It
+  is already 25 degrees over when the drive starts (ratio 1/3, lash 0). The legs are too soft to hold the body's weight
+  upright; the leg-slop campaign put that limit at 2.29 kN/m.
+- **At #54's collapse (2.5 kN/m, ratio 1/3), the law.** At full duty all 4 robots topple with the law live. None does with
+  the hips frozen, or pushed at a steady 10 mm/s. At duty 0, 16 of 24 topple with the law live and 1 of 24 frozen. #54
+  read it as the knee folding; that is wrong. One robot at full duty (drive starts at 1.5 s):
+
+  | t (s) | body z (mm) | tilt (deg) | knee springs' bend, front / rear pair (deg) | hip rod speed, front / rear pair (mm/s) | sign flips in 0.2 s | the same robot, hips frozen: z, tilt |
+  |---|---|---|---|---|---|---|
+  | 1.42 | 844 | 7.3 | 8, 1 / 16, 12 | -3, 0 / -5, -6 | 0 | 859, 7.3 |
+  | 2.22 | 868 | 9.0 | 4, -3 / 15, 11 | 15, 16 / 0, 0 | 0 | 874, 1.7 |
+  | 2.62 | 869 | 16.2 | -4, -10 / 17, 14 | 38, 39 / 0, -1 | 0 | - |
+  | 3.02 | 851 | 27.5 | -4, 2 / 21, 17 | 84, 98 / -2, -3 | 2 | 867, 5.8 |
+  | 3.42 | 775 | 48.9 | -1, -2 / 28, 14 | 121, 93 / -3, -4 | 6 | - |
+  | 3.82 | 402 | 98.0 | 1, 3 / 10, -10 | 2, 1 / 39, 39 | 6 | 867, 5.1 |
+
+  The light end's rods run faster as they unload, the loaded end's stall and creep back, and the tilt feeds itself.
+- **It isn't chatter.** The sign flips come after the robot is going over (first at 23-28 degrees here). Across the
+  ladder's 191 topples there are 19 alternating load reads (#45's sign of a numerical loop) in 380,000 hip substeps
+  before tilt passes 15 degrees.
+
+**How far up it reaches** (zeta 0.03, no lash; robots toppled of 16):
+
+| kN/m | 1.5 | 1.8 | 2.1 | 2.4 | 2.7 | 3.0 | 3.5 | 4.0 | 5.0 | 6.0 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| ratio 1/3 (soft knees), hips frozen | 16 | 14 | 13 | 9 | 7 | 5 | 0 | 0 | not run | not run |
+| ratio 1/3, **law live** | 15 | 14 | 14 | 15 | 9 | 8 | 10 | 5 | 6 | 4 |
+| ratio 1, hips frozen | 6 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | not run | not run |
+| ratio 1, **law live** | 11 | 13 | 12 | 10 | 5 | 4 | 2 | 1 | not run | not run |
+| ratio 3 (soft hips), hips frozen | 15 | 10 | 3 | 0 | 0 | 0 | 0 | 0 | not run | not run |
+| ratio 3, **law live** | 15 | 10 | 7 | 1 | 0 | 0 | 0 | 0 | not run | not run |
+
+So with every knee at ratio 1/3 the law still tips robots at 6 kN/m, inside the likely range. Those four were at duty 0, three
+of them with fast creep forced on every hip (2e-5 to 5e-5 m/s per N, #45's case), and one on its own draw. Practically no
+drawn robot has all six ratios at 1/3, because the ratio is drawn leg by leg.
+
+### Part D: the slop rise on the new bands
+
+Same K, seed and ground as Part A:
+
+| run | G2 | G2 and lifted | G3 robots of lifted | not six-loaded | G4 falls | never lifted | corners passing all |
+|---|---|---|---|---|---|---|---|
+| slop, privileged: Part A | 99.6 % | 251 / 256 | 1 / 251 | 0 | 1 | 5 | 174 / 174 |
+| **slop, privileged: new bands** | 94.1 % | 240 / 256 | **0 / 240** | 0 | **2** | 16 | 173 / 174 |
+| slop, posture + floors: Part A | 96.1 % | 162 / 256 | 119 / 164 | 163 | 107 | 92 | 171 / 174 |
+| **slop, posture + floors: new bands** | 75.0 % | 186 / 256 | 60 / 189 | 109 | 31 | 67 | 169 / 174 |
+
+`check_gates.py`'s 2 % G3 verdict passes for the privileged run (0 %) and fails for posture + floors. The one corner that
+fails, privileged, is stiffness at 1.5 kN/m: its four robots never lift off.
+
+**The two falls** (privileged; each 0.04 in past the 0.5 in line, neither tilted past 3 degrees; the traced repeat gives the
+same rows):
+
+- **env 203** (5.1-6.6 kN/m, 158 kg): the rise is right to 0.003 in. Then at duty 0 three hips on its right side creep
+  back 14-25 mm while the others hold. The body leans, and a corner goes from 2.0 in above to 0.54 in below, still
+  sinking when the run ends. This is the hold and creep band, in the likely stiffness range.
+- **env 249** (3.0-4.5 kN/m, 157 kg): just before lift-off one side comes up first, and the body rolls on the table's edge. The
+  other side's corners dip 0.54 in, it recovers, and it finishes within 0.08 in.
+
+**By the robot's own stiffness** (the mean of its legs; G3 misses of lifted robots):
+
+| kN/m | robots | privileged: G2 | never lifted | G3 | posture + floors: G3 | Part A, posture + floors: G3 |
+|---|---|---|---|---|---|---|
+| 1.5-2.3 | 10 | 30 % | 8 | 0 / 2 | 0 / 3 | - |
+| 2.3-4 | 70 | 89 % | 8 | 0 / 62 | 7 / 44 | 7 / 11 |
+| 4-9 | 108 | 100 % | 0 | 0 / 108 | 23 / 88 | 112 / 153 |
+| 9-16 | 60 | 100 % | 0 | 0 / 60 | 27 / 49 | - |
+| 16-25 | 8 | 100 % | 0 | 0 / 8 | 3 / 5 | - |
+
+**The stiff-end failure from the trace doesn't show with the privileged servo:** no lifted robot has a leg unloaded for over
+0.2 s at any stiffness, though only 8 robots are above 16 kN/m. With posture + floors, G3's misses do grow with stiffness
+(16 %, 26 %, 55 %, 3 of 5), as on rigid legs (182 of 221), and the short leg can be any of the six. That cause isn't traced.
+
+**What the gates don't see: the lean at duty 0** (`results/pr2_duty0_lean.json`). The teacher levels every robot in the
+powered hold (tilt 0.1 degrees at p95). After 3-13 s at duty 0:
+
+| privileged | lean added, p50 / p95 / max | over 4 degrees | still leaning faster than 0.3 deg/s at the end |
+|---|---|---|---|
+| rigid | 0.0 / 0.2 / 0.4 deg | 0 of 256 | 0 |
+| slop, Part A | 0.1 / 2.6 / 7.9 | 4 of 251 | 7 |
+| **slop, new bands** | 0.7 / 5.9 / 12.1 | **29 of 240** | 15 |
+
+The lean follows how unevenly the hips creep (correlation 0.82; the rods' creep differs by 22 mm at the median in the
+robots leaning over 4 degrees, 3 mm in those under 1). It is worst under 4 kN/m (19 of 64), but at the same 4-9 kN/m it also went
+from 3 of 235 to 10 of 108, so the softer legs aren't all of it. The lower hold is the likely rest; no run separates them. A
+longer rest at duty 0 would probably tip some of them.
+
+### For Nick
+
+1. **The 2 falls.** (a) Accept them for the privileged slop run and open the PR. (b) Fix env 249's kind in the teacher first.
+   (c) Look at the hold band first, because env 203 and the lean come from it. Recommended: (a), with the lean handed to PR 4
+   and P6c. #54's slop run had 2 falls and Part A's has 1, so slop never met a bar of 0.
+2. **The 1.5 kN/m end.** About 4.5 % of drawn robots are softer than 2.29 kN/m, the stiffness a stance needs, and the real robot
+   stood. The construction check also calls that end past where the parts yield. Raising it to 2.3 would be for that reason,
+   not for the rise: neither fall is that soft. It wouldn't clear the ratio-1/3 corner either, which stays tippy to 3.0
+   kN/m with the hips frozen and to at least 6 with the law live. Not changed here.
+3. **The load loop's criterion.** "Passes at every new corner" can't be met while a corner puts all six legs at ratio 1/3.
+   Either judge it at corners that can stand, or say what the creep should do on soft legs.
+
+### Checks
+
+- **Same-seed hashes**, unchanged by this PR, 15 arrays each: 300 steps `0dfcff5c5f566837`, 500 steps
+  `0d492c58fd3379f5`, duty mode 150 steps `7c091493150093f6`.
+- **sn3's tag check**, seeds 11, 12, 13, against P6a1 PR 2's references: every array and every result identical; the 9
+  fields that differ are folder paths.
+- **Unit suite:** 8837 passed, 219 skipped, 3 failed: the two task4 tests and the rod-speed test that need recorded data
+  missing here. The battery test needs tkinter and was left out.
+- **Tests:** the plan's one, extended (`test_ranges_are_honoured`: common and per-leg draws). Also extended: the pins'
+  draws, the hold's share, the knob spellings and the gain's pinned line, because each pinned the old behaviour. The pins
+  test's `hip_plate` case is dropped, as planned.
+- **One seed** (4242) for every rise and load-loop run.
+
+### Hand-offs
+
+- **PR 4:** the sag (1.04 / 2.29 / 4.77 in) against the pooled 1.5 in; the hold and creep bands against any log of the
+  robot resting at duty 0, because they decide the lean; `band_table.py`'s scenario rows for table pitch and floor clearance still
+  describe the rise before PR 1.
+- **P6c:** the teacher's gain is 0.1. Record the tilt at duty 0 as well as G4's corners: the gates miss a slow lean.
+  Posture + floors is no reference for a stand on these bands.
+
+### Backing data
+
+`results/pr2_campaign.json` (all seven rise runs, by stiffness too) and `results/pr2_check_{A,D}_*.json` (per robot; rounded to five
+digits, without `phases`, `contract_truth`, `read_err_mm` and `hover_d_counts`). Scripts: `summarize.py`, `band_stats.py`,
+`soft_corner.py`, `duty0_lean.py`. The `trace.npz` files are not kept. `check_rise.py` traces only 32 random robots, so the
+lean came from repeats with every robot traced, whose rows match the first runs exactly.
