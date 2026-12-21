@@ -5,8 +5,8 @@
 the law solves its speed with the PD's damping term. Slop replaces those joint gains with soft series springs
 (``SlopDR.joint_gains``: k from kv and ratio, d from zeta), so the loop changes. Same plant and mode as #45's runs
 (``A15+B_hw1124_sla08``, ``KRABBY_ACTION_MODE=duty``, no pins, no contract), 16 envs per corner, every law call traced
-per substep. The corners (:data:`CORNERS`, P6b PR 2's bands: kv 1.5 and 25 kN/m x knee / hip ratio 1/3 and 3 x lash 0
-and 7 mm on every joint; zeta 0.03; no yaw, home or toe; ``--corners`` and ``--zeta`` for others):
+per substep. The corners (:data:`CORNERS`, P6b PR 2's bands: kv 2.3 and 25 kN/m x knee / hip ratio 1/3 and 3, and 2.3 x
+ratio 1, each x lash 0 and 7 mm on every joint; zeta 0.03; no yaw, home or toe; ``--corners`` and ``--zeta`` for others):
 
 * (a) four envs per corner, the law at its prior centre, duty cap 1, no delay: 1.5 s at duty 0, then all six
   hips at +1 (two envs per corner) or +0.4 (two) for 3 s, knees at 0. Settles = no substep sign flip of the read
@@ -21,7 +21,13 @@ and 7 mm on every joint; zeta 0.03; no yaw, home or toe; ``--corners`` and ``--z
   - it stays within the static sag plus the creep law's sink (the same speeds, integrated), +20 %. Static sag: the drawn
     springs and lash at the start pose's levers, a level body, no friction at the toes. Both sinks count from the body's
     height as the legs reach the ground (the mean gap from the toes' start height to the lowest each got).
-A robot that ends tilted past 15 degrees (G4's line) toppled: it fails both, whatever its height.
+A robot that ends tilted past 15 degrees (G4's line) toppled. Fixed duty with nobody correcting is a harsher case than a
+rise, so that is counted and reported, not failed (Nick, 12-21). Each corner's verdict (:func:`verdict`) is over the robots
+that stayed up: "fail" on chatter, or on a sink that doesn't settle or passes the limit; "not judged" when every robot
+toppled; else "pass".
+
+``--drawn N`` puts N robots from the bands' own draws (kv, ratio, zeta and lash, leg by leg; no offsets) in (b) instead of
+the corners: the share that topples with ``--hip-law frozen`` is the share too soft to stand.
 
 ``--hip-law`` separates a law gone unstable from a leg folding (the soft corner's trace): ``frozen`` holds the hip rods
 where they are; ``steady:V`` moves the driven hips' at V mm/s whatever the load, the law's push without its load loop.
@@ -48,12 +54,16 @@ PARKOUR = REPO / "parkour"
 SHARED = "/home/nickmagus/krabby/krabby-research/"
 EVAL_ENV = EXPS / "2026-11-25_hw1124_full_retrain/results/H19/bake/student_play_hw1124.env"
 TASK = "Isaac-Crab-Hex-Omni-Walk-Play-v0"
-CORNERS = [(kv, ratio, lash) for kv in (1500.0, 25000.0) for ratio in (1 / 3, 3.0) for lash in (0.0, 7.0)]
+CORNERS = [(kv, ratio, lash) for kv, ratio in ((2300.0, 1 / 3), (2300.0, 1.0), (2300.0, 3.0), (25000.0, 1 / 3), (25000.0, 3.0))
+           for lash in (0.0, 7.0)]
 ZETA = 0.03
 if "--corners" in sys.argv[1:]:             # KV:RATIO:LASH_MM,...
     CORNERS = [tuple(float(x) for x in c.split(":")) for c in sys.argv[sys.argv.index("--corners") + 1].split(",")]
 if "--zeta" in sys.argv[1:]:
     ZETA = float(sys.argv[sys.argv.index("--zeta") + 1])
+DRAWN = int(sys.argv[sys.argv.index("--drawn") + 1]) if "--drawn" in sys.argv[1:] else 0
+if DRAWN:
+    CORNERS = [(math.nan,) * 3]             # one group, each robot at its own draw
 T_HOLD_S, T_DRIVE_S = 1.5, 3.0
 
 for k in [k for k in os.environ if k.startswith(("KRABBY_", "SH_", "SN_", "P2_", "RT_", "RSD_", "TP_", "HWC_"))]:
@@ -68,8 +78,13 @@ want.pop("KRABBY_HIP_ACTUATOR", None)
 want.update({"KRABBY_PLANT": "A15+B_hw1124_sla08", "KRABBY_LEG_GEOMETRY": "hw_2026_11_24_sla08",
              "KRABBY_HEX_SPAWN_Z": "0.964",
              "KRABBY_HEX_USD_PATH": str(REPO / "assets/variants/crab_simple__splay15_axis2p5in_body194lb_hw1124sla08.usda"),
-             "KRABBY_ACTION_MODE": "duty", "KRABBY_DR_SLOP_KV": "1500:25000", "KRABBY_DR_SLOP_RATIO": f"{1 / 3!r}:3",
+             "KRABBY_ACTION_MODE": "duty", "KRABBY_DR_SLOP_KV": "2300:25000", "KRABBY_DR_SLOP_RATIO": f"{1 / 3!r}:3",
              "KRABBY_DR_SLOP_ZETA": f"{ZETA}:{ZETA}", "KRABBY_DR_SLOP_PLAY": "0:7"})
+if DRAWN:
+    sys.path.insert(0, str(HERE))
+    from band_table import SLOP_ENV  # noqa: E402
+
+    want.update({k: SLOP_ENV[k] for k in want if k.startswith("KRABBY_DR_SLOP_")})
 os.environ.update(want)
 dropped = [p for p in sys.path if p.startswith(SHARED)]
 for p in dropped:
@@ -84,6 +99,7 @@ ap.add_argument("--out", required=True)
 ap.add_argument("--seed", type=int, default=4242)
 ap.add_argument("--corners", help="KV:RATIO:LASH_MM[,...] in place of CORNERS (read before Kit)")
 ap.add_argument("--zeta", type=float, help="in place of ZETA (read before Kit)")
+ap.add_argument("--drawn", type=int, default=0, help="N robots from the bands' draws in (b), no corners (read before Kit)")
 ap.add_argument("--hip-law", default="law", help="law, frozen, or steady:MM_PER_S (see the docstring)")
 from isaaclab.app import AppLauncher  # noqa: E402
 
@@ -109,7 +125,7 @@ assert all(v.startswith(str(REPO) + "/") for v in imported.values()), imported
 out = Path(args.out)
 out.mkdir(parents=True, exist_ok=True)
 
-NA, NB = 4, 12                              # envs per corner in (a) and in (b)
+NA, NB = 4, DRAWN or 12                     # envs per corner in (a) and in (b)
 N_A = NA * len(CORNERS)
 N = N_A + NB * len(CORNERS)
 torch.manual_seed(args.seed)
@@ -143,7 +159,7 @@ _orig_draw = slop.draw
 def draw_corners(k):
     """Every env at its corner (the reset below redraws all envs in id order; a later partial reset keeps its draw)."""
     d = _orig_draw(k)
-    if k != N:
+    if k != N or DRAWN:
         return d
     d["kv"][:] = torch.tensor([CORNERS[c][0] for c in corner], dtype=torch.float64)[:, None]
     d["ratio"][:] = torch.tensor([CORNERS[c][1] for c in corner], dtype=torch.float64)[:, None]
@@ -165,7 +181,7 @@ duty.duty_cap[A_ENVS] = 1.0
 duty.delay_s[A_ENVS] = 0.0
 gen = torch.Generator().manual_seed(args.seed)
 forced = torch.zeros(N, dtype=torch.bool)
-forced[N_A:] = torch.arange(N_A, N) % 2 == 1
+forced[N_A:] = (torch.arange(N_A, N) % 2 == 1) & (not DRAWN)
 cr = 2e-5 + 3e-5 * torch.rand((N, 6), generator=gen)
 duty.laws["hip"].p["creep"][forced.to(dev)] = cr[forced].to(dev, duty.laws["hip"].dtype)
 
@@ -279,7 +295,7 @@ def sink_check(e):
     creep = 1000 * float(CREEP[:, e].sum() * dt)
     sink = 1000 * float(float(P0["z"][e]) - float(Z[-1, e]) - gap.mean())
     rate, creep_rate = 1000 * float(Z[-1 - n1, e] - Z[-1, e]), 1000 * float(CREEP[-n1:, e].mean())
-    return {"env": e, "sink_mm": sink, "static_sag_mm": static, "creep_sink_mm": creep, "rate_last1s_mm_s": rate,
+    return {"env": e, "kv": float(slop.kv[e].log().mean().exp()), "ratio": float(slop.ratio[e].log().mean().exp()), "sink_mm": sink, "static_sag_mm": static, "creep_sink_mm": creep, "rate_last1s_mm_s": rate,
             "creep_rate_last1s_mm_s": creep_rate, "tilt_deg_end": float(P["tilt"][-1, e]),
             "toppled": bool(e in TOPPLED), "settles": bool(e not in TOPPLED and rate < 1.0 + creep_rate),
             "within_sag": bool(e not in TOPPLED and sink <= 1.2 * (static + creep))}
@@ -295,7 +311,7 @@ def lag1(x):
 res = {"what": "#45's load-loop acceptance (a), (b) at slop's corners (P6b PR 2)", "imported": imported,
        "hip_law": args.hip_law, "mass_kg": float(MASS.mean()),
        "env_vars": want, "seed": args.seed, "step_dt": dt, "physics_dt": pdt, "zeta": ZETA, "dones": int(D.sum()),
-       "nan": bool(not np.isfinite(F).all()), "a": [], "b": [],
+       "nan": bool(not np.isfinite(F).all()), "drawn": DRAWN, "corners": [], "a": [], "b": [],
        "done_envs": {int(e): int(np.argmax(D[:, e])) for e in range(N) if D[:, e].any()}}
 DONE = set(res["done_envs"])
 
@@ -305,7 +321,40 @@ def alternating(f):
     df = np.diff(f, axis=0)
     return float(((df[1:] * df[:-1] < 0) & (np.abs(df[1:]) > 50) & (np.abs(df[:-1]) > 50)).mean())
 
+
+
+def verdict(c):
+    """Corner ``c``'s verdict and its reasons (the module docstring). Chatter: the read load alternates (above) on over 1 %
+    of the substeps its robots stood, 0.5 s in until the tilt passes 15 degrees, or a duty-0 hip of a robot that stayed up
+    is pegged above 5 kN or runs over 50 mm/s for more than half the last second. Also failed: a driven robot that stayed
+    up whose read load still changes sign in the last second."""
+    es = [e for e in range(N) if corner[e] == c]
+    up, up_b = [e for e in es if e not in TOPPLED], [e for e in es if e not in TOPPLED and e >= N_A]
+    df = np.diff(F[:, es], axis=0)
+    alt = (df[1:] * df[:-1] < 0) & (np.abs(df[1:]) > 50) & (np.abs(df[:-1]) > 50)               # (substeps - 2, robots, 6)
+    stood = ~np.maximum.accumulate(P["tilt"][:, es] > 15.0, axis=0).repeat(S, axis=0)[2:]
+    stood[:int(round(0.5 / dt)) * S] = False
+    share = float(alt[stood].mean()) if stood.any() else 0.0
+    why = []
+    if share > 0.01:
+        why.append(f"chatter: the load alternates on {100 * share:.1f} % of the substeps stood")
+    if len(up_b) and ((np.abs(F[-1, up_b]) > 5000).any() or ((np.abs(V[s_last:, up_b]) > 0.05).mean(axis=0) > 0.5).any()):
+        why.append("chatter: a duty-0 hip pegged or running")
+    driven = [e for e in up if e < N_A]
+    if len(driven) and (np.sign(F[s_last + 1:, driven]) * np.sign(F[s_last:-1, driven]) < 0).any():
+        why.append("a driven robot's load still changes sign in the last second")
+    sinks = [sink_check(e) for e in up_b]
+    for k, what in (("settles", "still sinking"), ("within_sag", "past the sag limit")):
+        n = sum(not x[k] for x in sinks)
+        if n:
+            why.append(f"{n} of {len(sinks)} at duty 0 {what}")
+    return {"verdict": "fail" if why else "pass" if up else "not judged", "why": why, "robots": len(es), "toppled": len(es) - len(up),
+            "toppled_driven": sum(e < N_A for e in es if e in TOPPLED), "alternating_share_while_standing": share}
+
+
 for c, (kv, ratio, lash_mm) in enumerate(CORNERS):
+    if not DRAWN:
+        res["corners"].append({"kv": kv, "ratio": ratio, "lash_mm": lash_mm, **verdict(c)})
     kh = k_h[[e for e in range(N) if corner[e] == c]].float().cpu().numpy()
     for dval in (1.0, 0.4):
         es = [e for e in range(N_A) if corner[e] == c and abs(float(drive[e]) - dval) < 1e-6]
@@ -337,6 +386,8 @@ for c, (kv, ratio, lash_mm) in enumerate(CORNERS):
                          "envs_with_done": [e for e in es if e in DONE]})
     for frc in (False, True):
         es = [e for e in range(N_A, N) if corner[e] == c and bool(forced[e]) == frc]
+        if not es:
+            continue
         fl, vl = F[s_last:, es], V[s_last:, es]
         chat = (np.abs(vl) > 0.05).mean(axis=0) > 0.5
         sink = [float(1000 * (Z[-1, e] - Z[int(round(0.5 / dt)), e])) for e in es]
@@ -369,6 +420,8 @@ for c, (kv, ratio, lash_mm) in enumerate(CORNERS):
                          "envs_with_done": [e for e in es if e in DONE]})
 (out / "load_loop.json").write_text(json.dumps(res, indent=1))
 print("LOAD LOOP", json.dumps({k: res[k] for k in ("dones", "nan")}), flush=True)
+for r in res["corners"]:
+    print("CORNER", r["kv"], round(r["ratio"], 3), r["lash_mm"], r["verdict"].upper(), r["why"], "toppled", r["toppled"], "of", r["robots"], flush=True)
 for r in res["a"]:
     print("A", r["kv"], round(r["ratio"], 3), r["lash_mm"], r["duty"], "flip", round(r["sign_flip_frac"], 4), "assist",
           round(r["assisting_read_frac"], 4), "Istep", round(r["current_step_gt_3A_frac"], 4), "load",

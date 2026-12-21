@@ -90,8 +90,8 @@ def test_names_and_keys_agree_with_slop_dr():
             assert sk.DOMAINS[var] == sd.DOMAINS[key], var
     assert tuple(sk.SPEC_KEY[var] for var in sk.SPREAD_MIN) == sd.SPREAD_KEYS
     assert sk.parse_slop_knobs({"KRABBY_DR_SLOP_TOE": "0:3:1.5"})["KRABBY_DR_SLOP_TOE"] == (0.0, 3.0, 1.5)
-    spec = sk.slop_spec(sk.parse_slop_knobs(FULL_ENV | {"KRABBY_DR_SLOP_KV": "1500:25000:1.25"}))
-    assert spec["kv"] == [1500.0, 25000.0, 1.25]
+    spec = sk.slop_spec(sk.parse_slop_knobs(FULL_ENV | {"KRABBY_DR_SLOP_KV": "2300:25000:1.5"}))
+    assert spec["kv"] == [2300.0, 25000.0, 1.5]
     sd.check_spec(spec)                                                             # what the knobs write, the term accepts
     s = sd.SlopDR(spec, 3, "cpu", 1, legs=sd.LEGS, yaw_legs=sd.LEGS, linkage=None)
     assert s.rod_obs and s.gate_on and s.kv is not None

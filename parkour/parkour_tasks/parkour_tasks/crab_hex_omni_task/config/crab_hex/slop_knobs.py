@@ -10,7 +10,8 @@ a knob-off config dump is byte-identical to one built before this module existed
 variable                           value (all ranges ``lo:hi``, lo <= hi)    spec key, per, draw
 =================================  =======================================  =========================================
 ``KRABBY_DR_SLOP_KV``              N/m vertical-equivalent, > 0             ``kv``, leg, log-uniform (S: below)
-``KRABBY_DR_SLOP_RATIO``           knee/hip rod-axial stiffness, > 0        ``ratio``, leg, log-uniform; 1:1 with KV
+``KRABBY_DR_SLOP_RATIO``           knee/hip rod-axial stiffness, > 0        ``ratio``, leg, log-uniform (S: below);
+                                                                            1:1 with KV
 ``KRABBY_DR_SLOP_ZETA``            damping ratio in (0, 2]                  ``zeta``, joint, uniform; 0.5:0.5 with KV
 ``KRABBY_DR_SLOP_PLAY``            rod-pin lash, MM of rod, full width,     ``play_mm``, joint, uniform (S: below);
                                    >= 0 (intended 0:7)                      half width 0.5 lash / run-8 rod arm
@@ -27,8 +28,8 @@ variable                           value (all ranges ``lo:hi``, lo <= hi)    spe
 ``KRABBY_DR_SLOP_ROD_OBS``         ``1``                                    ``rod_obs``: hip / knee obs = rod side
 =================================  =======================================  =========================================
 
-KV, PLAY and TOE also take ``lo:hi:S`` (P6b PR 2, 2026-12-21): the robot draws ONE common value over ``lo:hi`` and each leg
-(each joint for PLAY) lies within ``S`` of it, a factor for KV (>= 1), mm for PLAY, inches for TOE
+KV, RATIO, PLAY and TOE also take ``lo:hi:S`` (P6b PR 2, 2026-12-21): the robot draws ONE common value over ``lo:hi`` and
+each leg (each joint for PLAY) lies within ``S`` of it, a factor for KV and RATIO (>= 1), mm for PLAY, inches for TOE
 (``slop_dr.SlopDR._around_common`` has the shapes). Without ``S`` every leg is drawn alone.
 
 Unset range keys are ``None`` in the dict; ``rod_obs`` is a bool. RATIO / ZETA without KV, and RAMP without DEADZONE or
@@ -77,7 +78,7 @@ DEFAULT_RATIO = (1.0, 1.0)
 DEFAULT_ZETA = (0.5, 0.5)
 DEFAULT_RAMP_S = (0.5, 0.5)
 #: The knobs that take a per-leg spread, ``lo:hi:S`` (``slop_dr.SPREAD_KEYS``) -> the least ``S``.
-SPREAD_MIN = {KV_VAR: 1.0, PLAY_VAR: 0.0, TOE_VAR: 0.0}
+SPREAD_MIN = {KV_VAR: 1.0, RATIO_VAR: 1.0, PLAY_VAR: 0.0, TOE_VAR: 0.0}
 
 #: ``(lo_min, lo_open, hi_max)``: lo >= lo_min (> when lo_open), hi <= hi_max (the typo-guard ceiling). Mirrors
 #: ``slop_dr.DOMAINS`` (pinned equal by the unit test).

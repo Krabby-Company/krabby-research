@@ -406,7 +406,7 @@ def test_the_gate_takes_a_per_env_max_step():
     {"toe_in": [float("nan"), 1.0]},
     {"toe_in": [0.0]},
     {"toe_in": [0.0, 3.0, -1.0]},                                                  # the per-leg spread
-    {"kv": [1500.0, 25000.0, 0.8], "ratio": [1.0, 1.0], "zeta": [0.5, 0.5]},       # a factor, >= 1
+    {"kv": [2300.0, 25000.0, 0.8], "ratio": [1.0, 1.0], "zeta": [0.5, 0.5]},       # a factor, >= 1
     {"yaw_counts": [15.0, 40.0, 5.0]},                                             # no spread on this one
     {"rod_obs": 1},
     {},                                                                            # arms nothing
@@ -524,12 +524,14 @@ def test_ranges_are_honoured():
     one.reset(None, None)
     assert float(one.delay[0].abs().max()) == 0.0 and torch.all(one.dz_counts[1] == 12.0)
     # P6b PR 2: a per-leg spread draws one common value per robot and puts every leg near it
-    s = _slop(_spec(kv=[1500.0, 25000.0, 1.25], ratio=[1 / 3, 3.0], zeta=[0.1, 1.0], play_mm=[0.0, 7.0, 1.0],
+    s = _slop(_spec(kv=[2300.0, 25000.0, 1.5], ratio=[1 / 3, 3.0, 1.5], zeta=[0.1, 1.0], play_mm=[0.0, 7.0, 1.0],
                     toe_in=[0.0, 3.0, 1.5]), n=4096, seed=3)
     s.reset(None, None)
-    assert torch.equal(s.ratio, every.ratio) and torch.equal(s.zeta[1], every.zeta[1])       # no other knob's draws moved
+    assert torch.equal(s.zeta[0], every.zeta[0]) and torch.equal(s.zeta[1], every.zeta[1])   # no other knob's draws moved
     logk, toe, play = torch.log(s.kv.double()), s.toe_in.double(), torch.cat(s.play_mm, dim=1).double()
-    for x, spread, lo, hi, common_std in ((logk, math.log(1.25), math.log(1500), math.log(25000), math.log(50 / 3) / 24 ** 0.5),
+    # (0.206: a triangle's std over a unit width, peaking 0.40 along it: KV_PEAK, 6 kN/m)
+    for x, spread, lo, hi, common_std in ((logk, math.log(1.5), math.log(2300), math.log(25000), math.log(250 / 23) * 0.206),
+                                          (torch.log(s.ratio.double()), math.log(1.5), -math.log(3), math.log(3), math.log(9) / 12 ** 0.5),
                                           (toe, 1.5, -1.5, 4.5, 3 / 12 ** 0.5), (play, 1.0, 0.0, 7.0, 7 / 12 ** 0.5)):
         across = (x.max(dim=1).values - x.min(dim=1).values)
         assert float(across.max()) <= 2 * spread + 1e-5 and float(across.median()) > spread             # legs differ, a little
@@ -537,7 +539,7 @@ def test_ranges_are_honoured():
         assert float(x.mean(dim=1).std()) == pytest.approx(common_std, rel=0.15)                         # robots differ, a lot
     assert float(toe.min()) < -1.0                                                  # a leg may hang higher than the robot's own 0
     share = ((logk.mean(dim=1).exp() > 4000) & (logk.mean(dim=1).exp() < 9000)).double().mean()
-    assert float(share) == pytest.approx(0.49, abs=0.04)                            # the robots inside the likely 4-9 kN/m
+    assert float(share) == pytest.approx(0.56, abs=0.04)                            # the robots inside the likely 4-9 kN/m
 
 
 def test_gains_are_per_leg_by_name():

@@ -76,6 +76,14 @@ def band(env):
                                        "legs": round(float(((kv >= 4000) & (kv <= 9000)).double().mean()), 3)}
     out["within_robot_stiffest_over_softest_p50_max"] = [round(float((kv.max(1).values / kv.min(1).values).median()), 2),
                                                          round(float((kv.max(1).values / kv.min(1).values).max()), 2)]
+    ratio = d["ratio"].double()
+    lean = ratio.log().mean(dim=1).exp()
+    out["ratio_robot_mean_p5_p50_p95"] = pct(lean)
+    out["ratio_within_robot_largest_over_smallest_p50_max"] = [round(float((ratio.max(1).values / ratio.min(1).values).median()), 2),
+                                                               round(float((ratio.max(1).values / ratio.min(1).values).max()), 2)]
+    out["share_of_legs_at_a_bound"] = {k: round(float(((x <= x.min() * (1 + 1e-9)) | (x >= x.max() * (1 - 1e-9))).double().mean()), 3)
+                                       for k, x in (("kv", kv), ("ratio", ratio))}
+    out["share_of_robots_every_ratio_under_0p5"] = round(float((ratio.max(1).values < 0.5).double().mean()), 3)
     play, toe = d["play_mm"], d["toe_in"]
     out["share_play_1_to_5_mm_joints"] = round(float(((play >= 1) & (play <= 5)).double().mean()), 3)
     out["share_zeta_under_0p3_joints"] = round(float((d["zeta"] < 0.3).double().mean()), 3)

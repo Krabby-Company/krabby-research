@@ -3,8 +3,8 @@
  "n": 20000,
  "seed": 4242,
  "slop_env": {
-  "KRABBY_DR_SLOP_KV": "1500:25000:1.25",
-  "KRABBY_DR_SLOP_RATIO": "0.3333333333333333:3",
+  "KRABBY_DR_SLOP_KV": "2300:25000:1.5",
+  "KRABBY_DR_SLOP_RATIO": "0.3333333333333333:3:1.5",
   "KRABBY_DR_SLOP_ZETA": "0.03:1",
   "KRABBY_DR_SLOP_PLAY": "0:7:1",
   "KRABBY_DR_SLOP_YAW": "15:40",
@@ -14,56 +14,70 @@
  "new": {
   "sag_in_p5_p50_p95": {
    "128-159.3 kg": [
-    1.035,
-    2.292,
-    4.771
+    0.984,
+    2.109,
+    3.757
    ],
    "128 kg": [
-    0.953,
-    2.143,
-    4.345
+    0.91,
+    1.974,
+    3.444
    ],
    "159.3 kg": [
-    1.117,
-    2.459,
-    5.183
+    1.064,
+    2.251,
+    4.044
    ]
   },
   "elastic_only_in_p5_p50_p95": [
-   0.568,
-   1.5,
-   3.965
+   0.538,
+   1.331,
+   2.866
   ],
   "lash_at_the_toe_in_p5_p50_p95": [
-   0.076,
-   0.739,
-   1.433
+   0.075,
+   0.746,
+   1.438
   ],
-  "share_of_robots_sagging_under_1p5_in": 0.17,
+  "share_of_robots_sagging_under_1p5_in": 0.205,
   "kv_n_per_m_leg_p5_p50_p95": [
-   2283.901,
-   6115.213,
-   16279.435
+   2922.839,
+   6844.636,
+   17741.072
   ],
   "kv_n_per_m_robot_mean_p5_p50_p95": [
-   2316.594,
-   6121.582,
-   16042.987
+   3159.37,
+   6775.129,
+   16603.053
   ],
   "share_kv_4_to_9_kn_per_m": {
-   "robots": 0.49,
-   "legs": 0.481
+   "robots": 0.553,
+   "legs": 0.521
   },
   "within_robot_stiffest_over_softest_p50_max": [
-   1.39,
-   1.56
+   1.8,
+   2.25
   ],
-  "share_play_1_to_5_mm_joints": 0.581,
+  "ratio_robot_mean_p5_p50_p95": [
+   0.387,
+   1.002,
+   2.578
+  ],
+  "ratio_within_robot_largest_over_smallest_p50_max": [
+   1.73,
+   2.24
+  ],
+  "share_of_legs_at_a_bound": {
+   "kv": 0.021,
+   "ratio": 0.093
+  },
+  "share_of_robots_every_ratio_under_0p5": 0.053,
+  "share_play_1_to_5_mm_joints": 0.575,
   "share_zeta_under_0p3_joints": 0.279,
   "toe_drop_in_leg_p5_p50_p95": [
-   -0.551,
-   1.51,
-   3.548
+   -0.545,
+   1.502,
+   3.559
   ],
   "toe_drop_in_across_one_robots_legs_p50_p95": [
    2.213,
@@ -117,6 +131,20 @@
    2.77,
    3.99
   ],
+  "ratio_robot_mean_p5_p50_p95": [
+   0.651,
+   0.997,
+   1.536
+  ],
+  "ratio_within_robot_largest_over_smallest_p50_max": [
+   5.03,
+   8.98
+  ],
+  "share_of_legs_at_a_bound": {
+   "kv": 0.0,
+   "ratio": 0.0
+  },
+  "share_of_robots_every_ratio_under_0p5": 0.0,
   "share_play_1_to_5_mm_joints": 0.573,
   "share_zeta_under_0p3_joints": 0.223,
   "toe_drop_in_leg_p5_p50_p95": [

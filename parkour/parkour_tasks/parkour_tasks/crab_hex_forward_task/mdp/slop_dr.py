@@ -30,8 +30,9 @@ not depend on which other knobs a cell arms. No draw from the global CPU or CUDA
 ONE ROBOT'S LEGS ARE ALIKE (P6b PR 2, 2026-12-21). A :data:`SPREAD_KEYS` range with a third number, ``[lo, hi, spread]``,
 draws one common value per robot over ``lo:hi`` and puts each leg (each joint for ``play_mm``) within ``spread`` of it
 (:meth:`SlopDR._around_common`): the legs are the same bolts through holes cut from one sheet, so a whole robot is soft
-or stiff together. Without the third number every leg is drawn alone, as before. The common values come from one more
-``(k, 3)`` block after the main one, drawn only when some spread is set, so runs without one keep their draws.
+or stiff together, and soft in the same joint. Without the third number every leg is drawn alone, as before. The common
+values come from one more ``(k, 4)`` block after the main one, drawn only when some spread is set, so runs without one
+keep their draws.
 
 Pure: torch / math / hashlib only (the linkage module is handed in by the action term).
 """
@@ -54,9 +55,12 @@ RANGE_KEYS = ("kv", "ratio", "zeta", "play_mm", "yaw_counts", "home_hip_counts",
               "deadzone_counts", "breakaway_s", "ramp_s")
 SPEC_KEYS = RANGE_KEYS + ("rod_obs",)
 
-#: The ranges that take a per-leg spread about a per-robot common value: ``kv`` a factor (>= 1), ``play_mm`` (mm) and
-#: ``toe_in`` (in) added. The common-draw block's column order.
-SPREAD_KEYS = ("kv", "play_mm", "toe_in")
+#: The ranges that take a per-leg spread about a per-robot common value: ``kv`` and ``ratio`` a factor (>= 1),
+#: ``play_mm`` (mm) and ``toe_in`` (in) added. The common-draw block's column order.
+SPREAD_KEYS = ("kv", "ratio", "play_mm", "toe_in")
+#: Where the common ``kv``'s draw peaks (N/m): the middle, in log, of the 4-9 kN/m the construction check calls likely.
+#: Fixed, so moving an end of the range doesn't shift the bulk of the robots.
+KV_PEAK = 6000.0
 
 LEGS = ("FL", "FR", "ML", "MR", "RL", "RR")
 IN_TO_M = 0.0254
@@ -172,9 +176,9 @@ def check_range(key: str, value) -> tuple[float, ...] | None:
     except (TypeError, ValueError) as exc:
         raise ValueError(f"{SLOP_DR_ATTR}.{key} must be None or [lo, hi], got {value!r}") from exc
     if spread and (key not in SPREAD_KEYS or len(spread) != 1 or not math.isfinite(spread[0])
-                   or spread[0] < (1.0 if key == "kv" else 0.0)):
-        raise ValueError(f"{SLOP_DR_ATTR}.{key}: a third number is the per-leg spread, for {SPREAD_KEYS} only (kv: a "
-                         f"factor >= 1; the others >= 0), got {value!r}")
+                   or spread[0] < (1.0 if key in LOG_UNIFORM else 0.0)):
+        raise ValueError(f"{SLOP_DR_ATTR}.{key}: a third number is the per-leg spread, for {SPREAD_KEYS} only (kv, "
+                         f"ratio: a factor >= 1; the others >= 0), got {value!r}")
     lo_min, lo_open, hi_max = DOMAINS[key]
     if not (math.isfinite(lo) and math.isfinite(hi) and lo <= hi):
         raise ValueError(f"{SLOP_DR_ATTR}.{key}: need finite lo <= hi, got {value!r}")
@@ -406,15 +410,18 @@ class SlopDR:
     # ------------------------------------------------------------------ draws
     def _around_common(self, key, u, common):
         """A ``[lo, hi, spread]`` range: the robot's common value over ``lo:hi`` from ``common`` ``(k, 1)``, each leg's
-        within ``spread`` of it from ``u`` ``(k, 6 or 12)``, uniform. ``kv``: the common value triangular in log about
-        the range's geometric middle, the spread a factor (log-uniform). ``play_mm`` and ``toe_in``: the common value
-        uniform, the spread added. ``kv`` and ``play_mm`` are held inside ``lo:hi``, the range any one leg can have;
-        ``toe_in``'s range is the robot's own, and a leg may hang past it."""
+        within ``spread`` of it from ``u`` ``(k, 6 or 12)``, uniform. ``kv`` and ``ratio``: the spread a factor
+        (log-uniform), the common value triangular in log peaking at :data:`KV_PEAK` and log-uniform. ``play_mm`` and
+        ``toe_in``: the common value uniform, the spread added. All but ``toe_in`` are held inside ``lo:hi``, the range
+        any one leg can have; ``toe_in``'s range is the robot's own, and a leg may hang past it."""
         lo, hi, spread = self.spec[key]
         off = 2.0 * u - 1.0
-        if key == "kv":
-            tri = torch.where(common < 0.5, torch.sqrt(0.5 * common), 1.0 - torch.sqrt(0.5 * (1.0 - common)))
-            return (lo * torch.exp(math.log(hi / lo) * tri + math.log(spread) * off)).clamp(lo, hi)
+        if key in LOG_UNIFORM:
+            width = math.log(hi / lo)
+            if key == "kv" and width > 0.0:
+                c = min(max(math.log(KV_PEAK / lo) / width, 0.0), 1.0)
+                common = torch.where(common < c, torch.sqrt(c * common), 1.0 - torch.sqrt((1.0 - c) * (1.0 - common)))
+            return (lo * torch.exp(width * common + math.log(spread) * off)).clamp(lo, hi)
         x = lo + (hi - lo) * common + spread * off
         return x if key == "toe_in" else x.clamp(lo, hi)
 

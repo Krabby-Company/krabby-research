@@ -68,12 +68,12 @@ RIPPLE_NOTE = ("The modelled current carries a known sim artifact (P6b PR 3, F2,
                "STATUS). G1's statistics average over whole pulses and strokes.")
 
 #: P6b PR 2 (2026-12-21): the SLA08 slop bands, as the slop knobs the check arms. ``lo:hi:S``: one common value per robot
-#: over ``lo:hi``, each leg within ``S`` of it (KV: a factor). Sources: the construction check
+#: over ``lo:hi``, each leg within ``S`` of it (KV, RATIO: a factor). Sources: the construction check
 #: (``plans/orin-stand-net/P6-duty-retrain/SLA08-SLOP-BANDS-CONSTRUCTION-CHECK.md``, "check" below) for what the build
 #: implies, the leg-slop campaign (``2026-11-30_leg_slop/results/slop_centres.md``) for the ranges it left alone. No
 #: HOME_HIP (refused on the SLA08 plant: the pot is absolute, PR C's contract draws its calibration error) and no
 #: slew-gate parts (duty refuses them).
-SLOP_ENV = {"KRABBY_DR_SLOP_KV": "1500:25000:1.25", "KRABBY_DR_SLOP_RATIO": f"{1 / 3!r}:3",
+SLOP_ENV = {"KRABBY_DR_SLOP_KV": "2300:25000:1.5", "KRABBY_DR_SLOP_RATIO": f"{1 / 3!r}:3:1.5",
             "KRABBY_DR_SLOP_ZETA": "0.03:1", "KRABBY_DR_SLOP_PLAY": "0:7:1", "KRABBY_DR_SLOP_YAW": "15:40",
             "KRABBY_DR_SLOP_HOME_KNEE": "0:20", "KRABBY_DR_SLOP_TOE": "0:3:1.5"}
 #: Their centres (the check's centre robot): KV the likely 4-9 kN/m's geometric middle, PLAY's and TOE's midpoints, the
@@ -81,12 +81,16 @@ SLOP_ENV = {"KRABBY_DR_SLOP_KV": "1500:25000:1.25", "KRABBY_DR_SLOP_RATIO": f"{1
 SLOP_CENTRE = {"kv": 6000.0, "ratio": 1.0, "zeta": 0.5, "play_mm": 3.5, "yaw_counts": 27.0, "home_knee_counts": 0.0,
                "toe_in": 1.5}
 SLOP_WHAT = {"kv": ("series spring's elastic part, vertical-equivalent [N/m]",
-                    "common per env, triangular in log about 6.1 kN/m; each leg x or / up to 1.25, log-uniform, held "
+                    "common per env, triangular in log, peak 6 kN/m; each leg x or / up to 1.5, log-uniform, held "
                     "inside the band",
-                    "check: bolts rocking and bearing in the plywood holes, 1.5-25 kN/m, likely 4-9; lash take-up is "
-                    "PLAY's alone. The 1.25 is a stand-in (no figure for how alike the legs are)"),
-             "ratio": ("knee / hip rod-axial stiffness", "log-uniform, per env and leg",
-                       "campaign: covers the SLA08 rod's unknown stiffness; check: consistent (0.5-2)"),
+                    "check: bolts rocking and bearing in the plywood holes, to 25 kN/m, likely 4-9; lash take-up is "
+                    "PLAY's alone. Low end: the robot stood, and the campaign's stance model needs 2291 N/m "
+                    "(slop_centres.md; Nick 12-21, was 1.5 kN/m). 1.5 per leg: covers run 8's per-leg give, 3.0 / 2.0 / "
+                    "1.5 in, read as stiffness (up to 2x between legs)"),
+             "ratio": ("knee / hip rod-axial stiffness",
+                       "common per env, log-uniform; each leg x or / up to 1.5, log-uniform, held inside the band",
+                       "campaign: covers the SLA08 rod's unknown stiffness; check: 0.5-2, the same parts on all six legs. "
+                       "Nobody has measured the split on any leg; the 1.5 is a stand-in"),
              "zeta": ("damping ratio", "uniform, per env and joint",
                       "low end 0.03 from the check (0.03-0.3 at the joint); the top is the campaign's"),
              "play_mm": ("rod-pin lash, full width [mm]",
@@ -105,7 +109,8 @@ SLOP_WHAT = {"kv": ("series spring's elastic part, vertical-equivalent [N/m]",
 
 def slop_bands(env=None):
     """``{spec key: (centre, lo, hi)}`` of the armed knobs in ``env`` (default :data:`SLOP_ENV`), parsed by the slop
-    knobs (signed for the knee home; a common band's own range, without its per-leg spread); a centre outside its range (a control run's fixed value) is the range's low end."""
+    knobs (signed for the knee home; a common band's own range, without its per-leg spread); a centre outside its range
+    (a control run's fixed value) is the range's low end."""
     sk = _load(SLOP_KNOBS, "_bt_slop_knobs")
     spec = sk.slop_spec(sk.parse_slop_knobs(dict(SLOP_ENV if env is None else env)))
     out = {}
@@ -226,7 +231,7 @@ def main():
              "P6b replaces the numbers and owns G1. Nick 12-18, after the pilot: keep sn3's pass numbers; the SLA08 "
              "stall band's low end 700 N (was 450); the knee VREF band stays 1000-3000 mV. `pilot?`: yes = the "
              "pilot reads it directly, maybe = the pilot's result bears on it.", "",
-             "Leg slop on the SLA08 plant (P6b PR 2, 2026-12-21): the construction check's bands (`SLOP_ENV`). Stiffness, "
+             "Leg slop on the SLA08 plant (P6b PR 2, 2026-12-21): `SLOP_ENV`. Stiffness, the knee / hip split, "
              "lash, toe drop and the hip pins each draw one common value per robot and a small per-leg spread about it; "
              "`low` and `high` are the common value's. No hip home offset and no slew-gate parts.", "",
              RIPPLE_NOTE, "",
