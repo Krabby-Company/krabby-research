@@ -21,6 +21,7 @@ The read-out decides the campaign's verdict, so a wrong statistic is quiet. Pinn
 
 from __future__ import annotations
 
+import functools
 import importlib.util
 import json
 import sys
@@ -428,6 +429,7 @@ def test_gates_end_to_end_on_synthetic_rows(M, tmp_path, monkeypatch):
     suite / side22 stamps; zero_kg_check itself is the repo's and is exercised by the recorded-G1 test)."""
     S, RO, MT = M.S, M.RO, M.MT
     monkeypatch.setattr(RO, "KIND_ROW_EPISODES", 4)
+    monkeypatch.setattr(S, "_scenarios", functools.lru_cache(maxsize=None)(S._scenarios))   # 360 parses of 2 files
     succ = {k: {"b1": 0.95, "b2": 0.95, "b3": 0.95} for k in S.KINDS}
     succ["slopes"]["b1"] = 0.5
     succ["pits"]["b2"] = 0.6

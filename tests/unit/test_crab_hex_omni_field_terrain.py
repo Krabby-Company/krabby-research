@@ -345,7 +345,8 @@ class TestPitRaisedGap:
     @pytest.mark.parametrize("d", FULL_ROWS, ids=[f"d{d:.3f}" for d in FULL_ROWS])
     def test_gap_holds_and_pits_are_placed_up_to_d1(self, d, n):
         """Up to d = 1.0: every block placed (so the 0.4:0.4:0.2 mix is the drawn mix), every pit >= 2 clear px
-        (Chebyshev) from every raised pixel, and no edge pixel touches a raised-to-pit junction. (Beyond the shipped
+        (Chebyshev) from every raised pixel, and, on the rows beyond the shipped 0.70, no edge pixel touches a
+        raised-to-pit junction (up to 0.70 the previous test pins the whole edge mask empty). (Beyond the shipped
         0.70 a single block's own step plus roughness can cross 0.12 m -- a block-to-ground riser, pits or not --
         which is why the next test pins emptiness only where it holds.)"""
         cfg = make_field_cfg(n, apply_roughness=True)
@@ -357,6 +358,8 @@ class TestPitRaisedGap:
             raised, pit = rf > 0, rf < 0
             assert pit.any() and raised.any()
             assert not (binary_dilation(raised, st) & pit).any(), (d, n, seed)
+            if d <= SHIPPED_ROWS[-1]:
+                continue
             np.random.seed(seed)
             edge = np.asarray(omni.omni_field_terrain(d, copy.deepcopy(cfg), 8)[4]).astype(bool)
             near_r, near_p = binary_dilation(raised, np.ones((3, 3), bool)), binary_dilation(pit, np.ones((3, 3), bool))

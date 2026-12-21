@@ -1536,6 +1536,17 @@ def _await_ready(ch: _Child, timeout: float) -> None:
         time.sleep(0.01)
 
 
+def _await_exit(proc, timeout: float = 30.0) -> None:
+    """Wait until ``proc`` has exited, and FAIL if it never does. ``WNOWAIT`` leaves it unreaped: noticing
+    the exit is the driver's own job, so a poll here would do that part of the work for it."""
+    deadline = time.time() + timeout
+    while os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is None:
+        if time.time() > deadline:
+            proc.kill()                        # no orphan; pytest.fail passes train's ``except Exception``
+            pytest.fail(f"the child was still running {timeout} s after its release")
+        time.sleep(0.005)
+
+
 @pytest.fixture
 def child(tmp_path, monkeypatch):
     ch = _Child(tmp_path)
@@ -1750,7 +1761,7 @@ def test_train_reports_interrupted_when_the_child_exited_between_two_ticks(drv, 
         calls["n"] += 1
         if calls["n"] == 2:            # the second call is the first in-loop tick
             release.write_text("go")   # let the child exit, and wait until it has
-            time.sleep(0.5)
+            _await_exit(drv.CURRENT_CHILD)
             return None                # ... with the flag still CLEAR on this tick
         return "STOP" if calls["n"] > 2 else None
 
@@ -2324,7 +2335,7 @@ def test_run_eval_after_loop_check_catches_a_child_killed_by_the_shutdown(drv, t
         calls["n"] += 1
         if calls["n"] == 2:              # the first in-loop tick: let the child go, flag still clear
             release.write_text("go")
-            time.sleep(0.5)
+            _await_exit(drv.CURRENT_CHILD)
             return None
         return "STOP" if calls["n"] > 2 else None
 

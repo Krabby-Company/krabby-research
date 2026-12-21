@@ -392,9 +392,10 @@ def _entry(run_dir, **kw):
     return {"run_dir": str(run_dir), **kw}
 
 
-@pytest.fixture
-def three_heads(tmp_path, ge):
-    """1c-004 / 2b / 2a-reeval on ``slow__omni``, the D00 shape, with 2b worse at facing."""
+@pytest.fixture(scope="module")
+def three_heads(tmp_path_factory, ge):
+    """1c-004 / 2b / 2a-reeval on ``slow__omni``, the D00 shape, with 2b worse at facing (read-only)."""
+    tmp_path = tmp_path_factory.mktemp("three_heads")
     rng = np.random.default_rng(1)
     a = make_run(tmp_path / "a", "slow__omni", head="1c-004", rng=rng, closes=0.7, ge_mods=ge)
     b = make_run(tmp_path / "b", "slow__omni", head="2b", rng=rng, closes=0.4, ratio=0.5,
