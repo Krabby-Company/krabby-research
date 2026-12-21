@@ -344,7 +344,7 @@ def test_hw_table_geometry_rules(hw):
     assert len(plan) == 6 and all(e["h_cmd"] >= e["top"] + 0.31 - 1e-9 for e in plan)
 
 
-def test_legacy_table_geometry_is_unchanged(legacy):
+def test_legacy_table_geometry_is_unchanged(legacy, monkeypatch):
     SH = _load(SH_DIR / "sh_core.py")
     SPEC = _load(SH_DIR / "sh_dagger_spec.py")
     TC = _load(SH_DIR / "sh_table_core.py")
@@ -356,6 +356,7 @@ def test_legacy_table_geometry_is_unchanged(legacy):
     assert SPEC.top_max_for(1.346, 0.805) == 0.805 and SPEC.top_max_for(1.02, 0.805) == pytest.approx(0.756)
     assert SH.restore_top_max_m() > 0.805                                # the restore term never binds on legacy
     assert SPEC.START_SHARES == (0.50, 0.40, 0.0, 0.10) and len(TC.random_hip_grid()) == 30
+    monkeypatch.setattr(TC, "random_knee_range", lambda h: (0.0, 1.0))   # real sweep: test_sh_table.py's gated-set test
     assert "leg_geometry" not in TC.build_facts(list(TC.K3_GATED_CELLS[:1]))
 
 
@@ -581,7 +582,7 @@ def test_sn_calib_legacy_is_unchanged(legacy, monkeypatch):
         _load(SN_DIR / "sn_calib.py")
 
 
-def test_ground_and_rod_min_k3_cells_are_na_on_the_measured_leg(request, tmp_path):
+def test_ground_and_rod_min_k3_cells_are_na_on_the_measured_leg(request, tmp_path, monkeypatch):
     """CHARTER D12: no ground-start port -- on hw1124 every ground cell and every rod_min cell (all REPORTED) is n/a:
     not run, not read; legacy keeps all 15 cells."""
     request.getfixturevalue("legacy")
@@ -599,6 +600,7 @@ def test_ground_and_rod_min_k3_cells_are_na_on_the_measured_leg(request, tmp_pat
         T.parse_cells("ground__knee_folded")
     with pytest.raises(ValueError, match="n/a on A15"):
         T.parse_cells("table_0p635__rod_min")
+    monkeypatch.setattr(T, "random_knee_range", lambda h: (0.0, 1.0))    # real sweep: test_hw1124_integration.py's D17
     assert T.build_facts(["table_0p635__knee_folded"])["k3_na_cells"] == list(T.K3_NA_CELLS)
     # sh_read skips an n/a cell JSON with a note (never a gated reason) and refuses a legacy-plant gated cell
     R = _load(SH_DIR / "sh_read.py")

@@ -522,7 +522,14 @@ def test_recorder_writes_the_terrain_env_before_kit_and_keeps_every_other_refere
     py_compile.compile(str(REC_PATH), cfile=str(tmp_path / "rec.pyc"), doraise=True)
     src = REC_PATH.read_text()
     tree = ast.parse(src)
-    src_of = lambda n: ast.get_source_segment(src, n) or ""  # noqa: E731
+    lines = src.encode().splitlines(keepends=True)
+
+    def src_of(n):                                    # ast.get_source_segment, without re-splitting the file per node
+        seg = lines[n.lineno - 1:n.end_lineno]
+        seg[-1] = seg[-1][:n.end_col_offset]                              # the end first: both may be on one line
+        seg[0] = seg[0][n.col_offset:]
+        return b"".join(seg).decode()
+
     kit = _line_of(tree, lambda n: isinstance(n, ast.Call) and src_of(n.func) == "AppLauncher")
     upd = _line_of(tree, lambda n: isinstance(n, ast.Call) and src_of(n) == "os.environ.update(RUN_ENV)")
     terr = _line_of(tree, lambda n: isinstance(n, ast.Assign)

@@ -83,13 +83,13 @@ def _load(path: Path, name: str):
 
 
 @pytest.fixture(scope="module")
-def C():
-    return _load(CORE_PATH, "_t_sht_core")
+def T():
+    return _load(TEST_PATH, "_t_sht_test")
 
 
 @pytest.fixture(scope="module")
-def T():
-    return _load(TEST_PATH, "_t_sht_test")
+def C(T):
+    return T.CORE                   # the table test's own sh_table_core: one instance, so one 30-hip knee sweep
 
 
 @pytest.fixture(scope="module")
@@ -105,6 +105,11 @@ def facts():
 @pytest.fixture(scope="module")
 def plan1(C):
     return C.plan_envs(C.K3_CELLS, 100, 1, jitter=True)
+
+
+@pytest.fixture(scope="module")
+def plan2(C):
+    return C.plan_envs(C.K3_CELLS, 100, 2, jitter=True)
 
 
 def bits(a):
@@ -285,12 +290,12 @@ def test_commands_and_ranges(C, SH, plan1):
         C.plan_envs(["ground__knee_folded"], 2, 1, h_cmd=1.4)                         # > h_max
 
 
-def test_plan_layout_determinism_and_independence(C, plan1):
+def test_plan_layout_determinism_and_independence(C, plan1, plan2):
     assert [e["env"] for e in plan1] == list(range(1500))
     assert [e["cell"] for e in plan1[::100]] == list(C.K3_CELLS)
     again = C.plan_envs(C.K3_CELLS, 100, 1, jitter=True)
     assert again == plan1 and C.plan_digest(again) == C.plan_digest(plan1)
-    assert C.plan_digest(C.plan_envs(C.K3_CELLS, 100, 2, jitter=True)) != C.plan_digest(plan1)
+    assert C.plan_digest(plan2) != C.plan_digest(plan1)
     sub = C.plan_envs(["ground__random", "table_0p4572__random"], 100, 1, jitter=True)
     strip = lambda e: {k: v for k, v in e.items() if k != "env"}  # noqa: E731
     for e in sub:                                                     # a cell's envs do not depend on the other cells
@@ -308,7 +313,7 @@ def test_plan_layout_determinism_and_independence(C, plan1):
     assert all(e["table_offset"] == [0.0, 0.0, 0.0] for e in C.plan_envs(["table_0p635__rod_min"], 5, 1, jitter=False))
 
 
-def test_episode_sizing(C, SH, plan1):
+def test_episode_sizing(C, SH, plan1, plan2):
     K = C.kin()
     lh, lk = C.posture_rod_targets(SH.H_SETTLED)                         # q(1.064) = 0: the mid-stroke rods
     assert lh == pytest.approx(0.5 * (K.HIP_LEN_MIN_M + K.HIP_LEN_MAX_M), abs=1e-9)
@@ -319,7 +324,7 @@ def test_episode_sizing(C, SH, plan1):
     assert n["need_s"] == pytest.approx(max(n["rise_to_init_s"] + n["ramp_s"], n["rise_to_cmd_s"]) + 1.0 + 3.0 + 0.5)
     assert C.k3_episode_s() == 16.0                                      # PINNED: the K3 suite episode
     assert C.round_episode(15.51) == 16.0 and C.round_episode(15.5) == 15.5
-    for seed_plan in (plan1, C.plan_envs(C.K3_CELLS, 100, 2, jitter=True)):
+    for seed_plan in (plan1, plan2):
         assert max(e["need_s"] for e in seed_plan) <= C.k3_episode_s()
         assert C.plan_episode_s(seed_plan) <= C.k3_episode_s()
 
@@ -1087,9 +1092,10 @@ def test_pre_kit_refusals(T, tmp_path):
 
     r = reasons("--controller", "r_h", "--out", "relative/x", "--video", "--envs-per-cell", "3")
     assert "not absolute" in r and "--enable_cameras" in r and "exactly one cell" in r
-    r = reasons("--controller", "r_h", "--out", str(tmp_path), "--envs-per-cell", "20")
+    one = ("--cells", "table_0p635__knee_folded")                        # for the refusals that don't read the plan
+    r = reasons("--controller", "r_h", "--out", str(tmp_path), "--envs-per-cell", "20", *one)
     assert "n >= 100" in r
-    r = reasons("--controller", "r_h", "--out", str(tmp_path), "--episode-s", "8")
+    r = reasons("--controller", "r_h", "--out", str(tmp_path), "--episode-s", "8", *one)
     assert "pinned K3 length" in r
     r = reasons("--controller", "r_h", "--out", str(tmp_path), "--cells", "table_0p762__rod_min", "--h-cmd", "1.0",
                 "--smoke", "--envs-per-cell", "2")
@@ -1111,7 +1117,7 @@ def test_pre_kit_refusals(T, tmp_path):
         other.write_bytes(b"x")
         assert "A-mask s17 only" in reasons("--controller", "amask_old", "--out", str(tmp_path), "--stand-ckpt",
                                             str(other))
-    assert T.main(["sh_table_test.py", "--controller", "s1", "--out", "rel"]) == T.REFUSED_RC
+    assert T.main(["sh_table_test.py", "--controller", "s1", "--out", "rel", *one]) == T.REFUSED_RC
 
 
 def test_emit_facts_and_merge_end_to_end(T, C, tmp_path, capsys):
@@ -1364,11 +1370,14 @@ def test_parse_label_and_pre_kit_deadband(T, tmp_path):
         o, rest = T.parse(list(args))
         return "\n".join(T.pre_kit_reasons(o, rest))
 
-    assert "stand_net only" in reasons("--controller", "r_h", "--out", str(tmp_path), "--deadband", "0.25")
-    assert "stand_net only" in reasons("--controller", "amask_old", "--out", str(tmp_path), "--deadband", "0.25")
-    r = reasons("--controller", "stand_net", "--out", str(tmp_path), "--stand-ckpt", str(ck), "--deadband", "1.5")
+    one = ("--cells", "table_0p635__knee_folded")                        # for the refusals that don't read the plan
+    assert "stand_net only" in reasons("--controller", "r_h", "--out", str(tmp_path), "--deadband", "0.25", *one)
+    assert "stand_net only" in reasons("--controller", "amask_old", "--out", str(tmp_path), "--deadband", "0.25",
+                                       *one)
+    r = reasons("--controller", "stand_net", "--out", str(tmp_path), "--stand-ckpt", str(ck), "--deadband", "1.5",
+                *one)
     assert "--deadband:" in r
-    assert "deadband" not in reasons("--controller", "r_h", "--out", str(tmp_path))
+    assert "deadband" not in reasons("--controller", "r_h", "--out", str(tmp_path))      # the full default plan
     with pytest.raises(SystemExit):
         T.parse(["--controller", "stand_net", "--deadbandx", "0.2"])
 

@@ -467,7 +467,9 @@ def test_table_test_refuses_the_mass_knob(monkeypatch, tmp_path):
     stamp = {"KRABBY_PLANT": "A15+B_hw1124"}
     with pytest.raises(SystemExit, match="DR-off"):
         sht.replace_krabby_env({"KRABBY_DR_MASS": "-31.3:0", "KRABBY_DR_SLOP_ROD_OBS": "1"}, stamp)
-    o, _ = sht.parse(["--controller", "r_h", "--out", str(tmp_path / "o")])
+    # a full run (not --smoke) of one cell; the refusal reads neither the plan nor the pinned episode's knee sweep
+    monkeypatch.setattr(sht.CORE, "random_knee_range", lambda h: (0.0, 1.0))
+    o, _ = sht.parse(["--controller", "r_h", "--out", str(tmp_path / "o"), "--cells", "table_0p635__knee_folded"])
     monkeypatch.setenv("KRABBY_DR_MASS", "-31.3:0")
     assert any("DR-off" in r for r in sht.pre_kit_reasons(o, []))
     monkeypatch.delenv("KRABBY_DR_MASS")

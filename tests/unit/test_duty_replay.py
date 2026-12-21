@@ -123,7 +123,8 @@ def _check_known_answer(summary, n_pulses):
 def test_the_law_board_log_replays_to_itself_on_the_pot_from_a_run_log(synthetic):
     root, log, _ = synthetic
     s = _replay(root, "hip", "--run-log", str(log), "--joint", "1.2", "--role", "hip", "--motor", "sla08",
-                "--feedback", "pot", "--calibration", str(log / "calibration.json"), "--cal-type", "sla08")
+                "--feedback", "pot", "--calibration", str(log / "calibration.json"), "--cal-type", "sla08",
+                "--until", "1004.5")                                     # both hip pulses; the log runs to 1009.5
     _check_known_answer(s, 2)
     assert s["input"]["kind"] == "run log" and s["input"]["run_log_kind"].startswith("synthetic")
     assert s["input"]["counts_per_unit"] == pytest.approx(16500.0)
@@ -137,8 +138,10 @@ def test_the_law_board_log_replays_to_itself_on_the_pot_from_a_run_log(synthetic
 
 def test_the_law_board_log_replays_to_itself_on_the_hall_from_a_candump(synthetic):
     root, log, _ = synthetic
-    # a candump -L capture is the run log's rows without the direction column
-    rows = [line.rsplit(" ", 1)[0] for line in (log / "frames.log").read_text().splitlines() if line.strip()]
+    # a candump -L capture is the run log's rows without the direction column; cut after the knee's last pulse here, not
+    # by --until, so one replay runs without a window
+    rows = [line.rsplit(" ", 1)[0] for line in (log / "frames.log").read_text().splitlines()
+            if line.strip() and line < "(1007.5"]
     capture = root / "capture.candump"
     capture.write_text("\n".join(rows) + "\n")
     s = _replay(root, "knee", "--candump", str(capture), "--joint", "1.3", "--role", "knee", "--motor", "yh8",
@@ -173,7 +176,7 @@ def test_the_sign_is_never_taken_from_the_log(synthetic, monkeypatch):
 
     monkeypatch.setattr(dr, "joint_series", reversed_counts)
     s = _replay(root, "hip_reversed", "--run-log", str(log), "--joint", "1.2", "--role", "hip", "--motor", "sla08",
-                "--feedback", "pot", "--counts-per-mm", "16.5")
+                "--feedback", "pot", "--counts-per-mm", "16.5", "--until", "1004.5")
     assert s["sign"]["observed"] == -1 and s["sign"]["used"] == 1
     for p in s["pulses"]:
         assert p["sign_agrees"] is False and "AGAINST the model's sign" in p["counts_sits"]
