@@ -17,7 +17,9 @@ import numpy as np
 def run(d):
     z = np.load(f"{d}/trace.npz")
     cfg = json.load(open(f"{d}/load_loop.json"))
-    S, dt, F, V, tilt, drive = int(z["S"]), float(z["dt"]), z["f"], z["speed"], z["tilt"], z["drive"]
+    S, dt, drive = int(z["S"]), float(z["dt"]), z["drive"]
+    n = int(round(4.5 / dt))                                            # the drive's end; later runs hold on at duty 0
+    F, V, tilt = z["f"][:n * S], z["speed"][:n * S], z["tilt"][:n]
     corners = [[r["kv"], round(r["ratio"], 3), r["lash_mm"]] for r in cfg["a"][::2]]
     flips = np.sign(F[1:]) * np.sign(F[:-1]) < 0
     df = np.diff(F, axis=0)

@@ -27,6 +27,9 @@ spec = importlib.util.spec_from_file_location("band_table", HERE.parents[1] / "2
 BT = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(BT)
 N, SEED, G, IN = 20000, 4242, 9.81, 25.4
+#: Where slop_load_loop.py's robots topple with their hips frozen, at zeta 0.03 (pr2_load_loop.json, ``map_z003``): below
+#: each stiffness (N/m), the knee / hip ratio under which any of a corner's 16 did; halfway between the grid's points.
+FROZEN_TOPPLES = ((2500, 0.85), (2850, 0.6), (3250, 0.45), (3750, 0.365))
 #: the bands before this PR (main at bce378ab), for the same figures beside them
 OLD_ENV = {"KRABBY_DR_SLOP_KV": "2500:10000", "KRABBY_DR_SLOP_RATIO": f"{1 / 3!r}:3", "KRABBY_DR_SLOP_ZETA": "0.1:1",
            "KRABBY_DR_SLOP_PLAY": "0:7", "KRABBY_DR_SLOP_YAW": "15:40", "KRABBY_DR_SLOP_HOME_KNEE": "0:20",
@@ -84,6 +87,13 @@ def band(env):
     out["share_of_legs_at_a_bound"] = {k: round(float(((x <= x.min() * (1 + 1e-9)) | (x >= x.max() * (1 - 1e-9))).double().mean()), 3)
                                        for k, x in (("kv", kv), ("ratio", ratio))}
     out["share_of_robots_every_ratio_under_0p5"] = round(float((ratio.max(1).values < 0.5).double().mean()), 3)
+    zeta, soft, lo = d["zeta"].double().mean(dim=1), torch.zeros(N, dtype=torch.bool), 0.0
+    for hi, r in FROZEN_TOPPLES:
+        soft |= (robot >= lo) & (robot < hi) & (lean < r)
+        lo = hi
+    out["share_where_frozen_hips_topple"] = {"by_stiffness_and_ratio_alone": round(float(soft.double().mean()), 4),
+                                             "and_mean_zeta_under_0p3": round(float((soft & (zeta < 0.3)).double().mean()), 5),
+                                             "robot_mean_zeta_p1_p5_p50": pct(zeta, (0.01, 0.05, 0.5))}
     play, toe = d["play_mm"], d["toe_in"]
     out["share_play_1_to_5_mm_joints"] = round(float(((play >= 1) & (play <= 5)).double().mean()), 3)
     out["share_zeta_under_0p3_joints"] = round(float((d["zeta"] < 0.3).double().mean()), 3)

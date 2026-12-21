@@ -72,6 +72,15 @@
    "ratio": 0.093
   },
   "share_of_robots_every_ratio_under_0p5": 0.053,
+  "share_where_frozen_hips_topple": {
+   "by_stiffness_and_ratio_alone": 0.0123,
+   "and_mean_zeta_under_0p3": 5e-05,
+   "robot_mean_zeta_p1_p5_p50": [
+    0.328,
+    0.382,
+    0.515
+   ]
+  },
   "share_play_1_to_5_mm_joints": 0.575,
   "share_zeta_under_0p3_joints": 0.279,
   "toe_drop_in_leg_p5_p50_p95": [
@@ -145,6 +154,15 @@
    "ratio": 0.0
   },
   "share_of_robots_every_ratio_under_0p5": 0.0,
+  "share_where_frozen_hips_topple": {
+   "by_stiffness_and_ratio_alone": 0.0,
+   "and_mean_zeta_under_0p3": 0.0,
+   "robot_mean_zeta_p1_p5_p50": [
+    0.377,
+    0.426,
+    0.55
+   ]
+  },
   "share_play_1_to_5_mm_joints": 0.573,
   "share_zeta_under_0p3_joints": 0.223,
   "toe_drop_in_leg_p5_p50_p95": [
