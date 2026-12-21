@@ -225,9 +225,10 @@ in any run.
     moved with it).
   - Every drawn `i_lim` is capped at `I_LIM_MAX_A` = 3000 mV x 3.3 mA/mV = 9.9 A, in the draw itself. Only the SLA08
     is affected (its label band 8-12 A, centre 10 A, so about half its draws sit at 9.9 A); the YH8's band tops at
-    9.9 A and the yaw's at 8.4 A. The band itself (centre 10 A) is unchanged. Test: the draws test
+    9.9 A and the yaw's at 8.4 A. The band itself (centre 10 A) is unchanged. An undrawn robot's limit, the centre,
+    is capped the same way (review round 1: it was the SLA08's 10 A, 3030 mV). Test: the draws test
     (`test_draws_are_private_seeded_bounded_and_only_for_the_reset_envs`) now checks every drawn limit is at or
-    under 9.9 A and that the SLA08's reach it.
+    under 9.9 A, that the SLA08's reach it, and that an undrawn SLA08 hip sits at 9.9 A.
   - `read_scale` stays 1-3, centre 2 (Nick's rule: no recentring on one log). The clipping at read scale 2 is the
     board's real behaviour for such a robot: its stall current read at twice its true size passes the ADC's
     10,885 mA full scale (about 90 % of drawn hips, 70 % of knees, 83 % of yaws at stall). The contract's stall
@@ -247,6 +248,35 @@ The cap does not move the duty-mode hash: the play env's plant (`A15+B_hw1124`) 
 band tops at 9.9 A already, and the yaw's at 8.4 A, so no draw there reaches the cap. It binds on the SLA08 plant.
 So the duty-mode hash moved from `eea0b74c42c2720c` to `7c091493150093f6` by F1 and by the two band changes (F5's
 hip `t_brk`, the yaw's `i_idle`), as in the table above, and by nothing since.
+
+After review round 1, at `14eeddec` (the undrawn robot's limit capped): the duty-mode hash is still
+`7c091493150093f6`, 15 of 15 arrays equal to `dc2a4700`'s (the play env's centre limits are the YH8's 6.6 A and the
+yaw's, under the cap). **sn3's tag check** (the plan's Done-when): `sn3_res0.py --n-nominal 2 --n-spread 6 --seed
+{11,12,13} --hold 10` through its own `kit_run.sh` under the GPU lock, every module from this worktree, against
+P6a1 PR 2's reference runs (`/tmp/claude-1000/p6a1-pr2/main_s1{1,2,3}_a`, themselves identical to tag
+`exp/sn3-run11-replay-2026-12-11`; PR 1 compared against the same): all three identical, 3141 of 3141 scalars in
+`res0.json` and every array in `res0_series.npz`, NaN-aware `==`, no tolerance.
+
+### Backing data
+
+Under `scripts/` and `results/` here, `pr3_` files (the scratch scripts as run; paths made relative to the checkout):
+
+- **The knee VREF sweep:** `results/pr3_knee_vref_pilot.json`, the pilot's own output (16 rows, per-phase knee loads
+  and saturation). Its script was a scratch copy of `2026-12-18_p6a2_servos_check/scripts/pilot_rise.py` with only
+  the knee's `I_lim` varied per case; it was deleted after the run and is not kept. Run at `c9bcb852`'s model code,
+  before the current-limit cap, so the SLA08 hips' centre limit was 10 A (now 9.9 A); not re-run.
+- **The yaw ensemble:** `scripts/pr3_yaw_ensemble.py`; `results/pr3_yaw_ensemble.json` holds the runs' printed
+  output (main's 0.25 A band, and the 0.2 / 0.15 / 0.1 / 0.05 A low ends).
+- **The in-air 63 % rise:** `scripts/pr3_t63_by_type.py` (with `pr3_t63_toy.py`) for the per-type table and the
+  F1 inertia table's 0.05-1 kg m^2 rows (`results/pr3_t63_by_type.txt`); the 5 kg m^2 row and the follow-estimator
+  columns came from the same toy's `est` / `est2` modes, run from scratch, outputs not kept.
+  `scripts/pr3_t63_window_toy.py` for the hip's lever-by-lever figures (`results/pr3_t63_window_toy.txt`), and
+  `scripts/pr3_hip_levers.py` for the levers (`results/pr3_hip_levers.txt`); both are review round 1's scripts.
+- **The loaded rise in Isaac:** `scripts/pr3_t63_loaded_isaac.py` (review round 1's) on #45's rise probe outputs
+  (`rise.npz`, ~50 MB each, not committed); `results/pr3_t63_loaded_isaac.txt`.
+- **The ripple (F2):** `scripts/pr3_ripple.py`, `results/pr3_ripple.txt`, on the same probe's outputs.
+- **The rise probe's period-2 table (F1):** `~/krabby/plans/orin-stand-net/P6-duty-retrain/review-evidence/pr45/review2/`
+  `an_p2.py`, outside the repo.
 
 ### Still open
 
