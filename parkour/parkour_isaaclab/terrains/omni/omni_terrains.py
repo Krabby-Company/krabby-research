@@ -335,8 +335,7 @@ def field_layout(rng, difficulty: float, cfg) -> tuple[np.ndarray, np.ndarray, i
     2. draw the centre uniformly in ``[-H + ex, H - ex] x [-H + ey, H - ey]`` (``H`` =
        ``cfg.ring_outer_radius``, ``ex``/``ey`` the yawed box's half-extents);
     3. REJECT the centre if any pixel of the box has ``r < pad_r + hs`` (the clear pad plus one
-       pixel, so the rasterised edge can never touch the pad; skipped when ``cfg.clear_pad`` is
-       False, P6b's table rise) or -- only when ``cfg.min_gap > 0``
+       pixel, so the rasterised edge can never touch the pad) or -- only when ``cfg.min_gap > 0``
        -- if the box grown by ``min_gap`` on every side touches an already-stamped block, or
        (the default; off only for a stand-in ``pit_gap_px <= 0``) if it comes within
        :data:`FIELD_PIT_GAP_PX` pixels of a block of the OPPOSITE sign:
@@ -382,8 +381,6 @@ def field_layout(rng, difficulty: float, cfg) -> tuple[np.ndarray, np.ndarray, i
             f"{min(cx, cy):.4f} minus field_margin={margin}"
         )
     pad_keep_out = float(cfg.clear_radius) + hs
-    # ``clear_pad`` False (P6b PR 1's table rise, knob ``KRABBY_FIELD_NO_PAD``): no pad keep-out, blocks anywhere
-    clear_pad = bool(getattr(cfg, "clear_pad", True))
     min_gap = float(getattr(cfg, "min_gap", 0.0))
     max_tries = int(getattr(cfg, "max_tries", 64))
     pit_gap = int(getattr(cfg, "pit_gap_px", FIELD_PIT_GAP_PX))
@@ -421,7 +418,7 @@ def field_layout(rng, difficulty: float, cfg) -> tuple[np.ndarray, np.ndarray, i
             bx = rng.uniform(-half + ex, half - ex) if half > ex else 0.0
             by = rng.uniform(-half + ey, half - ey) if half > ey else 0.0
             cand = _oriented_box_mask(dx - bx, dy - by, yaw, length, width)
-            if not cand.any() or (clear_pad and (r_grid[cand] < pad_keep_out).any()):
+            if not cand.any() or (r_grid[cand] < pad_keep_out).any():
                 continue
             if pit_gap > 0 and (cand & (near_pit if value_px > 0 else near_raised)).any():
                 continue

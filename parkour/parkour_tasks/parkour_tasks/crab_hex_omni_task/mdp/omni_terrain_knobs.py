@@ -118,10 +118,8 @@ __all__ = [
     "FIELD_SIZE_SCALE_VAR",
     "FIELD_VARS",
     "FIELD_COARSE_VAR",
-    "FIELD_NO_PAD_VAR",
     "FIELD_RISE_VARS",
     "parse_field_coarse",
-    "parse_field_no_pad",
     "FIELD_PAD_R_MIN",
     "FIELD_BLOCKS_MAX",
     "parse_field_pad_r",
@@ -201,14 +199,12 @@ FIELD_VARS = (
     FIELD_PAD_R_VAR, FIELD_BLOCKS_VAR, FIELD_KINDS_VAR, FIELD_EDGES_VAR,
     FIELD_MIN_GAP_VAR, FIELD_SIZE_SCALE_VAR,
 )
-#: P6b PR 1 (the table rise on the pipeline's terrain, 2026-12-20), both off by default and only under
-#: ``field`` (refused under ring and site, where they would apply nothing): ``KRABBY_FIELD_COARSE`` =
+#: P6b PR 1 (the table rise on the pipeline's terrain, 2026-12-20), off by default and only under
+#: ``field`` (refused under ring and site, where it would apply nothing): ``KRABBY_FIELD_COARSE`` =
 #: ``AMP_M[:SPACING_M]``, the coarse ground layer (``omni_terrains.coarse_ground``) on every field and flat
-#: tile, ``AMP_M`` at the top of the difficulty band, 0 at its bottom; ``KRABBY_FIELD_NO_PAD=1`` drops the
-#: field tiles' clear spawn pad (the table is the rise's stable start, so blocks may sit under the toes).
+#: tile, ``AMP_M`` at the top of the difficulty band, 0 at its bottom.
 FIELD_COARSE_VAR = "KRABBY_FIELD_COARSE"
-FIELD_NO_PAD_VAR = "KRABBY_FIELD_NO_PAD"
-FIELD_RISE_VARS = (FIELD_COARSE_VAR, FIELD_NO_PAD_VAR)
+FIELD_RISE_VARS = (FIELD_COARSE_VAR,)
 #: The coarse layer's bounds: amplitude (m) and knot spacing (m).
 FIELD_COARSE_AMP_MAX = 0.10
 FIELD_COARSE_SPACING_RANGE = (0.5, 3.0)
@@ -673,14 +669,6 @@ def parse_field_coarse(text) -> tuple[float, float]:
     return amp, spacing
 
 
-def parse_field_no_pad(text) -> bool:
-    """``KRABBY_FIELD_NO_PAD`` -> True for ``1`` (no clear spawn pad on the field tiles), False for ``0``."""
-    value = str(text).strip()
-    if value not in ("0", "1"):
-        raise ValueError(f'{FIELD_NO_PAD_VAR} must be "0" or "1", got {text!r}')
-    return value == "1"
-
-
 FIELD_KNOB_PARSERS = {
     FIELD_PAD_R_VAR: parse_field_pad_r,
     FIELD_BLOCKS_VAR: parse_field_blocks,
@@ -725,7 +713,7 @@ def require_omni_geom(environ=None) -> str:
         )
     foreign = FIELD_VARS if value == RING_GEOM else RING_VARS
     if value != FIELD_GEOM:
-        foreign = foreign + FIELD_RISE_VARS     # P6b PR 1's two: the field bodies alone read them
+        foreign = foreign + FIELD_RISE_VARS     # P6b PR 1's coarse layer: the field generator alone reads it
     leaked = [k for k in foreign if not _is_blank(env.get(k))]
     if leaked:
         raise RuntimeError(
@@ -884,7 +872,7 @@ def apply_omni_field_knobs(cfg, environ=None, classes=None) -> None:
         size_scale=_get(FIELD_SIZE_SCALE_VAR, parse_field_size_scale),
     )
     # P6b PR 1: the coarse layer on every field and flat tile (scaled over the generator's own difficulty
-    # band), and the no-pad switch on the field tiles. Unset: nothing is written.
+    # band). Unset: nothing is written.
     coarse = _get(FIELD_COARSE_VAR, parse_field_coarse)
     if coarse is not None:
         d_range = tuple(float(x) for x in tg.difficulty_range)
@@ -892,9 +880,6 @@ def apply_omni_field_knobs(cfg, environ=None, classes=None) -> None:
             sub = tg.sub_terrains[key]
             sub.coarse_amp_m, sub.coarse_spacing_m = float(coarse[0]), float(coarse[1])
             sub.coarse_d_range = d_range
-    if _get(FIELD_NO_PAD_VAR, parse_field_no_pad):
-        for key in field_keys:
-            tg.sub_terrains[key].clear_pad = False
     # The parkour term's class defaults describe the RING (2.0 / 4.5); under the field they always
     # differ, so the sync is expected here -- and it is what makes reach_edge mean "left the pad".
     _sync_parkour_radii(cfg, tg.sub_terrains[(field_keys + flat_keys)[0]], note="field geometry")

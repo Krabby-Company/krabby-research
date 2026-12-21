@@ -3,12 +3,13 @@
 
 **P6b PR 1 (2026-12-20): the rise on the pipeline's terrain.** sn3's floor pads, the scene lift and sn3's per-leg
 fitted floors are gone. The ground is SH's own field generator (the ``P2__S1_s18`` overlay's terrain keys, read from
-H19's ``p2a.train.env``: flat, sparse and dense columns of bars, slabs and pits, difficulty 0.2-1.0 over the 10 rows),
-with its clear spawn pad off (``KRABBY_FIELD_NO_PAD=1``: the table is the stable start, so blocks may sit under the
-toes) and the coarse ground layer on (``KRABBY_FIELD_COARSE``, ``--coarse-mm`` at the top row, 0 at row 0). Each env's
-tile is pinned (curriculum frozen): the random envs draw a level from 0 to ``--top-level`` and a column, the others
-sit on level 0 of a flat column; every env stands at a random spot on its tile, at least ``XY_HALF_M`` clear of its
-seams. The table top is the drawn 22.5-24 in above the mean terrain under the six toes' start xy (as the tape read from
+H19's ``p2a.train.env``: flat, sparse and dense columns, difficulty 0.2-1.0 over the 10 rows) with the coarse ground
+layer on (``KRABBY_FIELD_COARSE``, ``--coarse-mm`` at the top row, 0 at row 0). Every env stands on a FLAT column (the
+fine +-2 cm roughness and the coarse layer; no bars, slabs or pits under the toes: Nick 12-20, "Keep blocks off",
+after the pilot put block-tile robots' belly corners past G4 at the start, ``2026-12-20_p6b_bands/RECORD.md``; SH's
+own spawn keeps blocks off its pad too). Each env's tile is pinned (curriculum frozen): the random envs draw a level
+in ``--levels`` (0-9) and a flat column, the others sit on level 0 of a flat column; every env stands at a random
+spot on its tile, at least ``XY_HALF_M`` clear of its seams. The table top is the drawn 22.5-24 in above the mean terrain under the six toes' start xy (as the tape read from
 the floor), and its start slope is drawn from front-down through level to sn3's front-up (P6 DESIGN decision 4). The
 toes' xy is read from a first placement high over the terrain; the table is then placed at its height, raised by
 enough that no toe starts inside the terrain and lowered onto it at ``DESCENT_M_S`` after the settle (a toe that would
@@ -139,7 +140,6 @@ for ln in SH_ENV.read_text().splitlines():
         SH_TERRAIN[ln.split("=", 1)[0]] = ln.split("=", 1)[1]
 assert set(SH_TERRAIN) == set(TERRAIN_KEYS) and SH_TERRAIN["KRABBY_FLAT_TERRAIN_GEOM"] == "field", SH_TERRAIN
 want.update(SH_TERRAIN)
-want["KRABBY_FIELD_NO_PAD"] = "1"
 _cm = sys.argv[sys.argv.index("--coarse-mm") + 1] if "--coarse-mm" in sys.argv[1:] else str(COARSE_MM_DEFAULT)
 if float(_cm) > 0.0:
     want["KRABBY_FIELD_COARSE"] = f"{float(_cm) / 1000.0:g}"
@@ -259,10 +259,9 @@ def U(lo, hi, shape=()):
 
 
 def terrain_draw(random_env: bool) -> dict:
-    """A random env: a level in ``--levels`` and any column; the others: level 0 of a flat column. Both: a spot on the tile."""
+    """A random env: a level in ``--levels``; the others: level 0. Both: a flat column and a spot on the tile."""
     level = int(torch.randint(LEVEL_LO, LEVEL_HI + 1, (1,), generator=gen_terrain)) if random_env else 0
-    col = (int(torch.randint(0, N_COLS, (1,), generator=gen_terrain)) if random_env
-           else FLAT_COLS[int(torch.randint(0, len(FLAT_COLS), (1,), generator=gen_terrain))])
+    col = FLAT_COLS[int(torch.randint(0, len(FLAT_COLS), (1,), generator=gen_terrain))]
     xy = (-XY_HALF_M + 2.0 * XY_HALF_M * torch.rand((2,), generator=gen_terrain, dtype=torch.float64)).tolist()
     return {"level": level, "col": col, "xy_off_m": [float(x) for x in xy]}
 
@@ -368,7 +367,7 @@ assert tg_cfg.curriculum and not tg_cfg.random_difficulty and (tg_cfg.num_rows, 
 D_LO, D_HI = (float(x) for x in tg_cfg.difficulty_range)
 TERRAIN_CFG = {"difficulty_range": [D_LO, D_HI], "size": list(tg_cfg.size),
                "sub_terrains": {k: {"proportion": float(v.proportion), "class": type(v).__name__,
-                                    "clear_pad": getattr(v, "clear_pad", None), "clear_radius": float(v.clear_radius),
+                                    "clear_radius": float(v.clear_radius),
                                     "n_blocks": getattr(v, "n_blocks", None), "vertical_edges": getattr(v, "vertical_edges", None),
                                     "coarse_amp_m": float(v.coarse_amp_m), "coarse_spacing_m": float(v.coarse_spacing_m),
                                     "coarse_d_range": list(v.coarse_d_range), "noise_range": list(v.noise_range)}
@@ -393,6 +392,7 @@ for r in rows:
     sub = tg_cfg.sub_terrains[r["tile"]]
     lo_c, hi_c = sub.coarse_d_range
     r["coarse_amp_mm"] = 1000.0 * float(sub.coarse_amp_m) * min(max((r["difficulty"] - lo_c) / (hi_c - lo_c), 0.0), 1.0)
+assert all(r["tile"] == "parkour_flat" for r in rows), "an env off the flat columns"
 term = uw.action_manager.get_term("joint_pos")
 duty, pin_dr, contract = term._duty, term._hip_pin_dr, term._contract
 assert duty is not None and pin_dr is not None and contract is not None, "duty / pins / contract not armed"
@@ -969,7 +969,7 @@ res = {"what": "P6a2 PR D check: sn3's table rise on the duty robot; P6b PR 1: o
        "scenario": {"hover": "sn3_replay.HOVER + hover_d_counts through sn3_wrapper.CountMaps", "rate_m_s": RATE_M_S, "t_end_s": T_END_S, "duty0_s": DUTY0_S,
                     "bands": SCENARIO,
                     "terrain": {"sh_env": str(SH_ENV.relative_to(REPO)), "sh_keys": SH_TERRAIN,
-                                "no_pad": want.get("KRABBY_FIELD_NO_PAD"), "coarse": want.get("KRABBY_FIELD_COARSE"),
+                                "flat_columns_only": True, "coarse": want.get("KRABBY_FIELD_COARSE"),
                                 "coarse_mm_row9": args.coarse_mm, "levels": [LEVEL_LO, LEVEL_HI], "xy_half_m": XY_HALF_M,
                                 "generator": TERRAIN_CFG, "first_place_clear_m": FIRST_PLACE_CLEAR_M,
                                 "descent_clear_m": DESCENT_CLEAR_M, "descent_m_s": DESCENT_M_S,
