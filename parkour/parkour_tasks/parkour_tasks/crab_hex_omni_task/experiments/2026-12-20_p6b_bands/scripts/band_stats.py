@@ -96,6 +96,9 @@ def band(env):
                                              "robot_mean_zeta_p1_p5_p50": pct(zeta, (0.01, 0.05, 0.5))}
     play, toe = d["play_mm"], d["toe_in"]
     out["share_play_1_to_5_mm_joints"] = round(float(((play >= 1) & (play <= 5)).double().mean()), 3)
+    out["share_play_at_a_bound_joints"] = {"0": round(float((play <= 0.0).double().mean()), 3), "7": round(float((play >= 7.0).double().mean()), 3)}
+    toe_lash = lash.double() * 1000 / IN
+    out["lash_at_the_toe_in_across_one_robots_legs_p50_p95"] = pct(toe_lash.max(1).values - toe_lash.min(1).values, (0.5, 0.95))
     out["share_zeta_under_0p3_joints"] = round(float((d["zeta"] < 0.3).double().mean()), 3)
     out["toe_drop_in_leg_p5_p50_p95"] = pct(toe)
     out["toe_drop_in_across_one_robots_legs_p50_p95"] = pct(toe.max(1).values - toe.min(1).values, (0.5, 0.95))
@@ -122,6 +125,11 @@ def main():
     for name, h in (("new", da.likely_range(u, lo, hi, *pri["f_hold_likely"][:3])), ("before", da.triangular(u, lo, 600.0, hi))):
         out.setdefault("sla08_hold_n", {})[name] = {"p5_p50_p95": pct(h), "share_150_to_600": round(float(
             ((h >= 150) & (h <= 600)).double().mean()), 3), "share_over_650": round(float((h > 650).double().mean()), 3)}
+    # creep is drawn per hip: how many of a robot's hips give way at a 740 N stance load
+    n = ((torch.rand((N, 6), generator=torch.Generator().manual_seed(SEED + 1), dtype=torch.float64) < pri["creep_p"][0])
+         & (da.likely_range(u, lo, hi, *pri["f_hold_likely"][:3]) < 740.0)).sum(dim=1)
+    out["hips_that_give_way_at_740_n"] = {"none": round(float((n == 0).double().mean()), 3), "some": round(float(((n > 0) & (n < 6)).double().mean()), 3),
+                                          "all": round(float((n == 6).double().mean()), 3)}
     Path(sys.argv[1]).write_text(json.dumps(out, indent=1) + "\n")
     print(json.dumps(out, indent=1))
 

@@ -19,7 +19,7 @@ ratio 1, each x lash 0 and 7 mm on every joint; zeta 0.03; no yaw, home or toe; 
   stiff-leg threshold):
   - it settles: the body's rate, a straight line fitted over the last 5 s, is under 1 mm/s plus the creep law's own mean
     rate over the same 5 s: both laws' rod speeds (at duty 0 they are the creep) through each joint's lever from rod to
-    body height, mean over the legs. (A fit, not two points: the body still bounces 2-11 mm at 14.5 s.)
+    body height, mean over the legs. (A fit, not two points: the softest corners still bounce by up to 9 mm at 14.5 s.)
   - it stays within the static sag plus the creep law's sink (the same speeds, integrated), +20 %. Static sag: the drawn
     springs and lash at the start pose's levers, a level body, no friction at the toes. Both sinks count from the body's
     height as the legs reach the ground (the mean gap from the toes' start height to the lowest each got).

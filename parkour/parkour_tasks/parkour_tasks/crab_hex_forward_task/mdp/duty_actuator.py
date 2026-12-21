@@ -191,7 +191,8 @@ def _sla08() -> dict:
                                              "construction check's (P6b PR 2, 2026-12-21)"),
         "creep": (5e-6, 0.0, 5e-5, "stand-in for a possibly backdrivable screw: 5 mm/s per kN past the hold at the "
                                    "centre, 50 at the top"),
-        "creep_p": (0.5, None, None, "stand-in, as the YH8: half the robots never creep"),
+        "creep_p": (0.5, None, None, "stand-in, as the YH8, drawn per hip (Nick 12-21): half the hips never creep, so "
+                                     "most robots have some that do and some that don't"),
     }
 
 
@@ -217,7 +218,7 @@ def _yh8() -> dict:
                                            "on the label: the most it holds"),
         "creep": (5e-7, 0.0, 2e-6, "stand-in, no measurement: 0.5 mm/s per kN past the hold; the old rods held "
                                    "(11-26)"),
-        "creep_p": (0.5, None, None, "stand-in: half the robots never creep"),
+        "creep_p": (0.5, None, None, "stand-in, drawn per joint: half the joints never creep"),
     }
 
 
@@ -248,9 +249,9 @@ def _z5d120() -> dict:
 
 #: A rod that never creeps holds any force.
 NO_CREEP_HOLD = 1.0e12
-#: The motor priors, ``{motor: {param: (centre, lo, hi, source)}}`` (``creep_p``: the chance a drawn robot creeps at
-#: all; the rest never do; ``f_hold_likely``, the SLA08's only: its hold's draw, ``(share, lo, hi, source)`` of the
-#: likely range, :func:`likely_range`).
+#: The motor priors, ``{motor: {param: (centre, lo, hi, source)}}`` (``creep_p``: the chance a joint creeps at all,
+#: drawn per joint, not per robot; the rest never do; ``f_hold_likely``, the SLA08's only: its hold's draw,
+#: ``(share, lo, hi, source)`` of the likely range, :func:`likely_range`).
 MOTOR_PRIORS = {"sla08": _sla08(), "yh8": _yh8(), "z5d120": _z5d120()}
 
 #: Per-role priors that are not the motor's datasheet: ``(centre, lo, hi, source)``.

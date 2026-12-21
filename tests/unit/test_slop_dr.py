@@ -524,7 +524,7 @@ def test_ranges_are_honoured():
     one.reset(None, None)
     assert float(one.delay[0].abs().max()) == 0.0 and torch.all(one.dz_counts[1] == 12.0)
     # P6b PR 2: a per-leg spread draws one common value per robot and puts every leg near it
-    s = _slop(_spec(kv=[2300.0, 25000.0, 1.5], ratio=[1 / 3, 3.0, 1.5], zeta=[0.1, 1.0], play_mm=[0.0, 7.0, 1.0],
+    s = _slop(_spec(kv=[2300.0, 25000.0, 1.5], ratio=[1 / 3, 3.0, 1.5], zeta=[0.1, 1.0], play_mm=[0.0, 7.0, 2.0],
                     toe_in=[0.0, 3.0, 1.5]), n=4096, seed=3)
     s.reset(None, None)
     assert torch.equal(s.zeta[0], every.zeta[0]) and torch.equal(s.zeta[1], every.zeta[1])   # no other knob's draws moved
@@ -532,7 +532,7 @@ def test_ranges_are_honoured():
     # (0.206: a triangle's std over a unit width, peaking 0.40 along it: KV_PEAK, 6 kN/m)
     for x, spread, lo, hi, common_std in ((logk, math.log(1.5), math.log(2300), math.log(25000), math.log(250 / 23) * 0.206),
                                           (torch.log(s.ratio.double()), math.log(1.5), -math.log(3), math.log(3), math.log(9) / 12 ** 0.5),
-                                          (toe, 1.5, -1.5, 4.5, 3 / 12 ** 0.5), (play, 1.0, 0.0, 7.0, 7 / 12 ** 0.5)):
+                                          (toe, 1.5, -1.5, 4.5, 3 / 12 ** 0.5), (play, 2.0, 0.0, 7.0, 7 / 12 ** 0.5)):
         across = (x.max(dim=1).values - x.min(dim=1).values)
         assert float(across.max()) <= 2 * spread + 1e-5 and float(across.median()) > spread             # legs differ, a little
         assert float(x.min()) >= lo - 1e-5 and float(x.max()) <= hi + 1e-5

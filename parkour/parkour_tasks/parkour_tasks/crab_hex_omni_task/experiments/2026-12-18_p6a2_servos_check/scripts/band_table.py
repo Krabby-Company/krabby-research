@@ -74,7 +74,7 @@ RIPPLE_NOTE = ("The modelled current carries a known sim artifact (P6b PR 3, F2,
 #: HOME_HIP (refused on the SLA08 plant: the pot is absolute, PR C's contract draws its calibration error) and no
 #: slew-gate parts (duty refuses them).
 SLOP_ENV = {"KRABBY_DR_SLOP_KV": "2300:25000:1.5", "KRABBY_DR_SLOP_RATIO": f"{1 / 3!r}:3:1.5",
-            "KRABBY_DR_SLOP_ZETA": "0.03:1", "KRABBY_DR_SLOP_PLAY": "0:7:1", "KRABBY_DR_SLOP_YAW": "15:40",
+            "KRABBY_DR_SLOP_ZETA": "0.03:1", "KRABBY_DR_SLOP_PLAY": "0:7:2", "KRABBY_DR_SLOP_YAW": "15:40",
             "KRABBY_DR_SLOP_HOME_KNEE": "0:20", "KRABBY_DR_SLOP_TOE": "0:3:1.5"}
 #: Their centres (the check's centre robot): KV the likely 4-9 kN/m's geometric middle, PLAY's and TOE's midpoints, the
 #: campaign's ratio, zeta and yaw, no knee linkage error.
@@ -94,9 +94,10 @@ SLOP_WHAT = {"kv": ("series spring's elastic part, vertical-equivalent [N/m]",
              "zeta": ("damping ratio", "uniform, per env and joint",
                       "low end 0.03 from the check (0.03-0.3 at the joint); the top is the campaign's"),
              "play_mm": ("rod-pin lash, full width [mm]",
-                         "common per env, uniform; each joint within 1 mm of it, uniform, held inside the band",
-                         "campaign S2-a's 0-7 mm; check: 1-5 mm typical, to 8 worn. The 1 mm is a stand-in. Half band = "
-                         "0.5 lash / the NOMINAL rod arm (not the drawn pins')"),
+                         "common per env, uniform; each joint within 2 mm of it, uniform, held inside the band",
+                         "campaign S2-a's 0-7 mm; check: 1-5 mm typical, to 8 worn. The 2 mm is a stand-in (Nick 12-21, was "
+                         "1): nobody has measured how one robot's joints differ. Half band = 0.5 lash / the NOMINAL rod "
+                         "arm (not the drawn pins')"),
              "yaw_counts": ("yaw backlash, full width [counts]", "uniform, per env and leg",
                             "campaign; check: consistent (10-50)"),
              "home_knee_counts": ("knee linkage error [counts of rod]", "magnitude uniform, random sign, per env and leg",
@@ -149,11 +150,11 @@ def rows():
     joint_of = {"sla08": "hip (SLA08)", "yh8": "knee (YH8; also hip on the legacy / hw1124 plants)",
                 "z5d120": "yaw (Z5D120, at the cam)"}
     units = {"v_max": "m/s (rad/s yaw)", "f_stall": "N (N.m yaw)", "k_f": "N/A", "i_idle": "A", "i_lim": "A",
-             "f_hold": "N", "creep": "m/s per N past the hold", "creep_p": "chance a robot creeps",
+             "f_hold": "N", "creep": "m/s per N past the hold", "creep_p": "chance a joint creeps",
              "f_hold_likely": "N; centre: the share of hips drawn inside"}
     for motor, pri in da.MOTOR_PRIORS.items():
         for name, (c, lo, hi, src) in pri.items():
-            shape = {"creep_p": "Bernoulli", "f_hold_likely": "f_hold's draw: uniform inside, per env and joint"}.get(
+            shape = {"creep_p": "Bernoulli, per env and joint", "f_hold_likely": "f_hold's draw: uniform inside, per env and joint"}.get(
                 name, "triangular, per env and joint")
             if name == "f_hold" and "f_hold_likely" in pri:
                 shape = "piecewise uniform (f_hold_likely, next row), per env and joint"
