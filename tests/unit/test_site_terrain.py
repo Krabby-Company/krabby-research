@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import ast
 import copy
+import functools
 import importlib
 import importlib.machinery
 import importlib.util
@@ -98,8 +99,18 @@ def site_cfg(kind: str, *, size=REDUCED, apply_roughness: bool = False, **kw) ->
     return cfg
 
 
-def layout(kind, d, seed=0, **kw):
+def fresh_layout(kind, d, seed=0, **kw):
     return st.site_layout(np.random.RandomState(seed), d, site_cfg(kind, **kw))
+
+
+@functools.lru_cache(maxsize=None)
+def layout(kind, d, seed=0, **kw):
+    """:func:`fresh_layout`, built once per arguments and shared by the tests, its arrays read-only."""
+    lay = fresh_layout(kind, d, seed, **kw)
+    for x in lay:
+        if isinstance(x, np.ndarray):
+            x.setflags(write=False)
+    return lay
 
 
 def grid(shape=(124, 124)):
@@ -202,7 +213,7 @@ def test_ladders_are_linear_and_capped(kind, param):
 def test_caps_clamp_the_ladder_when_lowered(monkeypatch):
     monkeypatch.setitem(st.CAPS, ("trench", "width_m"), 0.30)
     assert st.ladder_value("trench", "width_m", 1.0) == 0.30
-    lay = layout("trench", 1.0)
+    lay = fresh_layout("trench", 1.0)                      # never the shared one: CAPS is patched
     width = (np.abs(R - st.TRENCH_R_M) <= 0.15 + 1e-9) == (lay.kind == K.KIND_TRENCH)
     assert width.all()
 
@@ -626,12 +637,11 @@ def test_straddle_and_blockers_are_disjoint():
 
 @pytest.mark.parametrize("kind", HAZARDS)
 def test_determinism_under_a_seeded_randomstate(kind):
-    a, b = layout(kind, 0.7, 11), layout(kind, 0.7, 11)
+    a, b = fresh_layout(kind, 0.7, 11), fresh_layout(kind, 0.7, 11)
     for x, y in zip(a, b):
         assert (np.array_equal(x, y) if isinstance(x, np.ndarray) else (x == y or (x != x and y != y)))
     if kind in ("pits", "chests", "walls", "rubble", "terraces", "straddle"):
-        diff = [not np.array_equal(layout(kind, 0.7, s).surface0, a.surface0) for s in range(12, 18)]
-        assert any(diff)
+        assert any(not np.array_equal(fresh_layout(kind, 0.7, s).surface0, a.surface0) for s in range(12, 18))
 
 
 def test_layout_refusals():

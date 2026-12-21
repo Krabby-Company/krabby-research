@@ -75,6 +75,13 @@ def _run_stroke(force, foot_pos_w, root_pos_w, heading, cmd, vel=None, wz=None, 
     return torch.stack(rewards), torch.stack(pays)
 
 
+def _run_side_by_side(*runs):
+    """``_run_stroke`` on several one-env rollouts ``(args, kw)`` at once, one env each; returns their pays."""
+    args = [torch.cat(xs, dim=1) for xs in zip(*(a for a, _ in runs))]
+    kw = {k: torch.cat([kw[k] for _, kw in runs], dim=1) for k in runs[0][1]}
+    return [pay.contiguous() for pay in _run_stroke(*args, **kw)[1].split(1, dim=1)]
+
+
 def _translation_stance(v=0.25, stance_steps=20, lead=4, tail=4, heading=0.0, origin=(0.0, 0.0),
                         foot_body=(0.5, 0.7), direction=(1.0, 0.0), slide=0.0):
     """One env: the body translates at ``v`` along body ``direction``; foot 0 is loaded for
@@ -315,10 +322,7 @@ def _alternating_gait(T, v, rock: bool):
 
 def test_tripod_locked_rocking_in_place_pays_nothing_once_the_progress_guard_has_settled():
     T = int(30 / DT)
-    args, kw = _alternating_gait(T, 0.25, rock=True)
-    _, pay_rock = _run_stroke(*args, **kw)
-    args, kw = _alternating_gait(T, 0.25, rock=False)
-    _, pay_walk = _run_stroke(*args, **kw)
+    pay_rock, pay_walk = _run_side_by_side(_alternating_gait(T, 0.25, rock=True), _alternating_gait(T, 0.25, rock=False))
     late = int(16 / DT)
     assert pay_walk[late:].sum().item() > 0.0
     assert pay_rock[late:].sum().item() == 0.0
@@ -608,15 +612,15 @@ def _yaw_wiggle_walk(T, v=0.25, amp=0.05):
 def test_heading_wiggle_is_not_paid_as_stroke_on_a_non_turning_slot():
     T = int(20 / DT)
     no_turn = torch.zeros(T, 1, dtype=torch.bool)
-    f, fo, ro, h, c, vel = _yaw_wiggle_walk(T, amp=0.0)
-    honest = _run_stroke(f, fo, ro, h, c, vel=vel, wz=torch.zeros(T, 1), turning=no_turn)[1].sum().item()
-    assert honest > 0
-    rot_incl = []
-    for amp in (0.05, -0.05):  # both phases of the wiggle relative to the tripods
+    walks = []
+    for amp in (0.0, 0.05, -0.05):  # none, then both phases of the wiggle relative to the tripods
         f, fo, ro, h, c, vel = _yaw_wiggle_walk(T, amp=amp)
-        wiggle = _run_stroke(f, fo, ro, h, c, vel=vel, wz=torch.zeros(T, 1), turning=no_turn)[1].sum().item()
+        walks.append(((f, fo, ro, h, c), dict(vel=vel, wz=torch.zeros(T, 1))))
+    honest, *wiggles = [p.sum().item() for p in _run_side_by_side(*((a, dict(kw, turning=no_turn)) for a, kw in walks))]
+    assert honest > 0
+    for wiggle in wiggles:
         assert wiggle <= 1.01 * honest
-        rot_incl.append(_run_stroke(f, fo, ro, h, c, vel=vel, wz=torch.zeros(T, 1))[1].sum().item())  # rotation counts
+    rot_incl = [p.sum().item() for p in _run_side_by_side(*walks[1:])]  # rotation counts
     assert max(rot_incl) > 1.05 * honest  # with rotation-inclusive differencing one phase WOULD pay; the change closes it
 
 

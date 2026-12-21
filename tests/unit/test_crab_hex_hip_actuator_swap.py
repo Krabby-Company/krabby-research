@@ -16,6 +16,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 MDP = REPO / "parkour/parkour_tasks/parkour_tasks/crab_hex_forward_task/mdp"
+SH_SCRIPTS = REPO / "parkour/parkour_tasks/parkour_tasks/crab_hex_omni_task/experiments/2026-10-13_stand_height/scripts"
 PHASES = REPO / "parkour/parkour_tasks/parkour_tasks/crab_hex_forward_task/config/crab_hex/crab_hex_phases.py"
 
 pytest.importorskip("torch")
@@ -30,11 +31,14 @@ th = torch.linspace(math.radians(d.HIP_SIM_LIMITS_DEG[0]), math.radians(d.HIP_SI
                     dtype=torch.float64)
 lam = L.hip_actuator_length(th)
 arm = L.hip_moment_arm(th)
+sys.path.insert(0, sys.argv[2])
+import sh_kin as K
 print(json.dumps({
     "name": d.HIP_ACTUATOR_NAME, "anchor": [L.HIP_ANCHOR_U_M, L.HIP_ANCHOR_D_M],
     "win": [L.HIP_LEN_MIN_M, L.HIP_LEN_MAX_M], "force": L.HIP_FORCE_N, "speed": L.HIP_SPEED_M_S,
     "len": lam.tolist(), "arm": arm.tolist(), "hip_default": L.hip_default_rad(),
     "masses": d.LEG_LINK_MASSES_KG,
+    "sh_anchor": [K.HIP_ANCHOR_U_M, K.HIP_ANCHOR_D_M], "sh_win": [K.HIP_LEN_MIN_M, K.HIP_LEN_MAX_M],
 }))
 """
 
@@ -43,8 +47,8 @@ def _probe(actuator: str | None) -> dict:
     env = {k: v for k, v in os.environ.items() if k != "KRABBY_HIP_ACTUATOR"}
     if actuator is not None:
         env["KRABBY_HIP_ACTUATOR"] = actuator
-    out = subprocess.run([sys.executable, "-B", "-c", _PROBE, str(MDP)], env=env, capture_output=True, text=True,
-                         check=True)
+    out = subprocess.run([sys.executable, "-B", "-c", _PROBE, str(MDP), str(SH_SCRIPTS)], env=env, capture_output=True,
+                         text=True, check=True)
     return json.loads(out.stdout)
 
 
@@ -136,25 +140,9 @@ def test_other_plants_set_no_actuator_knob():
             assert "KRABBY_HIP_ACTUATOR" not in env, plant
 
 
-SH_SCRIPTS = REPO / "parkour/parkour_tasks/parkour_tasks/crab_hex_omni_task/experiments/2026-10-13_stand_height/scripts"
-_SH_PROBE = r"""
-import json, sys
-sys.path.insert(0, sys.argv[1]); sys.path.insert(0, sys.argv[2])
-import crab_hex_linkage as L
-import sh_kin as K
-print(json.dumps({"sh": [K.HIP_ANCHOR_U_M, K.HIP_ANCHOR_D_M], "link": [L.HIP_ANCHOR_U_M, L.HIP_ANCHOR_D_M],
-                  "win": [K.HIP_LEN_MIN_M, K.HIP_LEN_MAX_M], "link_win": [L.HIP_LEN_MIN_M, L.HIP_LEN_MAX_M]}))
-"""
-
-
 @pytest.mark.parametrize("actuator", [None, "yh8_500"])
-def test_stand_height_kinematics_copy_matches_the_linkage(actuator):
+def test_stand_height_kinematics_copy_matches_the_linkage(actuator, request):
     """sh_kin duplicates the linkage geometry for the stand net's posture map; a mismatch (the SLA08 anchor with the
     YH8's rod window) collapsed every height row on A15+B_yh8hip (2026-11-16)."""
-    env = {k: v for k, v in os.environ.items() if k != "KRABBY_HIP_ACTUATOR"}
-    if actuator:
-        env["KRABBY_HIP_ACTUATOR"] = actuator
-    out = subprocess.run([sys.executable, "-B", "-c", _SH_PROBE, str(MDP), str(SH_SCRIPTS)], env=env, capture_output=True,
-                         text=True, check=True)
-    r = json.loads(out.stdout)
-    assert r["sh"] == pytest.approx(r["link"], abs=1e-12) and r["win"] == pytest.approx(r["link_win"], abs=1e-12)
+    r = request.getfixturevalue("yh8" if actuator else "sla08")
+    assert r["sh_anchor"] == pytest.approx(r["anchor"], abs=1e-12) and r["sh_win"] == pytest.approx(r["win"], abs=1e-12)

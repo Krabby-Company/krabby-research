@@ -50,9 +50,9 @@ def _load(name: str, path: Path):
 
 sm = _load("crab_hex_omni_stroke_math__f32_test", STROKE_MATH_PY)
 R = _load("replay_motion_terms__f32_test", REPLAY_MOTION_PY)
-# Reuse the math test's harness (``_run_stroke``) and constants instead of forking them.
+# Reuse the math test's harness (``_run_side_by_side``) and constants instead of forking them.
 stroke_test = _load("crab_hex_omni_stroke_math_test__f32", STROKE_MATH_TEST_PY)
-_run_stroke = stroke_test._run_stroke
+_run_side_by_side = stroke_test._run_side_by_side
 DT = stroke_test.DT
 F = stroke_test.F
 TURN_R = stroke_test.TURN_R
@@ -118,7 +118,7 @@ def _apply_stale(force: torch.Tensor, elapsed: np.ndarray) -> torch.Tensor:
 # ------------------------------------------------------------------------------- per-window income
 def test_real_f32_refresh_pattern_pays_the_same_per_second_in_every_window():
     args, kw = _smooth_alternating_gait(T_STEPS, V)
-    force, foot, root, hdg, cmd = args
+    force = args[0]
     elapsed = R.sensor_elapsed_f32(T_STEPS)
     stale = _apply_stale(force, elapsed)
 
@@ -129,8 +129,7 @@ def test_real_f32_refresh_pattern_pays_the_same_per_second_in_every_window():
     assert zero[800:1600].any(), "the real f32 pattern must contain repeats in 16-32 s, or this test is vacuous"
     assert not torch.equal(stale[800:1600], force[800:1600]), "staleness must actually change some readings"
 
-    _, pay_fresh = _run_stroke(force, foot, root, hdg, cmd, **kw)
-    _, pay_stale = _run_stroke(stale, foot, root, hdg, cmd, **kw)
+    pay_fresh, pay_stale = _run_side_by_side((args, kw), ((stale, *args[1:]), kw))
 
     for lo, hi in ((0, 800), (800, 1600), (1600, 2000)):
         fresh_per_s = pay_fresh[lo:hi].sum().item() / ((hi - lo) * DT)
@@ -158,7 +157,7 @@ def test_one_step_dip_doubled_by_a_real_stale_step_closes_the_stance_early_but_b
     step; this asserts comfortably above that observed range.)
     """
     args, kw = _smooth_alternating_gait(T_STEPS, V)
-    force, foot, root, hdg, cmd = args
+    force = args[0]
     elapsed = R.sensor_elapsed_f32(T_STEPS)
 
     # A real repeat position inside foot 0's stance at block 16 (steps 800-849); the dip sits one
@@ -169,16 +168,14 @@ def test_one_step_dip_doubled_by_a_real_stale_step_closes_the_stance_early_but_b
 
     force_dip = force.clone()
     force_dip[dip_t, 0, foot_idx] = 5.0  # a one-step load dip (below FORCE_HOLD_N, above nothing)
-    _, pay_fresh = _run_stroke(force_dip, foot, root, hdg, cmd, **kw)
-
     stale = _apply_stale(force_dip, elapsed)
     assert stale[dip_t + 1, 0, foot_idx].item() == pytest.approx(5.0), (
         "the real pattern must echo the dip's own low reading onto the next step"
     )
-    _, pay_stale = _run_stroke(stale, foot, root, hdg, cmd, **kw)
+    pay_fresh, pay_stale, pay_no_dip = _run_side_by_side(
+        *(((f, *args[1:]), kw) for f in (force_dip, stale, force)))
 
     # The dip alone (fresh) changes nothing: it is fully preserved, same as the isolated math test.
-    _, pay_no_dip = _run_stroke(force, foot, root, hdg, cmd, **kw)
     assert pay_fresh.sum().item() == pytest.approx(pay_no_dip.sum().item(), rel=1e-4)
 
     # It DOES close the affected stance early: the honest close (dip alone) is a single full-value
