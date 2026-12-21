@@ -35,6 +35,38 @@ PILOT = {("sla08", "f_stall"): "yes", ("sla08", "k_f"): "yes", ("sla08", "i_lim"
          ("env", "duty_cap"): "maybe", ("sla08", "v_max"): "maybe"}
 
 
+#: P6b PR 3 (Nick 12-20, F1 "leave it"): what the sim does with a drawn ramp, for G1 to compare logs against, beside
+#: the drawn t_ramp. Time from duty 0 to 1 until the rod's speed reaches 63 % of its no-load speed, every parameter at
+#: its centre, no breakaway, a leg in the air (joint inertia 0.05-1 kg m^2), in a CPU toy of Isaac's loop (the unit
+#: tests' ``_pd_plant`` and a single-joint copy of it): (value, low, high, source). No robot log resolves a rise this
+#: short (P3a sitting 1's SLA08 start is about 0.25 s, its breakaway).
+EFFECTIVE_T63 = {
+    "hip": (0.045, 0.045, 0.16, "SLA08 hip, PD 16000 / 600, in the air, with the rod moving in hw_2026_11_24_sla08's "
+                                "450-650 mm window: 45 ms at a 117-120 mm lever (55 ms at 1 kg m^2; the table rise's "
+                                "levers), 45-75 ms at 94-120 mm (the belly stand's), 85-110 ms at 77 mm, 120-160 ms at "
+                                "66 mm (the whole feasible map's levers are 74-120 mm, nominal pins). Under ~45 mm "
+                                "lever needs a rod past 643 mm, outside any feasible pose (the map's longest is 623 "
+                                "mm); extending from 640 mm the rod meets the window's end before 63 %. The drawn ramp "
+                                "alone gives ~20 ms: the rest is the substep solve's coupling (#45's F1, left by Nick "
+                                "12-20). Toy, not Isaac. Loaded, in Isaac (#45's rise probe, group B: 100 mm step, "
+                                "centre parameters, 48 hip rods at full duty), the time to 63 % of each rod's own "
+                                "settled speed (about 0.3 of no-load), net of the drawn 40 ms breakaway, is p50 85 ms "
+                                "on both main and this branch (p10 / p90 60 / 105 ms main, 50 / 100 ms branch): F1's "
+                                "change does not move it"),
+    "knee": (0.025, 0.025, 0.025, "YH8 knee, PD 6000 / 200, 72 mm lever: 25 ms at 0.05-1 kg m^2 (the coupling is "
+                                  "negligible at the YH8's slope). Toy, not Isaac"),
+    "yaw": (0.040, 0.040, 0.040, "Z5D120 at the cam: the law at no load (the cam's velocity target, no PD coupling), "
+                                 "the drawn 50 ms ramp after the 4 ms wake"),
+}
+
+#: P6b PR 3 (Nick 12-20, F2 "leave it"): the substep solve leaves a 100 Hz (period-2) ripple in the modelled current;
+#: the board's filter passes about a third of it to STATUS. A known sim artifact; G1's statistics average over whole
+#: pulses and strokes.
+RIPPLE_NOTE = ("The modelled current carries a known sim artifact (P6b PR 3, F2, left by Nick 12-20): a 100 Hz ripple "
+               "from the substep solve, passed by the board's filter at about a third of its size (on #45's SLA08 rise "
+               "probe, period-2 amplitude of the true current p99 100 mA hip / 130 mA knee, so about 32 / 41 mA in "
+               "STATUS). G1's statistics average over whole pulses and strokes.")
+
 #: SLA08 slop PR (2026-12-20): the provisional SLA08 slop bands, as the slop knobs the check arms. The leg-slop
 #: campaign's ranges (``2026-11-30_leg_slop/results/slop_centres.md``, "The draw spec"; PLAY in rod-pin mm since its
 #: S2-a), i.e. run 8's stiffness widened (no SLA08 sag log, Nick 12-18). No HOME_HIP (refused on the SLA08 plant: the
@@ -109,14 +141,17 @@ def rows():
     for role, pri in da.ROLE_PRIORS.items():
         for name, (c, lo, hi, src) in pri.items():
             out.append(("motor law", f"{role}: {name} [s]", c, lo, hi, "triangular, per env and joint", src, ""))
+        c, lo, hi, src = EFFECTIVE_T63[role]
+        out.append(("sim behaviour (not drawn)", f"{role}: effective 63 % rise, duty 0 to 1, no load [s]", c, lo, hi,
+                    "measured", src, ""))
     for name, (c, lo, hi, src) in da.COMMON_PRIORS.items():
         out.append(("motor law", f"all: {name}", c if c is not None else "k_f I_idle / (F_stall + k_f I_idle)", lo,
                     hi, "triangular, per env and joint", src, ""))
     for name, (c, lo, hi, src) in da.ENV_PRIORS.items():
         shape = "triangular, per env and joint type" if name == "duty_cap" else "triangular, per env"
         out.append(("firmware / runtime", name, c, lo, hi, shape, src, PILOT.get(("env", name), "")))
-    c, lo, hi, src = da.VREF_OF_RECORD_MV["yh8"]
-    out.append(("motor law", "knee (YH8): VREF band [mV] -> i_lim at 3.3 mA/mV (da.VREF_OF_RECORD_MV: the band's "
+    c, lo, hi, src = da.VREF_BAND_MV["yh8"]
+    out.append(("motor law", "knee (YH8): VREF band [mV] -> i_lim at 3.3 mA/mV (da.VREF_BAND_MV: the band's "
                 "centre, not a VREF of record)", c, lo, hi, "triangular (as i_lim)",
                 src + ". No knee VREF of record yet: P3a sitting 1 recorded only a provisional YH8 seek pair (400 mV "
                 "at duty 0.5), and P3b's ladder sets the knee's pair; the sitting-1 strokes ran at 1000 mV, the "
@@ -177,6 +212,9 @@ def main():
              "Leg slop on the SLA08 plant (the SLA08 slop PR, 2026-12-20): the leg-slop campaign's ranges, run 8's "
              "stiffness widened (no SLA08 sag log, Nick 12-18), drawn through the slop knobs (`SLOP_ENV`); no hip "
              "home offset and no slew-gate parts. #52's rigid-leg check ran without them.", "",
+             RIPPLE_NOTE, "",
+             "Current limits: every drawn `i_lim` is capped at the board's 9.9 A (3000 mV, `leg_config_valid`; P6b PR "
+             "3, Nick 12-20), so the SLA08's 8-12 A band draws at most 9.9 A. `read_scale` stays 1-3, centre 2.", "",
              "| part | what | centre | low | high | draw | pilot? | source |", "|---|---|---|---|---|---|---|---|"]
     for part, what, c, lo, hi, shape, src, pilot in rows():
         src = " ".join(str(src).split()).replace("|", "/")

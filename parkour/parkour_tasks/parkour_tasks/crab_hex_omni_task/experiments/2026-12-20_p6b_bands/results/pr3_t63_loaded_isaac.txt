@@ -1,0 +1,8 @@
+isaac/rise2_branch
+   B: 48 hip rods at full duty >= 0.3 s and moving; time to 63% of own settled speed, ms p10/p50/p90 [ 90. 125. 140.]; net of drawn t_brk [ 50.  85. 100.]; drawn t_brk p50 40 t_ramp p50 20 ms; settled speed / v_max p50 0.31
+   D no rods at full duty for 0.3 s
+   G: 3 hip rods at full duty >= 0.3 s and moving; time to 63% of own settled speed, ms p10/p50/p90 [ 85. 125. 149.]; net of drawn t_brk [-134.   31.   86.]; drawn t_brk p50 55 t_ramp p50 46 ms; settled speed / v_max p50 0.03
+isaac/rise2_main
+   B: 48 hip rods at full duty >= 0.3 s and moving; time to 63% of own settled speed, ms p10/p50/p90 [100. 125. 145.]; net of drawn t_brk [ 60.  85. 105.]; drawn t_brk p50 40 t_ramp p50 20 ms; settled speed / v_max p50 0.29
+   D no rods at full duty for 0.3 s
+   G: 4 hip rods at full duty >= 0.3 s and moving; time to 63% of own settled speed, ms p10/p50/p90 [ 12.  28. 107.]; net of drawn t_brk [-140.  -11.   66.]; drawn t_brk p50 43 t_ramp p50 46 ms; settled speed / v_max p50 0.02
