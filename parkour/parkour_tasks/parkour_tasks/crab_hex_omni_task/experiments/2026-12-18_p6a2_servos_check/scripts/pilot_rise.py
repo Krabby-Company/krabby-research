@@ -305,7 +305,7 @@ for _ in range(int(round(PADS_S / dt))):
 
 servo = ds.PrivilegedServo(lk, qmap, tick_s=dt, kp_per_s=ds.PRIV_KP_PER_S if args.kp is None else args.kp,
                            force_ff=ds.PRIV_FORCE_FF if args.force_ff is None else args.force_ff)
-teacher = ds.TeacherRule(N, dev)
+teacher = ds.TeacherRule(N, dev, cl_gain=ds.SN3_CL_GAIN)         # 0.3, as in its recorded runs (the default is now 0.1)
 teacher.reset(slice(None), floors.mean(dim=1, keepdim=True) - floors)
 z0 = robot.data.root_pos_w[:, 2].clone()
 r0, p0 = sc.roll_pitch()

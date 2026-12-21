@@ -9,23 +9,25 @@ per substep. The corners (:data:`CORNERS`, P6b PR 2's bands: kv 2.3 and 25 kN/m 
 ratio 1, each x lash 0 and 7 mm on every joint; zeta 0.03; no yaw, home or toe; ``--corners`` and ``--zeta`` for others):
 
 * (a) four envs per corner, the law at its prior centre, duty cap 1, no delay: 1.5 s at duty 0, then all six
-  hips at +1 (two envs per corner) or +0.4 (two) for 3 s, knees at 0. Settles = no substep sign flip of the read
-  load, no assisting read, no current step over 3 A, and over the drive's last 1 s the read steady (substep change)
-  and the law's speed the line's.
+  hips at +1 (two envs per corner) or +0.4 (two) for 3 s, knees at 0. Judged: chatter (:func:`verdict`), and no sign
+  flip of the read load in the drive's last 1 s. #45 also judged the flips before that, assisting reads, current steps
+  over 3 A and the speed against the law's line; those are only recorded here.
 * (b) twelve per corner, the law's own draws, duty 0 throughout (4.5 s, then 10 s more: at zeta 0.03 a soft body is still
   bouncing by 25-50 mm at 4.5 s, which would read as a sink); the odd envs have every hip's
   creep forced onto 2e-5..5e-5 m/s/N (#45's D2 case). No chatter = no hip pegged above 5 kN, none whose law speed
   is over 50 mm/s on more than half the substeps of the last 1 s. The sink (P6b PR 2, in place of #45's 10 mm, a
   stiff-leg threshold):
-  - it settles: the body's rate over the last 1 s is under 1 mm/s plus the creep law's own rate, both laws' rod speeds
-    (at duty 0 they are the creep) through each joint's lever from rod to body height, mean over the legs;
+  - it settles: the body's rate, a straight line fitted over the last 5 s, is under 1 mm/s plus the creep law's own mean
+    rate over the same 5 s: both laws' rod speeds (at duty 0 they are the creep) through each joint's lever from rod to
+    body height, mean over the legs. (A fit, not two points: the body still bounces 2-11 mm at 14.5 s.)
   - it stays within the static sag plus the creep law's sink (the same speeds, integrated), +20 %. Static sag: the drawn
     springs and lash at the start pose's levers, a level body, no friction at the toes. Both sinks count from the body's
     height as the legs reach the ground (the mean gap from the toes' start height to the lowest each got).
-A robot that ends tilted past 15 degrees (G4's line) toppled. Fixed duty with nobody correcting is a harsher case than a
+Both limits allow for the creep law's own motion, so passing means the sink is accounted for, not that the robot holds.
+A robot that ever tilts past 15 degrees (G4's line) toppled. Fixed duty with nobody correcting is a harsher case than a
 rise, so that is counted and reported, not failed (Nick, 12-21). Each corner's verdict (:func:`verdict`) is over the robots
-that stayed up: "fail" on chatter, or on a sink that doesn't settle or passes the limit; "not judged" when every robot
-toppled; else "pass".
+that stayed up: "fail" on chatter, or on a sink that doesn't settle or passes the limit; "not judged" when no duty-0 robot
+stayed up; else "pass".
 
 ``--drawn N`` puts N robots from the bands' own draws (kv, ratio, zeta and lash, leg by leg; no offsets) in (b) instead of
 the corners; with ``--hip-law frozen`` it counts the ones that topple without the hips giving way.
@@ -278,8 +280,7 @@ LASH = {j: 2.0 * slop.band[j].double().cpu().numpy() for j in (0, 1)}        # f
 CREEP = np.abs(V).reshape(n_steps, S, N, 6).mean(axis=1) * P["jz_h"] / P["arm_h"].clip(1e-3) \
     + np.abs(VK).reshape(n_steps, S, N, 6).mean(axis=1) * P["jz_k"] / P["arm_k"].clip(1e-3)
 CREEP = CREEP.mean(axis=2)
-_end = np.where(np.arange(N) < N_A, n_a - 1, n_steps - 1)
-TOPPLED = set(np.flatnonzero(P["tilt"][_end, np.arange(N)] > 15.0).tolist())
+TOPPLED = {e for e in range(N) if (P["tilt"][:n_a if e < N_A else n_steps, e] > 15.0).any()}      # ever, in its own window
 
 
 def sink_check(e):
@@ -287,7 +288,7 @@ def sink_check(e):
     jh, jk = P0["jz_h"][e].double().numpy(), P0["jz_k"][e].double().numpy()
     kv = 1.0 / (jh ** 2 / K[0][e] + jk ** 2 / K[1][e])                      # the drawn springs at the start pose (N/m)
     lash = jh * LASH[0][e] + jk * LASH[1][e]
-    n1 = int(round(1.0 / dt))
+    n5 = int(round(5.0 / dt))
     gap = P0["toe_z"][e].double().numpy() - P["toe_z"][:, e].min(axis=0)     # a toppled robot's toes come up again
     lo, hi = 0.0, 3.0
     for _ in range(60):
@@ -296,10 +297,10 @@ def sink_check(e):
     static = 1000 * float(hi - gap.mean())
     creep = 1000 * float(CREEP[:, e].sum() * dt)
     sink = 1000 * float(float(P0["z"][e]) - float(Z[-1, e]) - gap.mean())
-    rate, creep_rate = 1000 * float(Z[-1 - n1, e] - Z[-1, e]), 1000 * float(CREEP[-n1:, e].mean())
-    return {"env": e, "kv": float(slop.kv[e].log().mean().exp()), "ratio": float(slop.ratio[e].log().mean().exp()), "sink_mm": sink, "static_sag_mm": static, "creep_sink_mm": creep, "rate_last1s_mm_s": rate,
-            "creep_rate_last1s_mm_s": creep_rate, "tilt_deg_end": float(P["tilt"][-1, e]),
-            "toppled_4p5s": bool(P["tilt"][n_a - 1, e] > 15.0), "toppled": bool(e in TOPPLED), "settles": bool(e not in TOPPLED and rate < 1.0 + creep_rate),
+    rate, creep_rate = -1000 * float(np.polyfit(np.arange(n5) * dt, Z[-n5:, e], 1)[0]), 1000 * float(CREEP[-n5:, e].mean())
+    return {"env": e, "kv": float(slop.kv[e].log().mean().exp()), "ratio": float(slop.ratio[e].log().mean().exp()), "sink_mm": sink, "static_sag_mm": static, "creep_sink_mm": creep, "rate_last5s_mm_s": rate,
+            "creep_rate_last5s_mm_s": creep_rate, "tilt_deg_end": float(P["tilt"][-1, e]),
+            "toppled_4p5s": bool((P["tilt"][:n_a, e] > 15.0).any()), "toppled": bool(e in TOPPLED), "settles": bool(e not in TOPPLED and rate < 1.0 + creep_rate),
             "within_sag": bool(e not in TOPPLED and sink <= 1.2 * (static + creep))}
 
 
@@ -350,10 +351,10 @@ def verdict(c):
         n = sum(not x[k] for x in sinks)
         if n:
             why.append(f"{n} of {len(sinks)} at duty 0 {what}")
-    judged = {"verdict": "fail" if why else "pass" if up else "not judged", "why": why} if HIP_LAW == "law" else {}
+    judged = {"verdict": "fail" if why else "pass" if sinks else "not judged", "why": why} if HIP_LAW == "law" else {}
     return {**judged, "robots": len(es), "toppled": len(es) - len(up),
             "toppled_driven": sum(e < N_A for e in es if e in TOPPLED),
-            "toppled_duty0_4p5s": int((P["tilt"][n_a - 1, [e for e in es if e >= N_A]] > 15.0).sum()), "alternating_share_while_standing": share}
+            "toppled_duty0_4p5s": int((P["tilt"][:n_a, [e for e in es if e >= N_A]] > 15.0).any(axis=0).sum()), "alternating_share_while_standing": share}
 
 
 for c, (kv, ratio, lash_mm) in enumerate(CORNERS):
