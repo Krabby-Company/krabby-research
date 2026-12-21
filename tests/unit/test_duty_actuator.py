@@ -4,7 +4,7 @@ in ``parkour_actions.py``, and the action-mode knob (``crab_hex_omni_task/config
 Pinned:
 
 * the module is pure (torch / math / hashlib) and its priors are the documented ones (datasheet ratios, the VREF limit
-  from the VREF of record, the dead band from the motor's own constants, every centre inside its band, every entry
+  from the VREF band, the dead band from the motor's own constants, every centre inside its band, every entry
   sourced);
 * the law's limits and edge cases: the dead band, no-load speed linear in duty above it, speed falling linearly with
   opposing load on the motor's line and stalling at the current limit's force (a rated point under the cap stays on
@@ -113,9 +113,10 @@ def test_motor_priors_follow_the_labels():
     assert p["i_idle"][0] != 1.8 and p["v_max"][0] != pytest.approx(0.035)
     k_f, i0 = p["k_f"][0], p["i_idle"][0]
     assert p["dead_band"][0] == pytest.approx(k_f * i0 / (fs + k_f * i0))
-    # v0.3 has no PWM ramp: the hip's breakaway centres on the knees' figure, the old fw3 boards' 0.23 s its top
-    assert p["t_brk"][:3] == (0.04, 0.0, 0.23)
-    # YH8-523D: 40 mm/s at 500 N on the line; the current limit from the VREF of record (1000-3000 mV), not the
+    # v0.3 has no PWM ramp: the hip's breakaway centres on the knees' figure; its top covers P3a sitting 1's ~0.25 s
+    # start on the bench SLA08 (P6b PR 3, #45's F5; was the old fw3 boards' 0.23 s)
+    assert p["t_brk"][:3] == (0.04, 0.0, 0.35)
+    # YH8-523D: 40 mm/s at 500 N on the line; the current limit from the VREF band (1000-3000 mV), not the
     # label's 80 W / 24 V, which put the rated point at stall (review round 1, D3)
     y = da.motor_priors("yh8", "knee")
     assert y["v_max"][1] == pytest.approx(0.040) and y["v_max"][0] == pytest.approx(0.040 * 38.0 / 33.0)
@@ -140,6 +141,27 @@ def test_motor_priors_follow_the_labels():
     for name, (centre, lo, hi, src) in da.ENV_PRIORS.items():
         assert lo <= centre <= hi and src, name
     assert da.ENV_PRIORS["delay_s"][2] < 0.02                                       # under one policy step
+
+
+def test_the_yaw_band_holds_the_12_17_pulses_inside_its_draws():
+    """P6b PR 3: on 12-17 the yaw moved 8 and 10 counts on +/-0.15 duty pulses of 0.48 s under VREF 99.7 mV (0.33 A
+    nominal); every draw of the old idle band (0.25-1.0 A) above about 0.28 A stood still, so the log sat above the
+    draws' p95 (0 counts). The idle band's low end now lets the log sit inside p5-p95."""
+    pri = da.motor_priors("z5d120", "yaw")
+    n = 2048
+    u = torch.rand((n, len(da.LAW_PARAMS)), generator=torch.Generator().manual_seed(7), dtype=torch.float64)
+    params = {name: da.triangular(u[:, j], *(pri[name][1], pri[name][0], pri[name][2])).reshape(n, 1)
+              for j, name in enumerate(da.LAW_PARAMS)}
+    params["i_lim"] = torch.full((n, 1), da.VREF_MA_PER_MV * 99.7 / 1000.0, dtype=torch.float64)
+    law = da.DutyLaw(params, travel_limits=False)
+    counts = torch.zeros(n, 1, dtype=torch.float64)
+    for duty, t in ((0.15, 0.48), (0.0, 0.4)):
+        for i in range(int(round(t / DT))):
+            if i % 20 == 0:                                                         # 50 Hz frames, as on 12-17
+                law.command(torch.full((n, 1), duty, dtype=torch.float64))
+            counts += law.step(DT) * 981.0 / (2.0 * math.pi)                         # 981 hall counts a cam turn
+    assert float(torch.quantile(counts.abs(), 0.05)) <= 8.0
+    assert float(torch.quantile(counts.abs(), 0.95)) >= 10.0
 
 
 def test_the_yaw_label_and_the_repo_cam_figure_agree():
@@ -741,6 +763,37 @@ def test_the_load_fed_back_through_the_joint_pd_settles_on_the_line():
     assert float((f2[-100:] - load).abs().max()) < 0.02 * load
 
 
+def test_the_rod_load_is_the_torque_the_implicit_drive_applied():
+    """#45's F1: Isaac's applied torque is the PD's explicit estimate ``k e + D (w_t - w_old)``; the implicit drive
+    applied ``k (e - dt w_new) + D (w_t - w_new)``. Both differences come out of the read: ``k dt w_new`` (D1) and
+    now ``D (w_new - w_old)``, which read the PD's damping on the joint's own acceleration as load and so slowed a
+    rod's start (in the air on a 117 mm lever, 63 % of its speed in 70 ms, now 45 ms, against a 20 ms ramp)."""
+    t, d = _term(), _centred(_duty())
+    d.reset(t, torch.arange(N))
+    _centred(d)
+    k, damp, dt = 16000.0, 600.0, 0.005
+    t._asset.data.joint_stiffness[:, HIP_JOINTS] = k
+    t._asset.data.joint_damping[:, HIP_JOINTS] = damp
+    th = linkage.hip_angle_from_length(t._hip_rod_len)
+    tk = linkage.knee_angle_from_length(t._knee_rod_len, th)
+    seen = []
+    step = d.laws["hip"].step
+    d.laws["hip"].step = lambda dt_, force=None, **kw: (seen.append(force.clone()), step(dt_, force=force, **kw))[1]
+    est, w_old, w_new = 30.0, 0.0, 0.4                                              # N.m; rad/s
+    t._asset.data.applied_torque[:, HIP_JOINTS] = est
+    t._asset.data.joint_vel[:, HIP_JOINTS] = w_old
+    d.on_actions(t)
+    d.begin_substep(t)
+    d.rod_dlam(t, "hip", th, tk, linkage.DEFAULT_KNEE_MOUNT, dt)                    # the reset's first: no w_old yet
+    d.rod_dlam(t, "knee", th, tk, linkage.DEFAULT_KNEE_MOUNT, dt)
+    t._asset.data.joint_vel[:, HIP_JOINTS] = w_new                                  # the joint sped up in the step
+    d.begin_substep(t)
+    d.rod_dlam(t, "hip", th, tk, linkage.DEFAULT_KNEE_MOUNT, dt)
+    unit, _ = da.rod_forces(linkage, th, tk, torch.ones_like(th), torch.zeros_like(th))
+    assert torch.allclose(seen[0], (est - k * dt * w_old) * unit, rtol=1e-5)
+    assert torch.allclose(seen[1], (est - k * dt * w_new - damp * (w_new - w_old)) * unit, rtol=1e-5)
+
+
 @pytest.mark.parametrize("creep", [2e-5, 5e-5])
 def test_at_duty_0_the_load_through_the_joint_pd_creeps_by_the_creep_law(creep):
     """Review round 1, D2: read explicitly, a creep of 2e-5 m/s/N or more (loop gain D / arm^2 x creep over 1)
@@ -859,6 +912,7 @@ def test_draws_are_private_seeded_bounded_and_only_for_the_reset_envs():
     torch.manual_seed(123)
     before = torch.get_rng_state()
     a, b = _duty(seed=3), _duty(seed=3)
+    assert float(a.laws["hip"].p["i_lim"].max()) == pytest.approx(da.I_LIM_MAX_A)  # undrawn: the SLA08's 10 A, capped
     a.reset(t, torch.arange(N))
     b.reset(t, torch.arange(N))
     assert torch.equal(torch.get_rng_state(), before)                               # the global stream untouched
@@ -869,6 +923,12 @@ def test_draws_are_private_seeded_bounded_and_only_for_the_reset_envs():
             vals = a.laws[typ].p[name]
             assert float(vals.min()) >= lo - 1e-6 * max(1.0, abs(lo)) and float(vals.max()) <= hi + 1e-6 * max(1.0, abs(hi))
     assert not torch.equal(a.laws["hip"].p["v_max"][0], a.laws["hip"].p["v_max"][1])
+    # P6b PR 3 (Nick 12-20): every drawn current limit is one the board can set, 3000 mV x 3.3 mA/mV; the SLA08's
+    # label band (8-12 A) draws past it, so some of its draws sit at the cap
+    assert da.I_LIM_MAX_A == pytest.approx(9.9)
+    for typ in da.TYPES:
+        assert float(a.laws[typ].p["i_lim"].max()) <= da.I_LIM_MAX_A + 1e-6, typ
+    assert bool((a.laws["hip"].p["i_lim"] == torch.tensor(da.I_LIM_MAX_A, dtype=a.laws["hip"].p["i_lim"].dtype)).any())
     c = _duty(seed=4)
     c.reset(t, torch.arange(N))
     assert not torch.equal(a.laws["hip"].p["v_max"], c.laws["hip"].p["v_max"])

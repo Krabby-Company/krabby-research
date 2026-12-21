@@ -1,0 +1,12 @@
+nominal pins 0.0 -21.0 4.74 0.0
+belly stand 0.50-0.94 m: nominal lever 94-120 mm, rod 450-550 mm
+   pin-draw corners (u 1.25, d 1.5, r 0.5 in, phase 5 deg): least lever 69 mm (range to 108) at corner (1, -1, -1, -1), rod 486-570 mm
+   measured mount 12-18: lever 99-120 mm, rod 446-547 mm
+table rise 0.68-0.87 m (22.5-24 in table, legs from h-2in, rise 2-4 in): nominal lever 117-120 mm, rod 493-536 mm
+   pin-draw corners (u 1.25, d 1.5, r 0.5 in, phase 5 deg): least lever 98 mm (range to 108) at corner (1, -1, -1, -1), rod 520-557 mm
+   measured mount 12-18: lever 118-120 mm, rod 491-533 mm
+whole feasible map 0.50-1.345 m: nominal lever 74-120 mm, rod 450-623 mm
+   pin-draw corners (u 1.25, d 1.5, r 0.5 in, phase 5 deg): least lever 55 mm (range to 108) at corner (-1, 1, -1, 1), rod 435-586 mm
+   measured mount 12-18: lever 70-120 mm, rod 446-618 mm
+nominal lever < 45 mm from rod 643.2 mm, hip deg 63.25262586543372
+sim hip limits deg (-48.71321819547538, 74.0425842212274) feasible h top hip deg 44.07328138236422 rod 0.6231771001999109

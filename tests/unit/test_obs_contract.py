@@ -50,6 +50,8 @@ OMNI_KNOBS_PY = OMNI / "config" / "crab_hex" / "omni_knobs.py"
 RUN_CANDIDATES_PY = OMNI / "experiments" / "tools" / "run_candidates.py"
 JSON_PATH = REPO / "firmware" / "stm" / "obs_contract.json"
 BOARD_PINS_C = REPO / "firmware" / "stm" / "board" / "board_pins_stm32.c"
+CONFIG_C = REPO / "firmware" / "stm" / "core" / "config.c"
+CONFIG_H = REPO / "firmware" / "stm" / "core" / "config.h"
 SLA08_USD = REPO / "assets" / "variants" / "crab_simple__splay15_axis2p5in_body194lb_hw1124sla08.usda"
 
 
@@ -838,11 +840,15 @@ def test_the_calibration_carries_the_maps_own_pins_and_crank_and_every_motors_vr
 
 def test_the_calibrations_vref_is_one_the_board_can_set():
     # review round 1: the calibration's VREF was i_lim / 3.3 mA per mV, above what the board sets for 15% of PR B's hip
-    # draws (i_lim to 12 A). The board takes code = (mV * 4096 * 101 + 165000) / 330000 up to 4095: 3266 mV
+    # draws (i_lim to 12 A). P6b PR 3: the ceiling is the config's, not the DAC's. leg_config_valid refuses a motor
+    # page's current_vref_mv (field 4) over 3000 mV on every load and write; the DAC write would take up to 3266 mV
+    # (code = (mV * 4096 * 101 + 165000) / 330000 up to 4095), a bound the config never reaches. Was 3266 mV here.
+    cfg_c, cfg_h = CONFIG_C.read_text(), CONFIG_H.read_text()
+    assert "#define LEG_CFG_CURRENT_VREF_MV 4u" in cfg_h and "c[i][4] < 1 || c[i][4] > 3000" in cfg_c
     src = BOARD_PINS_C.read_text()
     assert "((uint32_t)vref_mv * 4096U * 101U + 165000U) / (3300U * 100U)" in src and "if (code > 4095U)" in src
     code = lambda mv: (int(mv) * 4096 * 101 + 165000) // (3300 * 100)  # noqa: E731
-    assert code(co.VREF_MAX_MV) <= 4095 < code(co.VREF_MAX_MV + 1)
+    assert co.VREF_MAX_MV == da.VREF_MAX_MV == 3000.0 and code(co.VREF_MAX_MV) <= 4095
     s, term = _sampler(n=4, seed=4)
     i_lim = torch.linspace(8.0, 12.0, 24).reshape(4, 6)                   # PR B's hip i_lim band, 10 A +- 20%
     term._duty.laws["hip"].p["i_lim"] = i_lim                             # the stand-in's laws share one dict

@@ -1,0 +1,8 @@
+arms mm: hip 116.7 knee 72.2
+hip SLA08 I 0.05: t63 main 70 ms, now 45 ms (drawn t_ramp 20 ms + wake 4)
+hip SLA08 I 0.2: t63 main 70 ms, now 45 ms (drawn t_ramp 20 ms + wake 4)
+hip SLA08 I 1.0: t63 main 80 ms, now 55 ms (drawn t_ramp 20 ms + wake 4)
+knee YH8 I 0.05: t63 main 25 ms, now 25 ms (drawn t_ramp 20 ms + wake 4)
+knee YH8 I 0.2: t63 main 25 ms, now 25 ms (drawn t_ramp 20 ms + wake 4)
+knee YH8 I 1.0: t63 main 25 ms, now 25 ms (drawn t_ramp 20 ms + wake 4)
+yaw t63 40 ms (drawn t_ramp 50 ms + wake 4)
