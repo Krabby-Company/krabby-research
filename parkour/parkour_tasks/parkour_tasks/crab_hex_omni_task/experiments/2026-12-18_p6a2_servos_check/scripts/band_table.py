@@ -67,40 +67,52 @@ RIPPLE_NOTE = ("The modelled current carries a known sim artifact (P6b PR 3, F2,
                "probe, period-2 amplitude of the true current p99 100 mA hip / 130 mA knee, so about 32 / 41 mA in "
                "STATUS). G1's statistics average over whole pulses and strokes.")
 
-#: SLA08 slop PR (2026-12-20): the provisional SLA08 slop bands, as the slop knobs the check arms. The leg-slop
-#: campaign's ranges (``2026-11-30_leg_slop/results/slop_centres.md``, "The draw spec"; PLAY in rod-pin mm since its
-#: S2-a), i.e. run 8's stiffness widened (no SLA08 sag log, Nick 12-18). No HOME_HIP (refused on the SLA08 plant: the
-#: pot is absolute, PR C's contract draws its calibration error) and no slew-gate parts (duty refuses them).
-SLOP_ENV = {"KRABBY_DR_SLOP_KV": "2500:10000", "KRABBY_DR_SLOP_RATIO": f"{1 / 3!r}:3",
-            "KRABBY_DR_SLOP_ZETA": "0.1:1", "KRABBY_DR_SLOP_PLAY": "0:7", "KRABBY_DR_SLOP_YAW": "15:40",
-            "KRABBY_DR_SLOP_HOME_KNEE": "0:20", "KRABBY_DR_SLOP_TOE": "0:5.5"}
-#: Their centres (the check's centre robot): the draw spec's (kv, ratio, zeta, yaw, toe), PLAY's midpoint (the spec's
-#: play is in toe inches), no knee home error.
-SLOP_CENTRE = {"kv": 5000.0, "ratio": 1.0, "zeta": 0.5, "play_mm": 3.5, "yaw_counts": 27.0, "home_knee_counts": 0.0,
-               "toe_in": 2.9516666666666667}
-SLOP_WHAT = {"kv": ("series spring, vertical-equivalent [N/m]", "log-uniform, per env and leg",
-                    "run 8's secant 4494-5593 N/m, about 2x either side; above the 2291 N/m stance floor"),
+#: P6b PR 2 (2026-12-21): the SLA08 slop bands, as the slop knobs the check arms. ``lo:hi:S``: one common value per robot
+#: over ``lo:hi``, each leg within ``S`` of it (KV: a factor). Sources: the construction check
+#: (``plans/orin-stand-net/P6-duty-retrain/SLA08-SLOP-BANDS-CONSTRUCTION-CHECK.md``, "check" below) for what the build
+#: implies, the leg-slop campaign (``2026-11-30_leg_slop/results/slop_centres.md``) for the ranges it left alone. No
+#: HOME_HIP (refused on the SLA08 plant: the pot is absolute, PR C's contract draws its calibration error) and no
+#: slew-gate parts (duty refuses them).
+SLOP_ENV = {"KRABBY_DR_SLOP_KV": "1500:25000:1.25", "KRABBY_DR_SLOP_RATIO": f"{1 / 3!r}:3",
+            "KRABBY_DR_SLOP_ZETA": "0.03:1", "KRABBY_DR_SLOP_PLAY": "0:7:1", "KRABBY_DR_SLOP_YAW": "15:40",
+            "KRABBY_DR_SLOP_HOME_KNEE": "0:20", "KRABBY_DR_SLOP_TOE": "0:3:1.5"}
+#: Their centres (the check's centre robot): KV the likely 4-9 kN/m's geometric middle, PLAY's and TOE's midpoints, the
+#: campaign's ratio, zeta and yaw, no knee linkage error.
+SLOP_CENTRE = {"kv": 6000.0, "ratio": 1.0, "zeta": 0.5, "play_mm": 3.5, "yaw_counts": 27.0, "home_knee_counts": 0.0,
+               "toe_in": 1.5}
+SLOP_WHAT = {"kv": ("series spring's elastic part, vertical-equivalent [N/m]",
+                    "common per env, triangular in log about 6.1 kN/m; each leg x or / up to 1.25, log-uniform, held "
+                    "inside the band",
+                    "check: bolts rocking and bearing in the plywood holes, 1.5-25 kN/m, likely 4-9; lash take-up is "
+                    "PLAY's alone. The 1.25 is a stand-in (no figure for how alike the legs are)"),
              "ratio": ("knee / hip rod-axial stiffness", "log-uniform, per env and leg",
-                       "covers the SLA08 rod's unknown stiffness (~1.4x shift at equal toe stiffness)"),
-             "zeta": ("damping ratio", "uniform, per env and joint", "the campaign's range"),
-             "play_mm": ("rod-pin lash, full width [mm]", "uniform, per env and joint",
-                         "S2-a's 0-7 mm; half band = 0.5 lash / the NOMINAL rod arm (not the drawn pins')"),
-             "yaw_counts": ("yaw backlash, full width [counts]", "uniform, per env and leg", "the campaign's range"),
-             "home_knee_counts": ("knee home offset [counts]", "magnitude uniform, random sign, per env and leg",
-                                  "the campaign's +-20; no hip home on the SLA08 (absolute pot)"),
-             "toe_in": ("toe hangs lower [in]", "uniform, per env and leg", "the campaign's range")}
+                       "campaign: covers the SLA08 rod's unknown stiffness; check: consistent (0.5-2)"),
+             "zeta": ("damping ratio", "uniform, per env and joint",
+                      "low end 0.03 from the check (0.03-0.3 at the joint); the top is the campaign's"),
+             "play_mm": ("rod-pin lash, full width [mm]",
+                         "common per env, uniform; each joint within 1 mm of it, uniform, held inside the band",
+                         "campaign S2-a's 0-7 mm; check: 1-5 mm typical, to 8 worn. The 1 mm is a stand-in. Half band = "
+                         "0.5 lash / the NOMINAL rod arm (not the drawn pins')"),
+             "yaw_counts": ("yaw backlash, full width [counts]", "uniform, per env and leg",
+                            "campaign; check: consistent (10-50)"),
+             "home_knee_counts": ("knee linkage error [counts of rod]", "magnitude uniform, random sign, per env and leg",
+                                  "check: +-3-5 mm of linkage error (20 counts is 3.75 mm); homing itself repeats to "
+                                  "+-0.5 mm. No hip twin on the SLA08 (absolute pot)"),
+             "toe_in": ("toe hangs lower [in]",
+                        "common per env, uniform; each leg within 1.5 in of it, uniform (so a leg spans -1.5 to 4.5)",
+                        "check: common 0-3 in, per leg +-1 to 1.5 (the wide end taken)")}
 
 
 def slop_bands(env=None):
     """``{spec key: (centre, lo, hi)}`` of the armed knobs in ``env`` (default :data:`SLOP_ENV`), parsed by the slop
-    knobs (signed for the knee home); a centre outside its range (a control run's fixed value) is the range's low end."""
+    knobs (signed for the knee home; a common band's own range, without its per-leg spread); a centre outside its range (a control run's fixed value) is the range's low end."""
     sk = _load(SLOP_KNOBS, "_bt_slop_knobs")
     spec = sk.slop_spec(sk.parse_slop_knobs(dict(SLOP_ENV if env is None else env)))
     out = {}
     for key, c in SLOP_CENTRE.items():
         if spec[key] is None:
             continue
-        lo, hi = spec[key]
+        lo, hi = spec[key][:2]
         if key == "home_knee_counts":
             lo = -hi
         out[key] = (c if lo <= c <= hi else lo, lo, hi)
@@ -132,10 +144,14 @@ def rows():
     joint_of = {"sla08": "hip (SLA08)", "yh8": "knee (YH8; also hip on the legacy / hw1124 plants)",
                 "z5d120": "yaw (Z5D120, at the cam)"}
     units = {"v_max": "m/s (rad/s yaw)", "f_stall": "N (N.m yaw)", "k_f": "N/A", "i_idle": "A", "i_lim": "A",
-             "f_hold": "N", "creep": "m/s per N past the hold", "creep_p": "chance a robot creeps"}
+             "f_hold": "N", "creep": "m/s per N past the hold", "creep_p": "chance a robot creeps",
+             "f_hold_likely": "N; centre: the share of hips drawn inside"}
     for motor, pri in da.MOTOR_PRIORS.items():
         for name, (c, lo, hi, src) in pri.items():
-            shape = "Bernoulli" if name == "creep_p" else "triangular, per env and joint"
+            shape = {"creep_p": "Bernoulli", "f_hold_likely": "f_hold's draw: uniform inside, per env and joint"}.get(
+                name, "triangular, per env and joint")
+            if name == "f_hold" and "f_hold_likely" in pri:
+                shape = "piecewise uniform (f_hold_likely, next row), per env and joint"
             out.append(("motor law", f"{joint_of[motor]}: {name} [{units.get(name, '')}]", c, lo, hi, shape, src,
                         PILOT.get((motor, name), "")))
     for role, pri in da.ROLE_PRIORS.items():
@@ -166,11 +182,12 @@ def rows():
                "r_in": "PR A (~10% of 4.74 in; the knee lever came out 1.76 in off CAD); not measured",
                "phase_deg": "PR A (the measured leg's fit put its hip pin 3.2 deg off the femur axis); not measured"}[key]
         out.append(("hip pins (SLA08 plant)", f"body/femur pin offset {key}", 0.0, -half, half,
-                    "uniform, per env and leg", src, PILOT.get(("pins", key), "")))
+                    "common per env, uniform; each leg within 1/8 in more" + (" of arc" if key == "phase_deg" else "")
+                    + ", uniform", src + f"; per leg {hp.LEG_HALF_IN:g} in: plates cut from one file (P6b PR 2)",
+                    PILOT.get(("pins", key), "")))
     for key, (c, lo, hi) in slop_bands().items():
         what, shape, src = SLOP_WHAT[key]
-        out.append(("leg slop (SLA08 plant, provisional)", what, c, lo, hi, shape,
-                    "the leg-slop campaign's draw spec (slop_centres.md); " + src, ""))
+        out.append(("leg slop (SLA08 plant)", what, c, lo, hi, shape, src, ""))
     contract = json.loads(CONTRACT.read_text())
 
     def walk(node, path):
@@ -209,9 +226,9 @@ def main():
              "P6b replaces the numbers and owns G1. Nick 12-18, after the pilot: keep sn3's pass numbers; the SLA08 "
              "stall band's low end 700 N (was 450); the knee VREF band stays 1000-3000 mV. `pilot?`: yes = the "
              "pilot reads it directly, maybe = the pilot's result bears on it.", "",
-             "Leg slop on the SLA08 plant (the SLA08 slop PR, 2026-12-20): the leg-slop campaign's ranges, run 8's "
-             "stiffness widened (no SLA08 sag log, Nick 12-18), drawn through the slop knobs (`SLOP_ENV`); no hip "
-             "home offset and no slew-gate parts. #52's rigid-leg check ran without them.", "",
+             "Leg slop on the SLA08 plant (P6b PR 2, 2026-12-21): the construction check's bands (`SLOP_ENV`). Stiffness, "
+             "lash, toe drop and the hip pins each draw one common value per robot and a small per-leg spread about it; "
+             "`low` and `high` are the common value's. No hip home offset and no slew-gate parts.", "",
              RIPPLE_NOTE, "",
              "Current limits: every drawn `i_lim` is capped at the board's 9.9 A (3000 mV, `leg_config_valid`; P6b PR "
              "3, Nick 12-20), so the SLA08's 8-12 A band draws at most 9.9 A. `read_scale` stays 1-3, centre 2.", "",

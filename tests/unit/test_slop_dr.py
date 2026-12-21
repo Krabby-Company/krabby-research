@@ -405,6 +405,9 @@ def test_the_gate_takes_a_per_env_max_step():
     {"zeta": [0.5, 2.5], "kv": [1.0, 2.0], "ratio": [1.0, 1.0]},
     {"toe_in": [float("nan"), 1.0]},
     {"toe_in": [0.0]},
+    {"toe_in": [0.0, 3.0, -1.0]},                                                  # the per-leg spread
+    {"kv": [1500.0, 25000.0, 0.8], "ratio": [1.0, 1.0], "zeta": [0.5, 0.5]},       # a factor, >= 1
+    {"yaw_counts": [15.0, 40.0, 5.0]},                                             # no spread on this one
     {"rod_obs": 1},
     {},                                                                            # arms nothing
 ])
@@ -501,7 +504,7 @@ def test_reset_redraws_only_the_reset_envs():
 
 
 def test_ranges_are_honoured():
-    s = _slop(n=4096, seed=3)
+    every = s = _slop(n=4096, seed=3)
     s.reset(None, None)
     assert 2500 - 1e-3 <= float(s.kv.min()) and float(s.kv.max()) <= 10000 + 1e-3
     assert float(s.ratio.min()) >= 1 / 3 - 1e-6 and float(s.ratio.max()) <= 3 + 1e-6
@@ -520,6 +523,21 @@ def test_ranges_are_honoured():
     one = _slop(_spec(deadzone_counts=[12.0, 12.0], ramp_s=[0.5, 0.5]), n=3)
     one.reset(None, None)
     assert float(one.delay[0].abs().max()) == 0.0 and torch.all(one.dz_counts[1] == 12.0)
+    # P6b PR 2: a per-leg spread draws one common value per robot and puts every leg near it
+    s = _slop(_spec(kv=[1500.0, 25000.0, 1.25], ratio=[1 / 3, 3.0], zeta=[0.1, 1.0], play_mm=[0.0, 7.0, 1.0],
+                    toe_in=[0.0, 3.0, 1.5]), n=4096, seed=3)
+    s.reset(None, None)
+    assert torch.equal(s.ratio, every.ratio) and torch.equal(s.zeta[1], every.zeta[1])       # no other knob's draws moved
+    logk, toe, play = torch.log(s.kv.double()), s.toe_in.double(), torch.cat(s.play_mm, dim=1).double()
+    for x, spread, lo, hi, common_std in ((logk, math.log(1.25), math.log(1500), math.log(25000), math.log(50 / 3) / 24 ** 0.5),
+                                          (toe, 1.5, -1.5, 4.5, 3 / 12 ** 0.5), (play, 1.0, 0.0, 7.0, 7 / 12 ** 0.5)):
+        across = (x.max(dim=1).values - x.min(dim=1).values)
+        assert float(across.max()) <= 2 * spread + 1e-5 and float(across.median()) > spread             # legs differ, a little
+        assert float(x.min()) >= lo - 1e-5 and float(x.max()) <= hi + 1e-5
+        assert float(x.mean(dim=1).std()) == pytest.approx(common_std, rel=0.15)                         # robots differ, a lot
+    assert float(toe.min()) < -1.0                                                  # a leg may hang higher than the robot's own 0
+    share = ((logk.mean(dim=1).exp() > 4000) & (logk.mean(dim=1).exp() < 9000)).double().mean()
+    assert float(share) == pytest.approx(0.49, abs=0.04)                            # the robots inside the likely 4-9 kN/m
 
 
 def test_gains_are_per_leg_by_name():
@@ -820,7 +838,7 @@ def test_build_refuses_any_leg_geometry_but_the_measured_legs():
                   linkage=linkage, geometry="legacy")
 
 
-@pytest.mark.parametrize("mount", ["hip_plate", "femur"])
+@pytest.mark.parametrize("mount", ["femur"])                  # the only mount the pin draws' plant has (P6b PR 2)
 def test_with_drawn_hip_pins_a_resync_round_trips_each_envs_live_pose_through_its_own_pins(mount):
     """SLA08 slop PR: with the P6a2 pin draws on, the re-sync's encoder rods, the encoder angles it will give and the
     physical targets all go through each env's drawn pins, so the action term's target from the re-synced rod (through

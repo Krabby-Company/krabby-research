@@ -7,16 +7,19 @@ config dump is byte-identical to one built before this module existed.
 =================================  ===============================================================================
 variable                           effect
 =================================  ===============================================================================
-``KRABBY_DR_HIP_PINS=1``           ``actions.joint_pos.hip_pin_dr = DEFAULT_HALF_WIDTHS``: per env and leg, at every
-(or ``default``)                   env reset, the hip rod's body pin moves by U(-u, u) outboard and U(-d, d) down
-                                   (in), its femur pin's radius by U(-r, r) (in) and its phase by U(-p, p) (deg)
-                                   (``crab_hex_forward_task/mdp/hip_pin_dr.py``)
+``KRABBY_DR_HIP_PINS=1``           ``actions.joint_pos.hip_pin_dr = DEFAULT_HALF_WIDTHS``: per env, at every env
+(or ``default``)                   reset, all six hip rods' body pins move by one U(-u, u) outboard and one U(-d, d)
+                                   down (in), their femur pins' radius by one U(-r, r) (in) and phase by one U(-p, p)
+                                   (deg), and each leg's by up to 1/8 in more
+                                   (``crab_hex_forward_task/mdp/hip_pin_dr.py``, ``LEG_HALF_IN``)
 ``KRABBY_DR_HIP_PINS=U:D:R:P``     the same with these half-widths (in, in, in, deg; each >= 0, at most
                                    :data:`HALF_WIDTH_MAX`)
 =================================  ===============================================================================
 
 The default widths (PROVISIONAL: P6b sets the bands) are wide on purpose -- the pins come from the 2026-08-20 CAD
-estimate, and the one mount measured on the robot (P6a2 step 5a, 12-18, front-right leg) sits off them:
+estimate, and the one mount measured on the robot (P6a2 step 5a, 12-18, front-right leg) sits off them. They are the
+robot's: how far the as-built mounts may sit from the CAD, the same on all six legs (P6b PR 2, 2026-12-21, from the
+construction check; until then each leg drew the whole width alone, so a robot's six hips spread p50 29 deg):
 
 * body pin u +-1.25 in (P6a2 PR D; PR A's 1.0 in): the plate hole is on the CAD mid-line; the measured body pin is
   1.06 in inboard of it (CAD hole 0.54 in), so the band covers it (Nick 12-18: "leave it and just make sure the
@@ -31,10 +34,10 @@ estimate, and the one mount measured on the robot (P6a2 step 5a, 12-18, front-ri
 At the corners of these widths the hip map stays on its monotone branch at both USD stops (>= 3 deg from dead centre) and
 the rod window stays >= 120 mm: ``hip_pin_dr`` checks that at build and refuses a width that breaks it.
 
-What they cost (2026-12-18, 4096 draws at PR A's u +-1.0 in; u alone is the smallest part): the policy's nominal
-command for a mid-stroke rod (550 mm) lands the drawn hip p50 9 deg, p95 20 deg, max 29 deg off (d alone: p95 18 deg;
-u 3, r 1.5, phase 5), and a robot's six hips spread p50 29 deg. Most of d is a constant angle offset that a hip calibration at a known pose would remove; whether the draw models
-the robot before or after that calibration is P6b's call.
+What they cost (2026-12-21, 4096 draws): the policy's nominal command for a mid-stroke rod (550 mm) lands the drawn hip
+p50 9 deg, p95 20 deg, max 31 deg off, about as before, and a robot's six hips spread p50 3 deg, p95 5 deg (29 deg at the
+median when each leg drew alone). Most of d is a constant angle offset that a hip calibration at a known pose would
+remove; whether the draw models the robot before or after that calibration is P6b's call.
 
 Only plant ``A15+B_hw1124_sla08`` takes the draw (the action term refuses any other leg geometry). Any OTHER
 ``KRABBY_DR_HIP_PIN*`` name in the environment is refused (a typo would otherwise run the nominal pins).
@@ -136,5 +139,5 @@ def apply_pin_knobs(cfg, environ=None) -> dict:
     spec = dict(armed[HIP_PINS_VAR])
     setattr(action, HIP_PIN_DR_ATTR, spec)
     print(f"[KNOB] {HIP_PINS_VAR}={str(env.get(HIP_PINS_VAR)).strip()} -> actions.joint_pos.{HIP_PIN_DR_ATTR} = {spec} "
-          "(per-env, per-leg SLA08 hip pin offsets U(-w, w) redrawn at each env reset)", flush=True)
+          "(per-env SLA08 hip pin offsets U(-w, w), all six legs within 1/8 in, redrawn at each env reset)", flush=True)
     return armed

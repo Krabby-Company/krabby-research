@@ -107,8 +107,12 @@ def test_motor_priors_follow_the_labels():
     assert v_max * (1.0 - 200.0 / fs) == pytest.approx(0.100)                     # the centre line: the label's point
     assert p["i_lim"][0] == 10.0
     assert p["k_f"][0] * (p["i_lim"][0] - p["i_idle"][0]) == pytest.approx(fs)    # 10 A taken as the stall current
-    # holding at duty 0: centred above the six-foot static stance load (425-460 N), a tail to 0 (it may creep)
-    assert p["f_hold"][0] > 460.0 and p["f_hold"][1] == 0.0 and p["creep"][2] > 0.0 and p["creep_p"][0] > 0.0
+    # holding at duty 0: centred in the construction check's likely 150-600 N (P6b PR 2), a tail to 0 (it may creep)
+    assert p["f_hold"][1:3] == (0.0, 2000.0) and p["creep"][2] > 0.0 and p["creep_p"][0] > 0.0
+    assert p["f_hold_likely"][1:3] == (150.0, 600.0) and 150.0 < p["f_hold"][0] < 600.0
+    hold = da.likely_range(torch.linspace(0.0, 1.0, 1001, dtype=torch.float64), 0.0, 2000.0, *p["f_hold_likely"][:3])
+    assert float(hold[0]) == 0.0 and float(hold[-1]) == pytest.approx(2000.0) and bool((hold.diff() > 0).all())
+    assert float(((hold >= 150.0) & (hold <= 600.0)).double().mean()) == pytest.approx(0.7, abs=0.002)
     # the old 2000 N variant's figures are gone
     assert p["i_idle"][0] != 1.8 and p["v_max"][0] != pytest.approx(0.035)
     k_f, i0 = p["k_f"][0], p["i_idle"][0]
@@ -131,10 +135,10 @@ def test_motor_priors_follow_the_labels():
     assert z["i_lim"][0] == 7.0 and z["v_max"][0] == pytest.approx(1.2 * math.pi)
     assert z["k_f"][0] * (z["i_lim"][0] - z["i_idle"][0]) == pytest.approx(20.0)
     for pri in (p, y, z):
-        assert set(pri) == set(da.LAW_PARAMS) | {"creep_p"}
+        assert set(pri) == set(da.LAW_PARAMS) | {"creep_p"} | ({"f_hold_likely"} if pri is p else set())
         for name, (centre, lo, hi, src) in pri.items():
             assert isinstance(src, str) and src, name
-            if name != "creep_p":
+            if name not in ("creep_p", "f_hold_likely"):
                 assert lo <= centre <= hi, name
         assert 0.0 <= pri["creep_p"][0] <= 1.0
     assert p["dead_band"][2] >= 0.12                                                 # the yaw test's ~0.12 is inside

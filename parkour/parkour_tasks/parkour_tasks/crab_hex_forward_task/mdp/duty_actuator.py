@@ -172,17 +172,23 @@ def _sla08() -> dict:
                                      "0.2-2 A (the old 1.8 A was the nonexistent 2000 N variant's)"),
         "i_lim": (i_max, 0.8 * i_max, 1.2 * i_max, f"{src}; the label's max current, the VREF limit's centre; each "
                                                    "draw capped at the board's 9.9 A (3000 mV, I_LIM_MAX_A)"),
-        "f_hold": (600.0, 0.0, 2000.0, "holding a pose at duty 0, not driving: the robot stood on these SLA08 hips "
+        "f_hold": (375.0, 0.0, 2000.0, "holding a pose at duty 0, not driving: the robot stood on these SLA08 hips "
                                        "before the 11-16 swap (Nick 12-18; powered or at rest unknown), and the YH8 "
                                        "hips' passive six-leg stand did not back-drive (11-26, memory "
                                        "robot-measured-2026-11-24.md). The six-foot static hip rod load depends on "
                                        "the toe shear: 731-751 N at zero shear (PR #43's statics, 159 kg), 1.70-1.79 "
                                        "kN in PR #43's position-mode Isaac settle (outboard shear about 0.5 of the "
                                        "foot load); this duty mode's hold on the SLA08 plant read 0.31-0.76 kN per "
-                                       "hip (p10-p90, centre draws; review round 1). Centre 600 N is a stand-in, not "
-                                       "above the stance load: a creeping hip backs off until the legs share the "
-                                       "load at the holds. The band keeps a tail to 0 (a 100 mm/s screw may creep), "
-                                       "top 2000 N; the 2800 N self-lock was the nonexistent 2000 N variant's"),
+                                       "hip (p10-p90, centre draws; review round 1). Weighted to 150-600 N (f_hold_"
+                                       "likely; P6b PR 2, the construction check, an estimate): a 200 N, 100 mm/s "
+                                       "screw is unlikely to self-lock under 650-785 N of stance load, so a creeping "
+                                       "hip backs off until the legs share the load at the holds. Centre 375 N, that "
+                                       "range's middle (was 600 N, the whole band triangular about it). The band keeps "
+                                       "a tail to 0, top 2000 N; the 2800 N self-lock was the nonexistent 2000 N "
+                                       "variant's"),
+        "f_hold_likely": (0.7, 150.0, 600.0, "70 % of hips hold 150-600 N, uniform; 15 % less and 15 % more, uniform "
+                                             "out to the band's ends. The share is a stand-in; the range is the "
+                                             "construction check's (P6b PR 2, 2026-12-21)"),
         "creep": (5e-6, 0.0, 5e-5, "stand-in for a possibly backdrivable screw: 5 mm/s per kN past the hold at the "
                                    "centre, 50 at the top"),
         "creep_p": (0.5, None, None, "stand-in, as the YH8: half the robots never creep"),
@@ -243,7 +249,8 @@ def _z5d120() -> dict:
 #: A rod that never creeps holds any force.
 NO_CREEP_HOLD = 1.0e12
 #: The motor priors, ``{motor: {param: (centre, lo, hi, source)}}`` (``creep_p``: the chance a drawn robot creeps at
-#: all; the rest never do).
+#: all; the rest never do; ``f_hold_likely``, the SLA08's only: its hold's draw, ``(share, lo, hi, source)`` of the
+#: likely range, :func:`likely_range`).
 MOTOR_PRIORS = {"sla08": _sla08(), "yh8": _yh8(), "z5d120": _z5d120()}
 
 #: Per-role priors that are not the motor's datasheet: ``(centre, lo, hi, source)``.
@@ -296,7 +303,8 @@ LAW_PARAMS = ("v_max", "dead_band", "f_stall", "k_f", "i_idle", "i_lim", "f_hold
 
 def motor_priors(motor: str, role: str) -> dict:
     """``{param: (centre, lo, hi, source)}`` for one joint: a motor (:data:`MOTOR_PRIORS`, from its label) and the
-    joint's role (breakaway / coast priors, :data:`ROLE_PRIORS`), plus ``creep_p``."""
+    joint's role (breakaway / coast priors, :data:`ROLE_PRIORS`), plus ``creep_p`` (and the SLA08's
+    ``f_hold_likely``)."""
     mp = MOTOR_PRIORS[motor]
     k_f, i0, fs = mp["k_f"][0], mp["i_idle"][0], mp["f_stall"][0]
     d0 = k_f * i0 / (fs + k_f * i0)
@@ -332,6 +340,15 @@ def triangular(u: torch.Tensor, lo: float, mode: float, hi: float) -> torch.Tens
     left = lo + torch.sqrt(u * (hi - lo) * (mode - lo))
     right = hi - torch.sqrt((1.0 - u) * (hi - lo) * (hi - mode))
     return torch.where(u < c, left, right)
+
+
+def likely_range(u: torch.Tensor, lo: float, hi: float, share: float, a: float, b: float) -> torch.Tensor:
+    """Inverse CDF, for uniforms ``u``, of a draw on ``[lo, hi]`` that lands uniformly in its likely range ``[a, b]``
+    with chance ``share``, and as often below it as above it, uniformly out to ``lo`` and ``hi``."""
+    tail = 0.5 * (1.0 - share)
+    x = a + (b - a) * (u - tail) / share
+    x = torch.where(u < tail, lo + (a - lo) * u / tail, x)
+    return torch.where(u > 1.0 - tail, b + (hi - b) * (u - (1.0 - tail)) / tail, x)
 
 
 # ------------------------------------------------------------------------------------------------ the law
@@ -676,6 +693,8 @@ class DutyActuator:
                 centre, lo, hi, _ = self.priors[typ][name]
                 idx = [col[(typ, name, leg)] for leg in range(self.n_legs)]
                 vals = triangular(u[:, idx], lo, centre, hi)
+                if name == "f_hold" and "f_hold_likely" in self.priors[typ]:
+                    vals = likely_range(u[:, idx], lo, hi, *self.priors[typ]["f_hold_likely"][:3])
                 if name == "i_lim":
                     vals = vals.clamp(max=I_LIM_MAX_A)                  # the most the board can set
                 if name == "creep":

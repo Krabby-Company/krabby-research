@@ -386,7 +386,7 @@ res["global_rng_untouched"] = bool(torch.equal(g0, torch.random.get_rng_state())
 res["same_seed_same_draw"] = bool(all(torch.equal(x, y) for x, y in zip(a.pins, b.pins)))
 off = a.offsets
 res["offset_absmax"] = [float(off[:, i:i + 6].abs().max()) for i in (0, 6, 12, 18)]
-res["offset_spread"] = [float(off[:, i:i + 6].std()) for i in (0, 6, 12, 18)]
+res["leg_spread"] = [float((off[:, i:i + 6].max(1).values - off[:, i:i + 6].min(1).values).max()) for i in (0, 6, 12, 18)]
 res["pins_match_offsets"] = float(max((a.pins.anchor_u - (nominal[0] + off[:, 0:6] * 0.0254)).abs().max(),
                                       (a.pins.anchor_d - (nominal[1] + off[:, 6:12] * 0.0254)).abs().max(),
                                       (a.pins.radius - (nominal[2] + off[:, 12:18] * 0.0254)).abs().max(),
@@ -492,9 +492,12 @@ def test_pinned_maps_round_trip_and_their_lever_is_the_derivative(dr):
 
 def test_the_draws(dr):
     assert dr["nominal_before_reset"] and dr["global_rng_untouched"] and dr["same_seed_same_draw"]
-    for got, half in zip(dr["offset_absmax"], (1.0, 1.5, 0.5, 5.0)):
-        assert 0.8 * half < got <= half + 1e-6                                  # wide, and inside the half-width
-    assert all(s > 0 for s in dr["offset_spread"]) and dr["pins_match_offsets"] < 1e-6
+    # P6b PR 2: one common offset per robot over the half-width, each leg within 1/8 in of it (1.5 deg for the phase)
+    for got, across, half, leg in zip(dr["offset_absmax"], dr["leg_spread"], (1.0, 1.5, 0.5, 5.0),
+                                      (0.125, 0.125, 0.125, 1.511)):
+        assert 0.8 * half < got <= half + leg + 1e-6                            # wide, and inside the half-width
+        assert leg < across <= 2 * leg + 1e-6                                   # the legs differ, by no more than that
+    assert dr["pins_match_offsets"] < 1e-6
     lo_min, lo_max, hi_min, hi_max, span_min = dr["window"]
     assert 0.45 - 1e-7 <= lo_min <= lo_max < hi_min <= hi_max <= 0.65 + 1e-7 and span_min > 0.12
     assert dr["window_is_stops"] < 1e-6
