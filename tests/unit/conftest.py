@@ -21,6 +21,8 @@ children; ``test_crab_hex_omni_gate.py``'s env check ignores ambient ``PYTHON*``
 pass through unchanged (39662c26), and its fixture logs are tracked (``tests/unit/fixtures/.gitignore``
 re-includes ``*.log``, 18b52d3c).
 
+It also makes ``yaml.safe_load`` parse with libyaml (below).
+
 For hand-run tools from a worktree, export the same paths::
 
     export PYTHONPATH="$PWD/parkour/parkour_tasks:$PWD/parkour:$PWD/parkour/parkour_tasks/parkour_tasks/crab_hex_forward_task/scripts${PYTHONPATH:+:$PYTHONPATH}"
@@ -33,6 +35,17 @@ import sys
 from pathlib import Path
 
 import pytest
+
+try:
+    import yaml
+except ImportError:  # the firmware CI job runs tests/unit/firmware without PyYAML
+    yaml = None
+
+# The suite parses large tracked YAML files hundreds of times, and libyaml is about ten times faster than PyYAML's own
+# parser, with the same data on every tracked YAML file. Loads only: generated files are compared byte for byte, so
+# dumps keep PyYAML's own writer. A test's subprocesses are unaffected.
+if yaml is not None and yaml.__with_libyaml__:
+    yaml.safe_load = lambda stream: yaml.load(stream, Loader=yaml.CSafeLoader)
 
 ROOT = Path(__file__).resolve().parents[2]
 _PARKOUR = ROOT / "parkour"
