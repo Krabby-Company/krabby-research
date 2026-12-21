@@ -635,6 +635,7 @@ class DutyActuator:
         self.laws = {}
         for typ in TYPES:
             params = centre_params(self.priors[typ], shape, device=device)
+            params["i_lim"] = params["i_lim"].clamp(max=I_LIM_MAX_A)        # an undrawn robot too (the SLA08's 10 A)
             self.laws[typ] = DutyLaw(params, travel_limits=typ != "yaw")
         self.duty_cap = torch.ones((self.num_envs, len(TYPES)), device=device)
         self.delay_s = torch.zeros((self.num_envs,), device=device)

@@ -41,11 +41,18 @@ PILOT = {("sla08", "f_stall"): "yes", ("sla08", "k_f"): "yes", ("sla08", "i_lim"
 #: tests' ``_pd_plant`` and a single-joint copy of it): (value, low, high, source). No robot log resolves a rise this
 #: short (P3a sitting 1's SLA08 start is about 0.25 s, its breakaway).
 EFFECTIVE_T63 = {
-    "hip": (0.045, 0.045, 0.18, "SLA08 hip, PD 16000 / 600: 45 ms at a 117-120 mm lever, 50-65 ms at 94-114 mm, "
-                                "80-115 ms at 66-81 mm, 180 ms at 51 mm (hw_2026_11_24_sla08's window, rod 450-640 mm); "
-                                "under ~45 mm lever (rod over ~640 mm) the toy did not reach 63 %. The drawn ramp "
+    "hip": (0.045, 0.045, 0.16, "SLA08 hip, PD 16000 / 600, in the air, with the rod moving in hw_2026_11_24_sla08's "
+                                "450-650 mm window: 45 ms at a 117-120 mm lever (55 ms at 1 kg m^2; the table rise's "
+                                "levers), 45-75 ms at 94-120 mm (the belly stand's), 85-110 ms at 77 mm, 120-160 ms at "
+                                "66 mm (the whole feasible map's levers are 74-120 mm, nominal pins). Under ~45 mm "
+                                "lever needs a rod past 643 mm, outside any feasible pose (the map's longest is 623 "
+                                "mm); extending from 640 mm the rod meets the window's end before 63 %. The drawn ramp "
                                 "alone gives ~20 ms: the rest is the substep solve's coupling (#45's F1, left by Nick "
-                                "12-20). Toy, not Isaac"),
+                                "12-20). Toy, not Isaac. Loaded, in Isaac (#45's rise probe, group B: 100 mm step, "
+                                "centre parameters, 48 hip rods at full duty), the time to 63 % of each rod's own "
+                                "settled speed (about 0.3 of no-load), net of the drawn 40 ms breakaway, is p50 85 ms "
+                                "on both main and this branch (p10 / p90 60 / 105 ms main, 50 / 100 ms branch): F1's "
+                                "change does not move it"),
     "knee": (0.025, 0.025, 0.025, "YH8 knee, PD 6000 / 200, 72 mm lever: 25 ms at 0.05-1 kg m^2 (the coupling is "
                                   "negligible at the YH8's slope). Toy, not Isaac"),
     "yaw": (0.040, 0.040, 0.040, "Z5D120 at the cam: the law at no load (the cam's velocity target, no PD coupling), "

@@ -1,0 +1,18 @@
+geometry hw_2026_11_24_sla08 window 0.45 0.65
+centre {'v_max': 0.125, 'f_stall': 1000.0, 'k_f': 108.69565217391305, 'i_idle': 0.8, 'i_lim': 10.0, 'f_hold': 600.0, 'creep': 5e-06, 'dead_band': 0.08, 'read_scale': 2.0, 't_brk': 0.04, 't_ramp': 0.02, 'tau_coast': 0.05}
+rod 450 mm lever 94.2 mm | I=0.05: t63=60 ms vpk/vnl=1.00 end rod=630.7 | I=0.2: t63=65 ms vpk/vnl=1.00 end rod=630.4 | I=1.0: t63=75 ms vpk/vnl=1.00 end rod=628.6
+rod 470 mm lever 108.5 mm | I=0.05: t63=50 ms vpk/vnl=1.00 end rod=650.0 | I=0.2: t63=50 ms vpk/vnl=1.00 end rod=650.0 | I=1.0: t63=60 ms vpk/vnl=1.00 end rod=648.6
+rod 500 mm lever 118.7 mm | I=0.05: t63=45 ms vpk/vnl=1.00 end rod=650.0 | I=0.2: t63=45 ms vpk/vnl=1.00 end rod=650.0 | I=1.0: t63=55 ms vpk/vnl=1.00 end rod=650.0
+rod 520 mm lever 120.4 mm | I=0.05: t63=45 ms vpk/vnl=1.00 end rod=650.0 | I=0.2: t63=45 ms vpk/vnl=1.00 end rod=650.0 | I=1.0: t63=50 ms vpk/vnl=1.00 end rod=650.0
+rod 550 mm lever 116.7 mm | I=0.05: t63=45 ms vpk/vnl=1.00 end rod=650.0 | I=0.2: t63=45 ms vpk/vnl=1.00 end rod=650.0 | I=1.0: t63=55 ms vpk/vnl=0.99 end rod=650.0
+rod 580 mm lever 105.9 mm | I=0.05: t63=50 ms vpk/vnl=1.00 end rod=650.0 | I=0.2: t63=55 ms vpk/vnl=0.99 end rod=650.0 | I=1.0: t63=65 ms vpk/vnl=0.98 end rod=650.0
+rod 600 mm lever 94.2 mm | I=0.05: t63=60 ms vpk/vnl=0.99 end rod=650.0 | I=0.2: t63=65 ms vpk/vnl=0.98 end rod=650.0 | I=1.0: t63=75 ms vpk/vnl=0.95 end rod=650.0
+rod 610 mm lever 86.6 mm | I=0.05: t63=70 ms vpk/vnl=0.98 end rod=650.0 | I=0.2: t63=75 ms vpk/vnl=0.96 end rod=650.0 | I=1.0: t63=90 ms vpk/vnl=0.91 end rod=650.0
+rod 620 mm lever 77.4 mm | I=0.05: t63=85 ms vpk/vnl=0.93 end rod=650.0 | I=0.2: t63=90 ms vpk/vnl=0.91 end rod=650.0 | I=1.0: t63=110 ms vpk/vnl=0.84 end rod=650.0
+rod 630 mm lever 66.0 mm | I=0.05: t63=120 ms vpk/vnl=0.82 end rod=650.0 | I=0.2: t63=125 ms vpk/vnl=0.80 end rod=650.0 | I=1.0: t63=160 ms vpk/vnl=0.71 end rod=650.0
+rod 635 mm lever 59.1 mm | I=0.05: t63=155 ms vpk/vnl=0.73 end rod=650.0 | I=0.2: t63=165 ms vpk/vnl=0.70 end rod=650.0 | I=1.0: t63=never vpk/vnl=0.62 end rod=650.0
+rod 640 mm lever 51.0 mm | I=0.05: t63=never vpk/vnl=0.59 end rod=650.0 | I=0.2: t63=never vpk/vnl=0.57 end rod=650.0 | I=1.0: t63=never vpk/vnl=0.50 end rod=650.0
+rod 642 mm lever 47.3 mm | I=0.05: t63=never vpk/vnl=0.52 end rod=650.0 | I=0.2: t63=never vpk/vnl=0.50 end rod=650.0 | I=1.0: t63=never vpk/vnl=0.44 end rod=650.0
+rod 644 mm lever 43.3 mm | I=0.05: t63=never vpk/vnl=0.44 end rod=650.0 | I=0.2: t63=never vpk/vnl=0.43 end rod=650.0 | I=1.0: t63=never vpk/vnl=0.38 end rod=650.0
+rod 646 mm lever 38.7 mm | I=0.05: t63=never vpk/vnl=0.35 end rod=650.0 | I=0.2: t63=never vpk/vnl=0.34 end rod=650.0 | I=1.0: t63=never vpk/vnl=0.30 end rod=650.0
+rod 648 mm lever 33.5 mm | I=0.05: t63=never vpk/vnl=0.23 end rod=650.0 | I=0.2: t63=never vpk/vnl=0.22 end rod=650.0 | I=1.0: t63=never vpk/vnl=0.20 end rod=650.0

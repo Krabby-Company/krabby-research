@@ -156,8 +156,9 @@ def test_the_yaw_band_holds_the_12_17_pulses_inside_its_draws():
     law = da.DutyLaw(params, travel_limits=False)
     counts = torch.zeros(n, 1, dtype=torch.float64)
     for duty, t in ((0.15, 0.48), (0.0, 0.4)):
-        law.command(torch.full((n, 1), duty, dtype=torch.float64))
-        for _ in range(int(round(t / DT))):
+        for i in range(int(round(t / DT))):
+            if i % 20 == 0:                                                         # 50 Hz frames, as on 12-17
+                law.command(torch.full((n, 1), duty, dtype=torch.float64))
             counts += law.step(DT) * 981.0 / (2.0 * math.pi)                         # 981 hall counts a cam turn
     assert float(torch.quantile(counts.abs(), 0.05)) <= 8.0
     assert float(torch.quantile(counts.abs(), 0.95)) >= 10.0
@@ -911,6 +912,7 @@ def test_draws_are_private_seeded_bounded_and_only_for_the_reset_envs():
     torch.manual_seed(123)
     before = torch.get_rng_state()
     a, b = _duty(seed=3), _duty(seed=3)
+    assert float(a.laws["hip"].p["i_lim"].max()) == pytest.approx(da.I_LIM_MAX_A)  # undrawn: the SLA08's 10 A, capped
     a.reset(t, torch.arange(N))
     b.reset(t, torch.arange(N))
     assert torch.equal(torch.get_rng_state(), before)                               # the global stream untouched

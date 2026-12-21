@@ -1,0 +1,6 @@
+final/rise2 ['hip_current', 'knee_current']
+   hip substep period-2 current amp mA: p50 0 p90 20 p99 100 max 2000; x0.32 board filter: p99 32 max 640
+   knee substep period-2 current amp mA: p50 0 p90 15 p99 130 max 1888; x0.32 board filter: p99 41 max 604
+rise2_sla08_main ['hip_current', 'knee_current']
+   hip substep period-2 current amp mA: p50 0 p90 20 p99 100 max 2000; x0.32 board filter: p99 32 max 640
+   knee substep period-2 current amp mA: p50 0 p90 15 p99 106 max 1550; x0.32 board filter: p99 34 max 496

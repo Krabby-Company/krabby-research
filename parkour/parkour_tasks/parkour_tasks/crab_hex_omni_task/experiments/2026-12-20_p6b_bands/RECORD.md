@@ -6,7 +6,7 @@ Plan: `~/krabby/plans/orin-stand-net/P6-duty-retrain/P6b-PLAN.md`. Each PR adds 
 
 Branch `p6b-actuator-bands` from main @ `6d8c9b9b`. Files: `crab_hex_forward_task/mdp/duty_actuator.py`, its tests,
 `2026-12-18_p6a2_servos_check/scripts/band_table.py` and its regenerated `results/bands_draft.md`; replays under
-`results/replay/` here. `contract_obs.py` is unchanged.
+`results/replay/` here; `contract_obs.py`'s `VREF_MAX_MV` (3266 to 3000 mV, "Decisions") and its test.
 
 ### The fixes
 
@@ -70,13 +70,18 @@ centre, nominal pins, sn3's four corners, one env each; only the knee's `I_lim` 
 | 3000 mV (the firmware's top) | 1582 | 1136 / 1374 | 0.04 / 0 / 0 | -0.39 to -0.41 |
 | no limit (50 A) | 3800 (stall) | 1145 / 1322 | 0.01 / 0 / 0 | -0.39 to -0.41 |
 
-  All 16 robots pass G2 and none falls in every case. At the centre the knees sit at their limit for half the powered
-  hold and two thirds of the rise. From 2500 mV they hold the stance without saturating (the screw's self-lock
-  carries what is over the cap while the servo's duty is small); 3000 mV also all but ends the rise's saturation. The
-  stance's knee loads are 1.1-1.4 kN, which statically needs `(F / k_f + I_idle) / 3.3 mA/mV` = 2100-2600 mV at the
-  YH8's centre (`k_f` 164.8 N/A, `I_idle` 0.3 A). **For P3b: at least 2500 mV, and 3000 mV for margin**, against the
-  500-1000 mV on record. 3000 mV is 9.9 A nominal against the label's 80 W / 24 V (3.3 A) full load and a 10 % duty
-  cycle: whether the YH8 takes it is P3b's to check, not this sim's. The band itself is unchanged.
+  4 robots per case (sn3's four corners), every parameter at its centre, nominal pins: one scenario, not the band.
+  All 16 pass G2 and none falls, so G2 does not separate the settings. At 2000 mV the powered hold's 0.50 is two
+  robots saturated throughout (1.0) and two not at all (0.0). At 2500 mV the powered-hold knee load's p95 is 1329 and
+  1341 N in 2 of the 4 robots, over the 1310 N cap (the no-limit case reads the same loads, so the load is real):
+  they hold only on the stand-in for the screw's self-lock (`f_hold`), not under the limit. 3000 mV (cap 1582 N,
+  hold max 1387 N) is the only swept setting where the centre robot's knees hold under their limit, and it all but
+  ends the rise's saturation. The stance's knee loads are 1.1-1.4 kN, which statically needs
+  `(F / k_f + I_idle) / 3.3 mA/mV` = 2100-2600 mV at the YH8's centre (`k_f` 164.8 N/A, `I_idle` 0.3 A); at the
+  band's weak corner (`k_f` 131.9 N/A, `I_idle` 0.6 A) a 1374 N hold needs 3339 mV, over the board's 3000 mV top, so
+  there even 3000 mV is short. **For P3b: 3000 mV, the board's top**, against the 500-1000 mV on record; 2500 mV holds
+  only on the self-lock in this scenario. 3000 mV is 9.9 A nominal against the label's 80 W / 24 V (3.3 A) full load
+  and a 10 % duty cycle: whether the YH8 takes it is P3b's to check, not this sim's. The band itself is unchanged.
 
 **F4, #45's 10.8 kN.** The figure is only in PR #45's body (not in `2026-12-18_p6a2_duty_plant/`'s RECORD or REPORT;
 `P6a2-PLAN.md` calls it "the PR body's 10.8 kN"). The correction, for the record: in #45's hips-only no-cap control
@@ -106,9 +111,12 @@ drawn (2.64-3.96 mA/mV), through the 12-17 pulses:
 | 0.2-1.0 | 8.1 % | 0 / 0 / 21.8 | 92.2 / 92.4 | 409 / 635 / 898 | 90.8 / 77.7 |
 | **0.15-1.0 (now)** | 11.1 % | 0 / 0 / 26.6 | 89.3 / 89.6 | 391 / 635 / 895 | 91.2 / 78.7 |
 
-0.2 A was enough with the VREF factor drawn; 0.15 A also holds the log inside at the nominal 3.3 mA/mV (the unit test,
-`test_the_yaw_band_holds_the_12_17_pulses_inside_its_draws`: p95 13 counts at 0.15 A, 8 at 0.2 A, 0 at 0.25 A). The
-dead band was left alone. The count's sign (the log moved against the model's) is P3d's question. The one yaw
+Both 0.2 A and 0.15 A hold the log inside p5-p95 of this ensemble, and at the nominal 3.3 mA/mV (the unit test,
+`test_the_yaw_band_holds_the_12_17_pulses_inside_its_draws`, the 0.48 s pulse as 25 frames at 50 Hz: p95 28 counts at
+0.15 A, 19 at 0.2 A, 0 at 0.25 A). 0.15 A is for G1's 256 robots: from the table, the share of draws at or above the
+log's counts is 10.4-10.7 % at 0.15 A and 7.6-7.8 % at 0.2 A, so the log lands above a 256-robot ensemble's p95
+(12 or fewer of 256 at or above it) in about 3-4 % of ensembles at 0.2 A and under 0.1 % at 0.15 A (binomial; the
+review's own run read 10.8 % and 7.2 %, about 7 % of ensembles at 0.2 A). The dead band was left alone. The count's sign (the log moved against the model's) is P3d's question. The one yaw
 measurement says this motor idles under 0.33 A, below the band's 0.5 A centre; the centre is left for Nick.
 
 **Creep.** Already covered: `test_at_duty_0_the_load_through_the_joint_pd_creeps_by_the_creep_law` (review round 1's
@@ -178,15 +186,26 @@ in any run.
   The shipped read stays. The band table (`2026-12-18_p6a2_servos_check/results/bands_draft.md`, "sim behaviour")
   now gives the sim's effective 63 % rise per actuator type beside the drawn `t_ramp`, so G1 compares logs with what
   the sim does. Measured in a CPU toy of Isaac's loop (the unit tests' `_pd_plant` and a single-joint copy of it,
-  every parameter at its centre, no breakaway, joint inertia 0.05-1 kg m^2), not in Isaac:
+  every parameter at its centre, no breakaway, joint inertia 0.05-1 kg m^2), not in Isaac. These are a leg in the
+  air; the loaded case, in Isaac, is below the table:
 
   | actuator | drawn `t_ramp` (centre) | effective 63 % rise |
   |---|---|---|
-  | SLA08 hip, PD 16000 / 600 | 20 ms (+ 4 ms wake) | 45 ms at a 117-120 mm lever; 50-65 ms at 94-114 mm; 80-115 ms at 66-81 mm; 180 ms at 51 mm; under ~45 mm (rod over ~640 mm on `hw_2026_11_24_sla08`) the toy did not reach 63 % (not traced) |
+  | SLA08 hip, PD 16000 / 600 | 20 ms (+ 4 ms wake) | in the air, the rod moving in the 450-650 mm window: 45 ms at a 117-120 mm lever (55 ms at 1 kg m^2); 45-75 ms at 94-120 mm; 85-110 ms at 77 mm; 120-160 ms at 66 mm. Extending from 640 mm (51 mm lever) the rod meets the window's end before 63 %; under 45 mm needs a rod past 643 mm, outside any feasible pose |
   | YH8 knee, PD 6000 / 200, 72 mm lever | 20 ms | 25 ms (the coupling is negligible at the YH8's slope) |
   | Z5D120 yaw at the cam | 50 ms | 40 ms (the law at no load; the cam has no PD coupling) |
 
-  Main gave the hip 65-190 ms over the 66-120 mm levers. No robot log resolves a 63 % rise this short: P3a sitting 1's
+  An earlier pass of this table (`dc2a4700`) held the lever fixed as the rod moved and read 80-115 ms at 66-81 mm and
+  180 ms at 51 mm; the window figures above replace it. The SLA08 hip's levers on `hw_2026_11_24_sla08`, nominal
+  pins: 117-120 mm in the table rise, 94-120 mm in the belly stand, 74-120 mm over the whole feasible map (rod
+  450-623 mm); the pin-draw corners reach 55 mm. Main gave the hip 65-190 ms over the 66-120 mm levers (fixed lever).
+
+  Loaded, in Isaac: on #45's rise probe (group B, the 100 mm step, centre parameters, 48 hip rods at full duty for
+  at least 0.3 s), the time to 63 % of each rod's own settled speed (about 0.3 of no-load), net of the drawn 40 ms
+  breakaway, is p50 85 ms on both main and this branch: p10 / p90 60 / 105 ms on main, 50 / 100 ms on the branch
+  (gross p50 125 ms on both). F1's change does not move the loaded rise; the 45 ms above is the in-air toy figure.
+
+  No robot log resolves a 63 % rise this short: P3a sitting 1's
   SLA08 start is about 0.25 s (its breakaway, F5), and the 12-17 yaw capture counts at 20 Hz.
 - **F2: leave it.** The model samples current as the board does (1 ms ADC, the board's IIR filter at shift 3, the
   50 ms STATUS reading). The substep solve leaves a 100 Hz (period-2) ripple in the modelled current, which the
