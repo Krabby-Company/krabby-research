@@ -73,6 +73,7 @@ def test_g4_measures_a_belly_corner_from_where_it_started():
     assert _corners([-0.25, 0.2, 0.3, 0.4], [-0.7501, 0.2, 0.3, 0.4])
     assert not _corners([0.0, 0.5, 0.5, 0.5], [-0.5, 0.5, 0.5, 0.5])             # from above the plane: -0.5 is none
     assert _corners([0.3, 0.5, 0.5, 0.5], [-0.51, 0.5, 0.5, 0.5])                # ... -0.51 is
+    assert _corners([-0.7, 0.2, 0.3, 0.4], [-0.7, -0.6, 0.3, 0.4])               # a low start excuses only its own corner
     assert not _corners([1.0, 0.5, 0.5, 0.5], [0.3, 0.5, 0.5, 0.5])              # drops 0.7 but stays above the plane
     assert _corners([-0.7, 0.2, 0.3, 0.4], [-0.7, 0.2, 0.3, 0.4], tilt=15.1)     # past 15 deg
     assert not _corners([-0.7, 0.2, 0.3, 0.4], [-0.7, 0.2, 0.3, 0.4], tilt=15.0)

@@ -32,8 +32,10 @@ def g4_split(rows):
         plane = [e["worst_abs_roll_pitch_deg"] > 15.0 or e["corner_gap_min_in"] < -0.5 for e in rows]
         drop = [e["worst_abs_roll_pitch_deg"] > 15.0 or any(lo - st < -0.5 for lo, st in
                 zip(e["corner_gap_min_per_corner_in"], e["corner_gap_start_in"])) for e in rows]
-        out |= {"plane_rule_falls": sum(plane),
-                "start_trips_the_plane_rule_counted": sum(pl and not e["G4_fell"] for pl, e in zip(plane, rows)),
+        gone = [e for pl, e in zip(plane, rows) if pl and not e["G4_fell"]]     # falls to the plane rule alone
+        trips = sum(min(e["corner_gap_start_in"]) < -0.5 for e in gone)         # a corner past -0.5 in at the start
+        out |= {"plane_rule_falls": sum(plane), "plane_rule_falls_not_counted_now": len(gone),
+                "of_those_start_trips": trips, "of_those_sank_past_later": len(gone) - trips,
                 "pure_drop_rule_falls": sum(drop),
                 "start_corner_min_in": min(min(e["corner_gap_start_in"]) for e in rows)}
     return out
