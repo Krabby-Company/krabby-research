@@ -762,17 +762,35 @@ def test_the_load_fed_back_through_the_joint_pd_settles_on_the_line():
     assert float((f2[-100:] - load).abs().max()) < 0.02 * load
 
 
-def test_a_rod_whose_joint_follows_reaches_63_percent_of_its_speed_within_its_drawn_ramp():
-    """#45's F1: the solve took the PD's whole damping as the rod's load per unit speed, about ``2 D dt / arm^2`` of
-    mass on the rod, so a hip in the air reached 63% of its speed in 70 ms, not its drawn 20 ms ramp. A light joint
-    (it follows the target within a substep) now loads the rod by its own inertia only; a blocked one still by the
-    PD's damping (the settle test above)."""
-    (f, v, rod), d = _pd_plant(1.0, 0.0, steps=40, hip_params={**SLA08_CENTRE, "t_brk": 0.0}, inertia=0.05)
-    p = d.laws["hip"].p
-    reached = (v[:, 0, 0] >= 0.63 * p["v_max"][0, 0]).nonzero()
-    t63 = (int(reached[0]) + 1) * 0.005                                             # the substep's end
-    assert t63 <= da.WAKE_S + float(p["t_ramp"][0, 0]) + 0.005
-    assert float(v[-10:].min()) > 0.99 * float(p["v_max"].min())                    # and holds it, no chatter
+def test_the_rod_load_is_the_torque_the_implicit_drive_applied():
+    """#45's F1: Isaac's applied torque is the PD's explicit estimate ``k e + D (w_t - w_old)``; the implicit drive
+    applied ``k (e - dt w_new) + D (w_t - w_new)``. Both differences come out of the read: ``k dt w_new`` (D1) and
+    now ``D (w_new - w_old)``, which read the PD's damping on the joint's own acceleration as load and so slowed a
+    rod's start (in the air on a 117 mm lever, 63 % of its speed in 70 ms, now 45 ms, against a 20 ms ramp)."""
+    t, d = _term(), _centred(_duty())
+    d.reset(t, torch.arange(N))
+    _centred(d)
+    k, damp, dt = 16000.0, 600.0, 0.005
+    t._asset.data.joint_stiffness[:, HIP_JOINTS] = k
+    t._asset.data.joint_damping[:, HIP_JOINTS] = damp
+    th = linkage.hip_angle_from_length(t._hip_rod_len)
+    tk = linkage.knee_angle_from_length(t._knee_rod_len, th)
+    seen = []
+    step = d.laws["hip"].step
+    d.laws["hip"].step = lambda dt_, force=None, **kw: (seen.append(force.clone()), step(dt_, force=force, **kw))[1]
+    est, w_old, w_new = 30.0, 0.0, 0.4                                              # N.m; rad/s
+    t._asset.data.applied_torque[:, HIP_JOINTS] = est
+    t._asset.data.joint_vel[:, HIP_JOINTS] = w_old
+    d.on_actions(t)
+    d.begin_substep(t)
+    d.rod_dlam(t, "hip", th, tk, linkage.DEFAULT_KNEE_MOUNT, dt)                    # the reset's first: no w_old yet
+    d.rod_dlam(t, "knee", th, tk, linkage.DEFAULT_KNEE_MOUNT, dt)
+    t._asset.data.joint_vel[:, HIP_JOINTS] = w_new                                  # the joint sped up in the step
+    d.begin_substep(t)
+    d.rod_dlam(t, "hip", th, tk, linkage.DEFAULT_KNEE_MOUNT, dt)
+    unit, _ = da.rod_forces(linkage, th, tk, torch.ones_like(th), torch.zeros_like(th))
+    assert torch.allclose(seen[0], (est - k * dt * w_old) * unit, rtol=1e-5)
+    assert torch.allclose(seen[1], (est - k * dt * w_new - damp * (w_new - w_old)) * unit, rtol=1e-5)
 
 
 @pytest.mark.parametrize("creep", [2e-5, 5e-5])

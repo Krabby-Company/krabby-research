@@ -22,10 +22,7 @@ The law (per joint; ``d`` is the duty the board applies, ``F`` the rod's load fo
   load under the cap keeps the line's speed). An assisting load does not speed it up.
 * The load: in Isaac, the torque the joint's implicit PD drive applied over the previous substep, which rises with the
   rod's own speed; the law takes that rise at this step's speed and solves for it (:meth:`DutyLaw.step`,
-  ``force_per_speed``). How much it rises depends on how much of a speed change the joint follows within one substep,
-  which the actuator measures from the joint's own response (:meth:`DutyActuator.rod_dlam`; P6b PR 3, #45's F1): a
-  joint that follows (a leg in the air) loads the rod by its own inertia only, so the rod reaches its speed on the
-  drawn ramp; a joint that cannot (a blocked or heavily loaded one) loads it by the PD's full damping.
+  ``force_per_speed``).
 * At rest the screw holds up to ``F_hold``, plus a driven, stalled motor's push (``min(F_s, F_lim)``, 0 inside the
   dead band); past that the rod creeps back at ``creep * (|F| - hold)``, and a robot drawn as not creeping
   (``creep = 0``) never does. Holding a pose (``F_hold``, ``creep``) and driving under load (``F_stall``, ``k_f``,
@@ -275,10 +272,6 @@ COMMON_PRIORS = {
     "read_scale": (2.0, 1.0, 3.0, "nominal 1 (3.3 mA/mV); the yaw read 2-3x high (DESIGN)"),
 }
 
-#: The smallest change of the drive term, as a share of the rod's full speed, that :meth:`DutyActuator._drive_torques`
-#: measures a joint's follow from (smaller changes leave the last measure).
-FOLLOW_MIN_STEP = 1e-3
-
 #: Per-env priors: ``(centre, lo, hi, source)``.
 ENV_PRIORS = {
     "duty_cap": (1.0, 0.7, 1.0, "routine ceiling 1.0 (DESIGN); the runtime clamp, per joint type"),
@@ -404,9 +397,9 @@ class DutyLaw:
         ``force + force_per_speed * (v - v_prev)`` for its own mean speed ``v`` (``v_prev``: the last step's) and solves
         for ``v`` (implicit). Read explicitly, a stiff coupling flips the speed between 0 and full every substep
         (review round 1, D1: loop gain about 6 on the SLA08 plant); solved this way the steady speed is the line's at
-        the steady load. The coupling acts like a mass ``force_per_speed * dt`` on the rod: the caller passes the rise
-        the joint really shows (:meth:`DutyActuator.rod_dlam`), not the PD's full damping, or a rod whose joint
-        follows it would start as if it carried that mass (#45's F1)."""
+        the steady load. The coupling acts like a mass ``force_per_speed * dt`` on the rod, so a rod whose joint follows
+        it starts slower than its drawn ramp (#45's F1: about 45 ms to 63 % on a 117 mm hip lever against a 20 ms
+        ramp; P6b PR 3's RECORD)."""
         p = self.p
         dt = float(dt)
         zero = torch.zeros_like(self.v)
@@ -647,14 +640,9 @@ class DutyActuator:
         # ``contract_obs.py``) when it is armed; None (PR B's stand-in) = the limits at the rod window's ends only.
         self.limit_flags = None
         self._knee_dlam = None
-        # The joints' response, per rod type ``(N, 6)`` (P6b PR 3, #45's F1; :meth:`rod_dlam`): the joint speed the
-        # last applied torque was computed at, the last substep's drive term and speed change (NaN: none since the
-        # reset), and the measured share of a target speed change the joint follows within one substep.
-        nan = torch.full(shape, math.nan, device=device)
-        self._w_old = {t: nan.clone() for t in ("hip", "knee")}
-        self._q_prev = {t: nan.clone() for t in ("hip", "knee")}
-        self._dw_prev = {t: nan.clone() for t in ("hip", "knee")}
-        self.follow = {t: torch.zeros(shape, device=device) for t in ("hip", "knee")}
+        # Per rod type ``(N, 6)``: the joint speed the last applied torque was computed at (NaN: none since the reset;
+        # :meth:`_drive_torques`).
+        self._w_old = {t: torch.full(shape, math.nan, device=device) for t in ("hip", "knee")}
         self.columns = draw_columns(self.n_legs)
         self.seed = duty_seed(env_seed)
         self.gen = torch.Generator(device="cpu")
@@ -705,9 +693,6 @@ class DutyActuator:
             law.reset(mask)
         for typ in ("hip", "knee"):
             self._w_old[typ][ids] = math.nan
-            self._q_prev[typ][ids] = math.nan
-            self._dw_prev[typ][ids] = math.nan
-            self.follow[typ][ids] = 0.0
         self.pending[ids] = 0.0
         self.delivered[ids] = True
         self.off_arc[ids] = False
@@ -784,7 +769,7 @@ class DutyActuator:
         pins = None if pin_dr is None else pin_dr.pins
         arm_h = lk.hip_moment_arm(theta_h_live) if pins is None else lk.hip_moment_arm(theta_h_live, pins=pins)
         arm_k = lk.knee_moment_arm(theta_h_live, theta_k_live, mount=knee_mount)
-        torque, rise = self._drive_torques(term, dt, {"hip": arm_h, "knee": arm_k})
+        torque, rise = self._drive_torques(term, dt)
         tau_h = torque["hip"]
         tau_k = torque["knee"] * term._knee_sign
         f_h, f_k = rod_forces(lk, theta_h_live, theta_k_live, tau_h, tau_k, knee_mount, hip_pins=pins)
@@ -814,48 +799,27 @@ class DutyActuator:
         self._knee_dlam = out[1]
         return out[0]
 
-    def _drive_torques(self, term, dt: float, arms: dict) -> tuple[dict, dict]:
+    def _drive_torques(self, term, dt: float) -> tuple[dict, dict]:
         """``({type: torque}, {type: rise})``, ``(N, 6)`` each in the term's leg order, for the hips and knees.
 
         torque (N.m): what PhysX's implicit drive applied over the last substep. Isaac's ``applied_torque`` is the
         PD's explicit estimate ``k e + D (w_t - w_old)`` at the state before the physics step (``w_old`` this joint's
         speed then); the implicit drive applied ``k (e - dt w_new) + D (w_t - w_new)``, ``w_new`` the speed now. Both
         differences are taken out: ``k dt w_new`` (review round 1, D1: about 190 N at 35 mm/s on the SLA08 hips) and
-        ``D (w_new - w_old)`` (#45's F1: left in, a rod's start read as load the joint's PD damping put on its own
-        acceleration, about ``D dt / arm^2`` of mass). The first substep after a reset has no ``w_old``: no
-        correction.
+        ``D (w_new - w_old)`` (P6b PR 3, #45's F1: left in, a rod's start read the PD's damping on the joint's own
+        acceleration as load). The first substep after a reset has no ``w_old``: no correction.
 
-        rise (N.m.s/rad): how much the next torque rises per unit of the joint's target speed, ``(D + k dt) (1 -
-        follow)``. PhysX's step gives ``(I + g) dw = dt (est - k dt w_old) + dt tau_x`` (``g = dt (D + k dt)``, ``I``
-        the joint's effective inertia, contacts included, ``tau_x`` everything else), so the share of a target speed
-        change the joint follows in one substep is ``follow = g / (I + g)``, measured from two substeps in a row
-        (``tau_x`` cancels while it holds steady): ``g * d(dw) / d(dt (est - k dt w_old))``, clipped to 0..1, taken
-        only when the drive term changed by more than :data:`FOLLOW_MIN_STEP` of the rod's full speed (else the
-        last measure stands; 0 after a reset, the PD's whole damping) and the PD's estimate was not at its effort
-        limit. A joint that follows (a leg in the air) loads the rod by its own inertia, so the rod reaches its speed
-        on the drawn ramp; a blocked one by the PD's damping (#45's F1)."""
+        rise (N.m.s/rad): how much the next torque rises per unit of the joint's target speed, the joint held:
+        ``D + k dt`` (the velocity target's damping and the position target's step)."""
         data = term._asset.data
-        est_all, jv, k_all, d_all = data.applied_torque, data.joint_vel, data.joint_stiffness, data.joint_damping
-        computed = getattr(data, "computed_torque", None)
         torque, rise = {}, {}
         for typ, ids in (("hip", term._pitch_joint_ids), ("knee", term._knee_joint_ids)):
-            est, w_new, k, damp = est_all[:, ids], jv[:, ids], k_all[:, ids], d_all[:, ids]
+            est, w_new = data.applied_torque[:, ids], data.joint_vel[:, ids]
+            k, damp = data.joint_stiffness[:, ids], data.joint_damping[:, ids]
             w_old = torch.where(torch.isnan(self._w_old[typ]), w_new, self._w_old[typ])
             torque[typ] = est - k * dt * w_new - damp * (w_new - w_old)
-            q = dt * (est - k * dt * w_old)
-            if computed is not None:
-                clipped = (computed[:, ids] - est).abs() > 1e-4 * computed[:, ids].abs().clamp_min(1.0)
-                q = torch.where(clipped, torch.full_like(q, math.nan), q)
-            dw = w_new - w_old
-            dq, d2 = q - self._q_prev[typ], dw - self._dw_prev[typ]
-            g = dt * (damp + k * dt)
-            step = FOLLOW_MIN_STEP * g * self.laws[typ].p["v_max"] / arms[typ].clamp_min(1e-4)
-            ok = torch.isfinite(dq) & torch.isfinite(d2) & (dq.abs() > step)
-            measured = (g * d2 / torch.where(ok, dq, torch.ones_like(dq))).clamp(0.0, 1.0)
-            self.follow[typ] = torch.where(ok, measured, self.follow[typ])
             self._w_old[typ] = w_new.clone()
-            self._q_prev[typ], self._dw_prev[typ] = q, dw
-            rise[typ] = (damp + k * dt) * (1.0 - self.follow[typ])
+            rise[typ] = damp + k * dt
         return torque, rise
 
     def cam_velocity(self, term, dt: float) -> torch.Tensor:
