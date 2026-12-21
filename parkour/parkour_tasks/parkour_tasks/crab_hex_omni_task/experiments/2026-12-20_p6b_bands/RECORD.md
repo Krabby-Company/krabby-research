@@ -10,7 +10,7 @@ Branch `p6b-actuator-bands` from main @ `6d8c9b9b`. Files: `crab_hex_forward_tas
 
 ### The fixes
 
-**F1, the rod's artificial inertia (#45's review). Partly done: the read is fixed; the ramp target is not met.** The
+**F1, the rod's artificial inertia (#45's review). The read is fixed; the ramp target is left unmet (Nick 12-20).** The
 law solves its speed against the load the joint PD puts back on the rod (`force_per_speed`, review round 1's D1).
 That term acts as a mass of about `D dt / arm^2` on the rod, and the load read missed the implicit drive's
 `D (w_new - w_old)`, which counted the PD's damping on the joint's own acceleration as load a second time: together
@@ -42,7 +42,7 @@ the reviewer's `2 D dt / arm^2`.
   PR #45 reviewer's SLA08 rise probe (`review-evidence/pr45/review2/rise2.py`, `an_p2.py`; groups A, B, G) the
   rods' period-2 speed amplitude rose to 0.36-7.4 of their own speed at p90 (main 0.03-0.14) and the read load's to
   128-293 N (main 32-50 N). Capped at 0.5 it was back near main's (0.04-0.23, 34-51 N) but still misses the ramp
-  (30-35 ms). Either is a new mechanism; which, if any, is a decision (see "Not done"). As shipped the probe is at
+  (30-35 ms). Either is a new mechanism; Nick chose to leave it at 45 ms (see "Decisions"). As shipped the probe is at
   or under main's, the knees' in group A a little over:
 
   | rise probe, SLA08, p90 | main | now | measured follow |
@@ -54,7 +54,7 @@ the reviewer's `2 D dt / arm^2`.
   The coordinated rise itself is unchanged: groups A, C, F, G within 0.6 mm of main's end height; B (the 100 mm
   step) a little faster early.
 
-**F2, the substep ripple in the current.** Not changed; stopped for a decision (see "Not done").
+**F2, the substep ripple in the current.** Left as a known sim artifact (Nick 12-20; see "Decisions").
 
 **F3, the knee VREF band's name and the knee VREF for P3b.** `VREF_OF_RECORD_MV` is now `VREF_BAND_MV`, and its source
 says the centre is the band's middle: the YH8's VREFs on record are 500 mV (commissioned and saved, P3a sitting 1) and
@@ -92,7 +92,8 @@ commissioning pulses on the bench SLA08 (500 mV, ±0.3 duty) read about 1.75 A w
 measurement yet". Caveat in the source: one unloaded actuator at a low VREF near its current limit, through a pot that
 lags by direction. The pinned value in `test_motor_priors_follow_the_labels` moves with it.
 
-**The ADC clip.** Not changed; stopped for a decision (see "Not done").
+**The ADC clip.** The current limit is capped at what the board can set; `read_scale` is unchanged (Nick 12-20; see
+"Decisions").
 
 **The yaw.** `_z5d120`'s `i_idle` low end is now 0.15 A, was 0.25 A (centre 0.5 A and top 1.0 A unchanged). The
 12-17 pulses moved 8 and 10 counts at ±0.15 duty under VREF 99.7 mV (0.33 A nominal), so this motor's idle current is
@@ -171,29 +172,63 @@ The duty-mode hash moves by F1 (the read and the coupling) and by the two band c
 range moves every robot's draw of it. The plan expected only F1 to move it; the band moves are this PR's too. No NaNs
 in any run.
 
-### Not done, for a decision
+### Decisions (Nick, 12-20)
 
-- **F1's ramp.** Shipped: the exact read. Not met: 63 % within the drawn ramp (45 ms against 24 ms in the air on a
-  117 mm lever; shorter levers are slower still: at 51 mm and 0.2 kg m^2 the leg's own inertia alone takes 34 ms).
-  The options seen: (a) leave it, the rod's start 20-25 ms slower than drawn in the air; (b) the measured follow
-  capped at 0.5 (30-35 ms, chatter near main's in the one probe), a new mechanism; (c) something other than a
-  per-substep coupling (the joint PD driven to the rod's force rather than its speed), a larger change. The ripple
-  results are from one probe (SLA08 rise, 64 envs) at the centre.
-- **F2.** The model already samples current the way the board does: the ADC each 1 ms through the IIR filter (shift 3,
-  `board_pins_stm32.c`) and the STATUS reading every 50 ms. The sim has no current finer than a substep, so each
-  substep's mean is held over its five 1 ms ticks. A period-2 substep ripple (100 Hz) passes that filter at about a
-  third of its size (time constant 8 ms), and a real 100 Hz ripple would pass the board's filter the same way, so
-  filtering can't keep it out: it has to go at its source, the substep coupling. In the rise probe the rods' speed
-  and load ripple are at or under main's with F1 (its table); the current reading's own ripple was not measured.
-  Interpolating the current across a substep's ticks would roughly
-  halve what is left, not remove it.
-- **The ADC clip.** The model's current-sense range already is the firmware's (12-bit ADC, full scale 10,885 mA:
-  3.3 V / (1430 ohm x 212 uA/A)), and the contract's stall reading (`stall_reading_ma`) is already taken through it the
-  same way. The clip (about 90 % of hips, 70 % of knees, 83 % of yaws at stall) comes from `read_scale`, drawn 1-3
-  with centre 2 from the yaw's 2-3x high reading at 100 mV; at a read scale of 1 it is 7 % of hips and none of the
-  others. The evidence points to a read scale near 1 at higher VREFs: the DRV8262 regulates the same IPROPI voltage
-  the ADC reads, and P3a's SLA08 at 500 mV read 1.75 A against 1.65 A nominal (1.06x). The yaw's 2-3x at 100 mV may be
-  the driver's low-VREF regulation overshoot (true current, not a reading error). Recentring `read_scale`, or tying it
-  to the VREF, changes the reading model and a band: a decision. Related: the SLA08's `i_lim` band (8-12 A, the
-  label's 10 A) reaches past the board's 9.9 A at its 3000 mV top VREF, and `contract_obs.VREF_MAX_MV` is 3266 mV
-  against the firmware's 3000.
+- **F1: leave it at 45 ms** (over the follow estimator capped at 0.5, and over driving the joint by the rod's force).
+  The shipped read stays. The band table (`2026-12-18_p6a2_servos_check/results/bands_draft.md`, "sim behaviour")
+  now gives the sim's effective 63 % rise per actuator type beside the drawn `t_ramp`, so G1 compares logs with what
+  the sim does. Measured in a CPU toy of Isaac's loop (the unit tests' `_pd_plant` and a single-joint copy of it,
+  every parameter at its centre, no breakaway, joint inertia 0.05-1 kg m^2), not in Isaac:
+
+  | actuator | drawn `t_ramp` (centre) | effective 63 % rise |
+  |---|---|---|
+  | SLA08 hip, PD 16000 / 600 | 20 ms (+ 4 ms wake) | 45 ms at a 117-120 mm lever; 50-65 ms at 94-114 mm; 80-115 ms at 66-81 mm; 180 ms at 51 mm; under ~45 mm (rod over ~640 mm on `hw_2026_11_24_sla08`) the toy did not reach 63 % (not traced) |
+  | YH8 knee, PD 6000 / 200, 72 mm lever | 20 ms | 25 ms (the coupling is negligible at the YH8's slope) |
+  | Z5D120 yaw at the cam | 50 ms | 40 ms (the law at no load; the cam has no PD coupling) |
+
+  Main gave the hip 65-190 ms over the 66-120 mm levers. No robot log resolves a 63 % rise this short: P3a sitting 1's
+  SLA08 start is about 0.25 s (its breakaway, F5), and the 12-17 yaw capture counts at 20 Hz.
+- **F2: leave it.** The model samples current as the board does (1 ms ADC, the board's IIR filter at shift 3, the
+  50 ms STATUS reading). The substep solve leaves a 100 Hz (period-2) ripple in the modelled current, which the
+  filter passes at about a third of its size (time constant 8 ms). On #45's SLA08 rise probe at this branch the true
+  current's period-2 amplitude is p99 100 mA on the hips and 130 mA on the knees, so about 32 / 41 mA in STATUS,
+  beside readings of amps (main: 100 / 106 mA). The figures in the decision's question (hip p99 42 mA, knee max
+  207 mA) were not re-derived here. A known sim artifact, noted in the band table; G1's statistics average over whole
+  pulses and strokes.
+- **The current-sense clip: cap the limit only.**
+  - The board's top VREF is **3000 mV**: `leg_config_valid` (`firmware/stm/core/config.c`, the motor-page check
+    `c[i][4] < 1 || c[i][4] > 3000`, field 4 = `LEG_CFG_CURRENT_VREF_MV`, `config.h`) refuses anything else on every
+    load and write, and the config is the only path to the DAC (`set_current_limit` is called only from
+    `config.c`'s apply). The DAC write itself (`board_pins_stm32.c` `stm32_set_current_limit`) would take up to
+    3266 mV (code at most 4095) and 3300 mV as its argument bound; neither is reachable. `contract_obs.VREF_MAX_MV`
+    said 3266 mV from the DAC write; it is now 3000 mV, the same as the new `duty_actuator.VREF_MAX_MV`, and the
+    ceiling test (`test_the_calibrations_vref_is_one_the_board_can_set`) reads `config.c`'s bound (its pinned value
+    moved with it).
+  - Every drawn `i_lim` is capped at `I_LIM_MAX_A` = 3000 mV x 3.3 mA/mV = 9.9 A, in the draw itself. Only the SLA08
+    is affected (its label band 8-12 A, centre 10 A, so about half its draws sit at 9.9 A); the YH8's band tops at
+    9.9 A and the yaw's at 8.4 A. The band itself (centre 10 A) is unchanged. Test: the draws test
+    (`test_draws_are_private_seeded_bounded_and_only_for_the_reset_envs`) now checks every drawn limit is at or
+    under 9.9 A and that the SLA08's reach it.
+  - `read_scale` stays 1-3, centre 2 (Nick's rule: no recentring on one log). The clipping at read scale 2 is the
+    board's real behaviour for such a robot: its stall current read at twice its true size passes the ADC's
+    10,885 mA full scale (about 90 % of drawn hips, 70 % of knees, 83 % of yaws at stall). The contract's stall
+    reading is taken through the same clip.
+
+### Same-seed checks after the decisions
+
+At `dc2a4700` (the cap and the band-table notes), the same setup as above:
+
+| run | hash | against |
+|---|---|---|
+| 300 steps | `0dfcff5c5f566837` | main's, 15 of 15 arrays |
+| 500 steps, `KRABBY_PLAY_EPISODE_S=4` | `0d492c58fd3379f5` | main's, 15 of 15 |
+| duty mode, 150 steps | `7c091493150093f6` | unchanged from `c9bcb852`, 15 of 15 |
+
+The cap does not move the duty-mode hash: the play env's plant (`A15+B_hw1124`) has YH8 hips and knees, whose limit
+band tops at 9.9 A already, and the yaw's at 8.4 A, so no draw there reaches the cap. It binds on the SLA08 plant.
+So the duty-mode hash moved from `eea0b74c42c2720c` to `7c091493150093f6` by F1 and by the two band changes (F5's
+hip `t_brk`, the yaw's `i_idle`), as in the table above, and by nothing since.
+
+### Still open
+
+- The SLA08 stall force (no measurement by Denny yet) and the IMU bands (no P2b results), as above.
