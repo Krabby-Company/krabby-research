@@ -4,9 +4,9 @@ Plan: `~/krabby/plans/orin-stand-net/P6-duty-retrain/P6b-PLAN.md`. Each PR adds 
 
 ## PR 1: the table rise on the pipeline's terrain
 
-Branch `p6b-terrain-rise` from main @ `6d8c9b9b`. **Status: stopped at the done-when, for a decision (below).** The
-rigid privileged rise passes G2 and G3 of lifted robots (7 of 256) but not G4: 5 falls, all of them the start pose's
-belly corner below the table plane before the servo acts, on flat tiles.
+Branch `p6b-terrain-rise` from main @ `6d8c9b9b`. **Done-when met:** the rigid privileged rise passes G2 (100 %) and
+G4 (0 falls, corners measured from the start), with G3 of lifted robots 7 of 256 (the bar 9). Nick's three decisions in
+this PR (12-20): keep blocks off the rise's ground, measure G4's belly corners from the start, keep the pre-lift cap on.
 
 ### What changed in the rise check (`2026-12-18_p6a2_servos_check/scripts/check_rise.py`)
 
@@ -54,7 +54,8 @@ could sit under the toes. 64 draws over levels 0-9 left 4-11 per level, so each 
 | 6-7 | 100 % | 3 | 36 / 0 / 0 | 28 / 3 / 4 |
 | 8-9 | 100 % | 7 | 36 / 0 / 2 | 28 / 7 / 3 |
 
-All 17 falls were on block tiles, every one a belly corner already 0.40-1.12 in below the table plane in the
+Scored with G4 as it was then (the plane rule; the pilot's JSONs carry no per-corner minima). All 17 falls were on
+block tiles, every one a belly corner already 0.40-1.12 in below the table plane in the
 rise's first 0.3 s (a toe propped on a bar, slab or pit edge rolls the 48 in belly on the 20.5 in table), worst
 tilt 9.1°. No robot failed to lift off. The stop-and-ask fired (the rigid teacher fails G4 even at levels 0-1).
 
@@ -62,65 +63,79 @@ tilt 9.1°. No robot failed to lift off. The stop-and-ask fired (the rigid teach
 top from the pilot's flat rows: **level 9, coarse 45 mm** (0 falls in 216 flat draws at every band, G3 4 of 216
 lifted). No level was cut.
 
+### G4 measured from the start (Nick 12-20; `2026-12-18_p6a2_servos_check/scripts/check_gates.py`)
+
+On the ground, the first toe to touch props its side of the belly, so a robot can start with a corner up to 0.76 in
+(rigid; 0.96 in with slop) into the table plane before the servo acts. The plane rule counted that start pose as a
+fall: the first baseline run had the rigid privileged rise at 5 falls, all of them corners 0.50-0.76 in into the
+plane at 0-0.02 s, tilt 3.5° at most, all lifting off. #54's pads, fitted under the hanging toes, never showed it: its
+lowest start corner was -0.06 in over every run. **Nick chose "Measure from the start"** (over starting with every toe
+hanging clear, or keeping G4 as written):
+- A belly corner falls when its lowest gap is below `min(its start gap, 0) - 0.5 in`; exactly 0.5 in is no fall.
+  The start is its gap at the rise's first sample, after the start placement has settled. Roll or pitch past 15°
+  still falls, whatever the corners do.
+- The `min(start, 0)` keeps the rule from counting what the plane rule would not: a corner that starts above the
+  plane falls past -0.5 in as before. A pure drop from the start (any corner 0.5 in below its start) would count a
+  tilted belly levelling out as a fall: 151 of 904 rigid privileged envs, every one still above the plane.
+- check_rise records each corner's lowest gap (`corner_gap_min_per_corner_in`) beside its start
+  (`corner_gap_start_in`). The baselines were re-run for it (the same seeds and K; every other number came out
+  identical). Tests: `test_g4_measures_a_belly_corner_from_where_it_started` (the gate's edge cases).
+- **P6c scores with this gate too.**
+
 ### The pre-lift cap (slop, privileged, K=4, seed 4242)
 
 | run | G2 | G2 and lifted | G3 robots of lifted | not six-loaded | G4 falls | never lifted |
 |---|---|---|---|---|---|---|
-| cap on (0.05 m) | 98.4 % | 249 / 256 | 45 / 252 | 58 | 68 | 4 |
-| cap off | 98.8 % | 249 / 256 | 45 / 252 | 59 | 68 | 4 |
+| cap on (0.05 m) | 98.4 % | 249 / 256 | 45 / 252 | 58 | 26 | 4 |
+| cap off | 98.8 % | 249 / 256 | 45 / 252 | 59 | 26 | 4 |
 
-**Not decided (flagged for Nick).** The rule keeps the run with fewer never-lifted robots; both have 4, so neither
-clears it. On this ground the cap hardly binds: 4 robots never lift off either way, against 23 with the cap at #54.
-Both runs are recorded; check_rise's default stays the cap on.
+The rule keeps the run with fewer never-lifted robots; both have 4, so it could not pick. On this ground the cap
+hardly binds (4 never lift off either way, against 23 with the cap at #54), and the rigid runs are identical with it
+on and off. **Nick (12-20): "Keep it on".** check_rise's default stays on; the off runs are in `results/campaign.json`.
 
-### Baselines beside #54 (K=4, seed 4242; `results/campaign.json`)
-
-Each servo ran with the cap on and off; the rigid privileged runs are identical, the others differ by a robot or a
-few. Cap on:
+### Baselines beside #54 (K=4, seed 4242, cap on; `results/campaign.json`)
 
 | run | G2 | G2 and lifted | G3 robots of lifted | not six-loaded | G4 falls | never lifted | corners passing all |
 |---|---|---|---|---|---|---|---|
-| **#54** slop, privileged | 93.0 % | 91.0 % | 0 / 233 | 1 | 2 | 23 | 175 / 176 |
-| **#54** rigid, privileged | 100 % | 100 % | 8 / 256 | 0 | 0 | 0 | 162 / 162 |
+| **#54** slop, privileged | 93.0 % | 233 / 256 | 0 / 233 | 1 | 2 | 23 | 175 / 176 |
+| **#54** rigid, privileged | 100 % | 256 / 256 | 8 / 256 | 0 | 0 | 0 | 162 / 162 |
 | **#54** slop, posture + floors | 52.7 % | 82 / 256 | 45 / 84 | 190 | 123 | 172 | 173 / 176 |
-| **#54** rigid, posture + floors | 96.9 % | 222 / 256 | 195 / 222 | 214 | 74 | 34 | 130 / 162 |
-| slop, privileged | 98.4 % | 249 / 256 | 45 / 252 | 58 | 68 | 4 | 138 / 174 |
-| rigid, privileged | 100 % | 256 / 256 | 7 / 256 | 5 | 5 | 0 | 159 / 160 |
-| slop, posture + floors | 94.5 % | 158 / 256 | 134 / 162 | 178 | 290 | 94 | 40 / 174 |
-| rigid, posture + floors | 97.7 % | 225 / 256 | 207 / 227 | 218 | 71 | 29 | 41 / 160 |
+| **#54** rigid, posture + floors | 96.9 % | 222 / 256 | 195 / 222 | 214 | 72-74 | 34 | 130 / 162 |
+| slop, privileged | 98.4 % | 249 / 256 | 45 / 252 | 58 | 26 | 4 | 138 / 174 |
+| **rigid, privileged** | **100 %** | 256 / 256 | **7 / 256** | 5 | **0** | 0 | 159 / 160 |
+| slop, posture + floors | 94.5 % | 158 / 256 | 134 / 162 | 178 | 251 | 94 | 40 / 174 |
+| rigid, posture + floors | 97.7 % | 225 / 256 | 207 / 227 | 218 | 48 | 29 | 41 / 160 |
 
-(#54's rows from `2026-12-18_p6a2_servos_check/results/teacher_rounds.json`, round 3; its not-six-loaded counts are
-the share times 256. The corner count is 4 rows smaller per run here: the `clear_off_mm` band is gone.)
+G4 is over every env (960 slop, 904 rigid here; 968 and 912 at #54, whose `clear_off_mm` corners are gone); the rest
+over the 256 random draws. #54's rows are from `2026-12-18_p6a2_servos_check/results/teacher_rounds.json` (round 3),
+its not-six-loaded counts the share times 256, its falls re-scored with the new G4 from its own check JSONs: they
+carry each run's start corners but not each corner's lowest gap, so a fall is certain when its lowest corner is
+below the most negative start corner minus 0.5 in. All of #54's are, except 2 of rigid posture + floors' 74 (envs 34
+and 70, lowest -0.50 and -0.54 in against start corners of -0.05 in), hence 72-74. The centre tilt passes for the
+privileged runs and fails for posture + floors, as at #54.
 
-**The done-when is not met.** The rigid privileged rise passes G2 (100 %) and G3 of lifted robots (7 of 256, the
-bar 9), but G4 has 5 falls (envs 68, 83, 103, 115, 226; levels 1, 4, 4, 9, 9): each a belly corner 0.50-0.76 in
-below the table plane at 0-0.02 s, before the servo acts, tilt 3.5° at most, and each lifts off. The same start
-trip the block tiles showed, rarer: on the ground a toe that reaches it first props that side, where #54's pads
-were fitted to the hanging toes (#54's lowest start corner was -0.06 in over 256 draws; here -0.76 in, 9 under
--0.4 in). It happens at every level (1 fall at levels 0-3, 2 at 4-6, 2 at 7-9), so lowering the top does not clear
-it. The pilot's 216 flat draws had none; 256 more did.
+**G4's falls by cause, slop** (all envs, cap on), the ground slop now meets (PR 2's):
 
-**Slop is far worse than at #54** (68 falls against 2, G3 45 of 252 lifted robots against 0, not six-loaded 58
-against 1), though 4 never lift off against 23. 52 of the 68 falls start in the first 0.5 s and 23 tip past 15°.
-Slop's toes hang up to 5.5 in lower, so on the ground the legs carry 4.3 of 6 shares of the weight at the start
-(medians over the random draws; rigid here 1.2; #54 with its lifted pads: slop 0.2, rigid 2.4), and the belly rocks on the narrow table. Falls rise with the mean toe drop
-(10 / 14 / 22 / 13 by quartile) but are there in the lowest quartile too. The bands' toe drop is wider per leg
-than the construction supports (the construction check, PR 2's to change).
+| run | falls (new G4) | tipped past 15° | a corner dropped > 0.5 in from its start, tilt under 15° | start trips the plane rule counted | plane-rule falls |
+|---|---|---|---|---|---|
+| slop, privileged | 26 | 24 | 2 | 42 | 68 |
+| slop, posture + floors | 251 | 164 | 87 | 39 | 290 |
+| rigid, privileged | 0 | 0 | 0 | 5 | 5 |
+| rigid, posture + floors | 48 | 1 | 47 | 23 | 71 |
 
-### For a decision
-
-The start pose on real ground decides G4 here, for rigid and for slop. What would let PR 1 finish is Nick's to
-choose; I picked none:
-- G4 counts a belly corner only once it is lower than where it started (or after the first second): a gate change.
-- A start whose toes all hang clear of the ground (table top at the highest terrain under a toe plus the hover,
-  rather than the mean plus 22.5-24 in): breaks the table rule of the plan.
-- Keep both and accept the start trips as the scene's (G4 as written fails).
+Over the random draws alone slop privileged has 17 falls. **Slop is still worse than at #54** (26 falls against 2, 24
+of them tipped past 15°; G3 45 of 252 lifted robots against 0; not six-loaded 58 against 1), though 4 never lift
+off against 23. Slop's toes hang up to 5.5 in lower, so on the ground the legs carry 4.3 of 6 shares of the weight at
+the start (medians over the random draws; rigid here 1.2; #54 with its lifted pads: slop 0.2, rigid 2.4), and the
+belly rocks on the narrow table. Plane-rule falls rose with the mean toe drop (10 / 14 / 22 / 13 by quartile) but
+were there in the lowest quartile too. The bands' toe drop is wider per leg than the construction supports (the
+construction check, PR 2's to change).
 
 ### The hand-off to P6c
 
 SH's rise uses the same terrain draw (the field generator's flat columns with the coarse layer, `KRABBY_FIELD_COARSE`)
-and the same table rule (top at the mean terrain under the six toes plus 22.5-24 in, pitch -3.5° to 3.5°), once the
-decision above settles the start.
+and the same table rule (top at the mean terrain under the six toes plus 22.5-24 in, pitch -3.5° to 3.5°), and scores
+with the same gates, G4 measured from the start.
 
 ### Checks
 
