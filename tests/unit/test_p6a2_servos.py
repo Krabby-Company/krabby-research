@@ -12,7 +12,7 @@ Pinned:
 * the default u half-width covers the measured mount; ``set_offsets`` puts a robot exactly on it (window included),
   refuses a dead-centre mount, and the next reset draws again;
 * the servos: the law inverted (``duty_for_speed``) moves a rod at the asked speed on the law; q(h) from PR A's table;
-  sn3's teacher rule (touchdown ramp, tilt integral sign and clamp, goal ticks); the posture servo's dead band and cap.
+  sn3's teacher rule (touchdown ramp, tilt integral sign, gain and clamp, goal ticks); the posture servo's dead band and cap.
 """
 
 from __future__ import annotations
@@ -336,8 +336,12 @@ def test_the_teacher_ramps_its_floor_offsets_from_touchdown_and_integrates_the_t
     dz = torch.tensor([[0.01, 0.01, 0.0, 0.0, -0.01, -0.01]] * 2)
     tr.step(0.0, lf, torch.tensor([True, False]), dz)
     h = tr.heights(torch.tensor([0.8, 0.8]), 0.5)
-    assert torch.allclose(h[0], 0.8 + 0.5 * f_leg[0] - 0.3 * (dz[0] - dz[0].mean()))
+    assert torch.allclose(h[0], 0.8 + 0.5 * f_leg[0] - 0.3 * (dz[0] - dz[0].mean()))   # sn3's own tilt gain, 0.3
     assert torch.allclose(h[1], torch.full((6,), 0.8))                           # no touchdown, not lifted: nothing
+    fs = ds.TeacherRule(2, "cpu")                                                # the default rule: 0.1 (Nick 12-21)
+    fs.reset(slice(None), f_leg)
+    fs.step(0.0, lf, torch.tensor([True, False]), dz)
+    assert torch.allclose(fs.i_cl[0], -0.1 * (dz[0] - dz[0].mean())) and float(fs.i_cl[1].abs().max()) == 0.0
     for i in range(1, 40):                                                       # every 0.109 s goal tick
         tr.step(0.109 * i, lf, torch.tensor([True, False]), dz)
     assert float(tr.i_cl[0].abs().max()) == pytest.approx(0.04)                  # clamped at 40 mm

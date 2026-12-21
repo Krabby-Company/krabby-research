@@ -139,7 +139,8 @@ k_h = slop.k[0].clone()
 A_ENVS = slice(0, 16)
 for typ in ("hip", "knee"):
     for name in da.LAW_PARAMS:
-        duty.laws[typ].p[name][A_ENVS] = float(duty.priors[typ][name][0])
+        v = float(duty.priors[typ][name][0])
+        duty.laws[typ].p[name][A_ENVS] = min(v, da.I_LIM_MAX_A) if name == "i_lim" else v   # the board's 9.9 A at most
 duty.duty_cap[A_ENVS] = 1.0
 duty.delay_s[A_ENVS] = 0.0
 gen = torch.Generator().manual_seed(args.seed)

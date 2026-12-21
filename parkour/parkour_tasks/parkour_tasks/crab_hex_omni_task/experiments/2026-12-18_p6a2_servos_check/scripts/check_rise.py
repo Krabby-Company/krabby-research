@@ -186,6 +186,8 @@ ap.add_argument("--slop-env", default=None, help="with --slop, a control run: VA
                 "band_table.SLOP_ENV (unnamed knobs off; fixed values are the controlled envs' centre)")
 ap.add_argument("--n-random", type=int, default=256)
 ap.add_argument("--kp", type=float, default=None, help="priv: kp (1/s); default duty_servo.PRIV_KP_PER_S")
+ap.add_argument("--cl-gain", type=float, default=None, help="the teacher's tilt gain per goal tick, a control run's; "
+                "default the rule's own (duty_servo: from_start 0.1, sn3 0.3)")
 ap.add_argument("--gain", type=float, default=None, help="posture: duty per m; default duty_servo.POSTURE_GAIN_PER_M")
 ap.add_argument("--band-mm", type=float, default=None, help="posture: dead band; default POSTURE_DEAD_BAND_M")
 ap.add_argument("--sweep-gains", default="50,100,200,400")
@@ -421,6 +423,11 @@ ctl_t = torch.tensor(ctl, dtype=torch.long)
 _orig_duty_redraw = duty.redraw
 
 
+def law_value(name, v):
+    """A law parameter as the actuator would hold it: ``i_lim`` at most the board's 9.9 A (``DutyActuator``'s own cap)."""
+    return min(float(v), da.I_LIM_MAX_A) if name == "i_lim" else float(v)
+
+
 def duty_redraw(env_ids):
     u = _orig_duty_redraw(env_ids)
     ids = set(int(x) for x in torch.as_tensor(env_ids).reshape(-1).tolist())
@@ -429,7 +436,7 @@ def duty_redraw(env_ids):
             continue
         for typ in da.TYPES:
             for name in da.LAW_PARAMS:
-                duty.laws[typ].p[name][i] = float(duty.priors[typ][name][0])
+                duty.laws[typ].p[name][i] = law_value(name, duty.priors[typ][name][0])
         duty.duty_cap[i] = float(da.ENV_PRIORS["duty_cap"][0])
         duty.delay_s[i] = float(da.ENV_PRIORS["delay_s"][0])
         duty.arc_margin[i] = float(da.ENV_PRIORS["arc_margin_rad"][0])
@@ -438,7 +445,7 @@ def duty_redraw(env_ids):
             _, kind, key, lo, hi = band_by_name[name]
             v = lo if end == "lo" else hi
             if kind == "law":
-                duty.laws[key[0]].p[key[1]][i] = float(v)
+                duty.laws[key[0]].p[key[1]][i] = law_value(key[1], v)
             elif kind == "cap":
                 duty.duty_cap[i, key] = float(v)
             elif kind == "env" and key == "delay_s":
@@ -658,8 +665,13 @@ def stall_force(p, cap):
 
 # ---------------------------------------------------------------------------------------------- measurements
 def rod_loads():
+    """The true rod loads (N) from what PhysX's implicit drive applied over the last substep: ``DutyActuator.
+    _drive_torques``'s read, both of its corrections (P6b PR 3), without moving its ``_w_old`` on."""
     d = robot.data
     torque = d.applied_torque - d.joint_stiffness * pdt * d.joint_vel
+    for typ, ids in (("hip", hip_ids), ("knee", knee_ids)):
+        dw = d.joint_vel[:, ids] - duty._w_old[typ]
+        torque[:, ids] -= d.joint_damping[:, ids] * torch.nan_to_num(dw)          # NaN: no substep since the reset
     th = d.joint_pos[:, hip_ids]
     tk = d.joint_pos[:, knee_ids] * knee_sign
     f_h, f_k = da.rod_forces(lk, th, tk, torque[:, hip_ids], torque[:, knee_ids] * knee_sign, mount, hip_pins=pins)
@@ -757,7 +769,8 @@ else:
                                 dead_band_m=ds.POSTURE_DEAD_BAND_M if args.band_mm is None else args.band_mm / 1000.0)
         servo_cfg = {"gain_per_m": servo.gain, "dead_band_m": servo.band}
 teacher = ds.TeacherRule(N, dev, rule=args.teacher_rule,
-                         **({} if args.pre_lift_cap == "on" else {"h_max_pre_lift_m": ds.TEACHER["h_max_m"]}))
+                         **({} if args.pre_lift_cap == "on" else {"h_max_pre_lift_m": ds.TEACHER["h_max_m"]}),
+                         **({} if args.cl_gain is None else {"cl_gain": args.cl_gain}))
 # the from_start teacher (SLA08 slop PR): floor offsets net of each leg's drawn toe drop (privileged), and a height
 # loop on the true body height, h_start plus the belly corners' mean gap gain (as G2 measures the rise)
 toe_drop_m = slop.toe_in * IN if SLOP and slop.toe_in is not None else None

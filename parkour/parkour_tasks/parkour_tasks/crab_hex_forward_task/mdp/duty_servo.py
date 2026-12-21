@@ -9,9 +9,9 @@ Plan section 4 (``plans/orin-stand-net/P6-duty-retrain/P6a2-PLAN.md``):
   (:func:`duty_for_speed`) for the duty that moves each rod at the speed it wants: the target's own rate plus a
   proportional pull on the rod error, with no force feed-forward by default (:data:`PRIV_FORCE_FF`). Its targets come from the teacher rule (:class:`TeacherRule`): q(h_lim) plus
   each leg's floor offset (from the start by default since Nick's 12-19 decision; sn3 ramped it in over 1 s after the
-  leg's touchdown) plus sn3's tilt integral (gain 0.3 per 0.109 s goal tick on the tilt-induced hip-pivot heights once
-  the belly is off the table, clamped +-40 mm), and, with ``from_start``, a height loop on the true body height (the
-  SLA08 slop PR, 2026-12-20).
+  leg's touchdown) plus sn3's tilt integral (gain 0.1 per 0.109 s goal tick, sn3's own rule 0.3, on the tilt-induced
+  hip-pivot heights once the belly is off the table, clamped +-40 mm), and, with ``from_start``, a height loop on the
+  true body height (the SLA08 slop PR, 2026-12-20).
 * **The posture-only servo** (:class:`PostureServo`, G3's control and decision 5's 20 Hz test). Its targets are
   q(h_lim) alone (sn3 res0's rule); it reads rod lengths from the contract's delayed 20 Hz board frames and sets duty
   from the rod-length error with a dead band, at the 50 Hz tick.
@@ -33,9 +33,13 @@ from pathlib import Path
 
 import torch
 
-#: sn3's teacher (``sn3_train.py``: ``--cl-gain 0.3 --cl-max 0.04``, the 0.109 s T line, the 1 s touchdown ramp, a leg
+#: sn3's teacher (``sn3_train.py``: ``--cl-max 0.04``, the 0.109 s T line, the 1 s touchdown ramp, a leg
 #: "loaded" at 0.15 of its share; ``sn3_wrapper.LOAD_FRAC_LOADED``), and "lifted" = every belly corner 0.1 in clear.
-TEACHER = {"cl_gain": 0.3, "cl_max_m": 0.04, "goal_dt_s": 0.109, "td_ramp_s": 1.0, "load_frac_loaded": 0.15,
+#: ``cl_gain`` 0.1 (P6b PR 2, Nick 12-21; was sn3's 0.3): on soft legs 0.3 per 0.109 s tick (2.75 /s) is faster than the
+#: body's own decay (2.4 /s, fitted), so the tilt integral pushed a 2 s fore-and-aft rock up instead of damping it and
+#: unloaded legs: 79 of 506 lifted slop robots missed G3 at 0.3, 1 of 506 at 0.1
+#: (``experiments/2026-12-20_p6b_bands/slop_trace_report.md``).
+TEACHER = {"cl_gain": 0.1, "cl_max_m": 0.04, "goal_dt_s": 0.109, "td_ramp_s": 1.0, "load_frac_loaded": 0.15,
            "lift_gap_m": 0.1 * 0.0254,
            # the from_start teacher's height loop (SLA08 slop PR, Nick 12-20 "Fix it here"): an integral on the true
            # body height's shortfall, 0.5 /s (a 2 s time constant against the duty law's 35 /s), clamped at 0.15 m (the
@@ -52,6 +56,8 @@ TEACHER = {"cl_gain": 0.3, "cl_max_m": 0.04, "goal_dt_s": 0.109, "td_ramp_s": 1.
 #: search (an untouched leg extending until it touches) was tried and rejected (experiments/2026-12-18_p6a2_servos_check).
 TEACHER_RULES = ("from_start", "sn3")
 TEACHER_RULE_DEFAULT = "from_start"
+#: sn3's own tilt gain (``sn3_train.py --cl-gain 0.3``), kept for ``rule="sn3"`` so its earlier runs reproduce.
+SN3_CL_GAIN = 0.3
 #: The privileged servo's proportional gain on the rod error (1/s). With no force feed-forward the rod error itself
 #: asks for the load's share of the duty, so the gain sets the lag under load: on the pilot's table rise (PR D phase 1,
 #: round 2; RECORD.md) 5/s ended the rise 2-4 in short, 15/s about 1 in, 25/s 0.6 in (1.0 in with the knees at VREF
@@ -155,7 +161,7 @@ class TeacherRule:
         if rule not in TEACHER_RULES:
             raise ValueError(f"TeacherRule: rule {rule!r} is not one of {TEACHER_RULES}")
         self.rule = rule
-        self.cfg = {**TEACHER, **overrides}
+        self.cfg = {**TEACHER, **({"cl_gain": SN3_CL_GAIN} if rule == "sn3" else {}), **overrides}
         shape = (int(num_envs), int(n_legs))
         self.f_leg = torch.zeros(shape, device=device)
         self.t_td = torch.full(shape, math.inf, device=device)
