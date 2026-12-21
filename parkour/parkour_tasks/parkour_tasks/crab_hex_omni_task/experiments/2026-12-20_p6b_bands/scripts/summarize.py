@@ -22,6 +22,23 @@ def lifted_cols(rnd):
             "never_lifted": sum(e["lift_off_s"] is None for e in rnd)}
 
 
+def g4_split(rows):
+    """G4's falls (the row's ``G4_fell``, check_gates' rule: corners measured from the start, Nick 12-20) split by cause,
+    beside the plane rule it replaced and a pure drop-from-start rule (figures only)."""
+    tip = [e for e in rows if e["worst_abs_roll_pitch_deg"] > 15.0]
+    out = {"falls": sum(e["G4_fell"] for e in rows), "tipped_past_15deg": len(tip),
+           "corner_dropped_only": sum(e["G4_fell"] and e["worst_abs_roll_pitch_deg"] <= 15.0 for e in rows)}
+    if rows and "corner_gap_min_per_corner_in" in rows[0]:
+        plane = [e["worst_abs_roll_pitch_deg"] > 15.0 or e["corner_gap_min_in"] < -0.5 for e in rows]
+        drop = [e["worst_abs_roll_pitch_deg"] > 15.0 or any(lo - st < -0.5 for lo, st in
+                zip(e["corner_gap_min_per_corner_in"], e["corner_gap_start_in"])) for e in rows]
+        out |= {"plane_rule_falls": sum(plane),
+                "start_trips_the_plane_rule_counted": sum(pl and not e["G4_fell"] for pl, e in zip(plane, rows)),
+                "pure_drop_rule_falls": sum(drop),
+                "start_corner_min_in": min(min(e["corner_gap_start_in"]) for e in rows)}
+    return out
+
+
 def by(rnd, key):
     out = {}
     for v in sorted({e[key] for e in rnd}):
@@ -59,6 +76,7 @@ def main():
             "coarse_mm_row9": terrain.get("coarse_mm_row9"), "lowered_mm_p50_max": terrain.get("lowered_mm_p50_max"),
             "teacher": r.get("teacher"), "verdict": r["verdict"], "random": lifted_cols(rnd),
             "corners_passing_all": [sum(corners.values()), len(corners)],
+            "g4_all_envs": g4_split(rows), "g4_random": g4_split(rnd),
             "by_level": by(rnd, "level"), "by_tile": by(rnd, "tile"), "falls": falls,
             "toe_xy_drift_mm_max": max(max(e["toe_xy_drift_mm_move_descent_settle"]) for e in rows),
             "toe0_above_terrain_in_min": min(min(e["toe0_above_terrain_in"]) for e in rows),

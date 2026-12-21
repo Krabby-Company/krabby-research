@@ -70,7 +70,8 @@ layer's amplitude there), its spot, the terrain under each toe relative to the m
 and each toe's height over the terrain at the rise's start.
 
 The pass numbers and the verdict are ``check_gates.py``'s (G3 counted after lift-off, plus six legs loaded at the top:
-Nick 12-18).
+Nick 12-18; G4's belly corners measured from the start, Nick 12-20, so each row carries every corner's lowest gap).
+``--pre-lift-cap`` stays on by default (Nick 12-20: "Keep it on").
 
 Writes ``check.json`` (per-env rows, the verdict per pass number) and ``trace.npz`` (a per-tick subsample).
 
@@ -781,6 +782,7 @@ top_lf_min = torch.full((N, 6), float("inf"), device=dev)   # each leg's least l
 tilt_abs = torch.zeros(N, device=dev)
 tilt_dev = torch.zeros(N, device=dev)
 gap_min = torch.full((N,), float("inf"), device=dev)
+gap_min_c = torch.full((N, 4), float("inf"), device=dev)   # each belly corner's lowest gap (G4, measured from the start)
 gapN = torch.full((N,), float("nan"), device=dev)
 z_end_N = torch.full((N,), float("nan"), device=dev)
 lift_t = torch.full((N,), float("nan"), device=dev)
@@ -859,6 +861,7 @@ for kt in range(n_N + n_0):
     gm1 = gmin.min(dim=1).values
     gap_min_t = torch.where(gm1 < gap_min, torch.full_like(gap_min_t, t), gap_min_t)
     gap_min = torch.minimum(gap_min, gm1)
+    gap_min_c = torch.minimum(gap_min_c, gmin)
     ph_now = torch.where(active, torch.where(t < t_ramp, 0, 1), 2)
     gap_min_ph = torch.minimum(gap_min_ph, torch.where(torch.arange(3, device=dev)[None, :] == ph_now[:, None],
                                                        gm1[:, None], torch.full_like(gap_min_ph, float("inf"))))
@@ -918,6 +921,7 @@ for i, r in enumerate(rows):
          "corner_gap_min_in": float(gap_min[i]) / IN,
          "corner_gap_min_t_s": float(gap_min_t[i]),
          "corner_gap_start_in": [round(float(x) / IN, 3) for x in g_start[i]],
+         "corner_gap_min_per_corner_in": [round(float(x) / IN, 3) for x in gap_min_c[i]],
          "corner_gap_min_by_phase_in": {n: (round(float(gap_min_ph[i, k]) / IN, 3)
                                             if math.isfinite(float(gap_min_ph[i, k])) else None)
                                         for k, n in enumerate(PHASES)},
