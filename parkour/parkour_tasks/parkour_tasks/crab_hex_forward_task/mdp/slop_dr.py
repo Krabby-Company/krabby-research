@@ -16,7 +16,11 @@ and the hall counts read). The PHYSICAL joint target adds the hidden effects (DE
 
 Every per-leg constant below is the hw1124 measured leg (``A15+B_hw1124``) at run 8's per-leg stand pose / the stand
 net's neutral, from ``experiments/2026-11-30_leg_slop/results/slop_params_v0.json`` (step 1); the unit test re-reads
-them from the json and recomputes the toe Jacobian inverse from ``sh_kin``.
+them from the json and recomputes the toe Jacobian inverse from ``sh_kin``. The SLA08 plant (``A15+B_hw1124_sla08``,
+SLA08 slop PR 2026-12-20) has its own set (``SLA08_*``, ``slop_params_sla08.json``: the same leg with the SLA08 hip on
+its own pins, so the hip rod arm and everything taken at its neutral move); :data:`GEOMETRY_CONSTANTS` keys both by leg
+geometry. With the P6a2 hip pin draws armed, every hip rod <-> angle map here goes through the env's drawn pins; the
+joint gains and the play bands keep the nominal rod arms (the pins move the arm by less than the stiffness draw's width).
 
 DRAWS. At every reset of an env, ONE ``(k, N_DRAW_COLS)`` block of uniforms from a PRIVATE CPU ``torch.Generator``
 (seeded from the env seed plus :data:`SLOP_DR_SEED_SALT`), the reset envs only, row i -> ``env_ids[i]``. The column
@@ -46,9 +50,10 @@ SPEC_KEYS = RANGE_KEYS + ("rod_obs",)
 
 LEGS = ("FL", "FR", "ML", "MR", "RL", "RR")
 IN_TO_M = 0.0254
-#: The leg geometry every constant below belongs to (``crab_hex_dimensions.LEG_GEOMETRY_HW_2026_11_24``);
-#: ``build_slop_dr`` refuses any other (fix round m1).
+#: The leg geometry the hw1124 constants below belong to (``crab_hex_dimensions.LEG_GEOMETRY_HW_2026_11_24``).
 HW_LEG_GEOMETRY = "hw_2026_11_24"
+#: The SLA08-hip plant's leg geometry (``A15+B_hw1124_sla08``), with its own constants (``SLA08_*``).
+SLA08_LEG_GEOMETRY = "hw_2026_11_24_sla08"
 
 # ----------------------------------------------------------------------------- hw1124 constants (slop_params_v0.json)
 #: ``stiffness.run8_jz_m_per_rad``: (dz_toe/dth_hip, dz_toe/dth_knee) at run 8's per-leg stand pose, m/rad.
@@ -86,6 +91,33 @@ HIP_COUNTS_PER_MM = 5.27336
 KNEE_COUNTS_PER_MM = 5.33
 #: The yaw cam: 3.0 deg per 26.5 counts.
 YAW_DEG_PER_COUNT = 3.0 / 26.5
+
+# ----------------------------------------------------------------------------- SLA08 constants (slop_params_sla08.json)
+# ``slop_centres.py --plant sla08``: sh_kin on A15+B_hw1124_sla08, at run 8's per-leg pose (in angles) and the plant's
+# own neutral, its zero-action settled pose (sh_kin.stance_angles(0.9396)): the SLA08 hip's default rod puts that hip
+# 3.2 deg lower than hw1124's. The toe levers at run 8's pose are hw1124's (the same links): RUN8_JZ is shared.
+#: ``stiffness.run8_rod_arm_m_per_rad`` on the SLA08 hip (its own pins): the hip arm moves, the knee arm does not.
+SLA08_RUN8_ROD_ARM = {
+    "FL": (0.12021122699775366, 0.08102566856540648),
+    "FR": (0.12021122699775366, 0.08178900502077624),
+    "ML": (0.11900305442873137, 0.08198868575751879),
+    "MR": (0.12018204443089694, 0.08311140779320299),
+    "RL": (0.11984173270392533, 0.08231346597082362),
+    "RR": (0.12034615348618895, 0.08340059462803115),
+}
+SLA08_NEUTRAL_POSE_DEG = (1.5567262208513455, 11.273094558897986)
+SLA08_NEUTRAL_JZ = (-0.4006771503473061, 0.18330723161597007)
+SLA08_TOE_JINV = ((-0.3875804711110031, -1.7018414087030105),
+                  (-0.8471822814953993, 1.73539816849276))
+SLA08_HANG_TAU_NM = (-16.692086670347702, 1.2834917048061456)
+
+#: The constants per leg geometry (``build_slop_dr`` refuses any geometry not here, e.g. legacy).
+GEOMETRY_CONSTANTS = {
+    HW_LEG_GEOMETRY: {"run8_jz": RUN8_JZ, "run8_rod_arm": RUN8_ROD_ARM, "neutral_pose_deg": NEUTRAL_POSE_DEG,
+                      "neutral_jz": NEUTRAL_JZ, "toe_jinv": TOE_JINV, "hang_tau_nm": HANG_TAU_NM},
+    SLA08_LEG_GEOMETRY: {"run8_jz": RUN8_JZ, "run8_rod_arm": SLA08_RUN8_ROD_ARM, "neutral_pose_deg": SLA08_NEUTRAL_POSE_DEG,
+                         "neutral_jz": SLA08_NEUTRAL_JZ, "toe_jinv": SLA08_TOE_JINV, "hang_tau_nm": SLA08_HANG_TAU_NM},
+}
 
 # ----------------------------------------------------------------------------- the fixed draw layout
 #: name -> width; per leg = 6, per joint = 12 (hip x6 | knee x6). Order is the column order.
@@ -187,9 +219,10 @@ def joint_gains(kv, ratio, zeta_h, zeta_k, jz, arm):
     return k_h, k_k, k_h * 2.0 * zeta_h / omega_n, k_k * 2.0 * zeta_k / omega_n
 
 
-def toe_drop_angles(dz_m):
-    """DESIGN 3.3: ``(dth_h, dth_k) = J^-1 (0, -dz)`` (rad, left convention) for a toe drop ``dz`` (m, lower)."""
-    return -dz_m * TOE_JINV[0][1], -dz_m * TOE_JINV[1][1]
+def toe_drop_angles(dz_m, jinv=TOE_JINV):
+    """DESIGN 3.3: ``(dth_h, dth_k) = J^-1 (0, -dz)`` (rad, left convention) for a toe drop ``dz`` (m, lower); ``jinv``
+    the leg geometry's (:data:`GEOMETRY_CONSTANTS`)."""
+    return -dz_m * jinv[0][1], -dz_m * jinv[1][1]
 
 
 def play_half_width(play_mm, arm_m):
@@ -215,9 +248,13 @@ def dead_band(target, omega_target, live, omega_live, half_width):
     return pos, vel
 
 
-def hip_geo_bounds(lk) -> tuple[float, float]:
+def hip_geo_bounds(lk, pins=None):
     """The hip rod lengths (m) the angle map is defined for (law of cosines about the pivot: |A| -+ a), not the
-    stroke window. Inside it ``hip_angle_from_length`` inverts ``hip_actuator_length`` exactly."""
+    stroke window. Inside it ``hip_angle_from_length`` inverts ``hip_actuator_length`` exactly. Floats for the
+    nominal linkage; tensors shaped like ``pins`` for drawn hip pins (``crab_hex_linkage.HipPins``)."""
+    if pins is not None:
+        mag_a = torch.sqrt(pins.anchor_u * pins.anchor_u + pins.anchor_d * pins.anchor_d)
+        return (mag_a - pins.radius).abs(), mag_a + pins.radius
     a = lk.FEMUR_ATTACH_R_M
     mag_a = math.hypot(lk.HIP_ANCHOR_U_M, lk.HIP_ANCHOR_D_M)
     return abs(mag_a - a), mag_a + a
@@ -243,6 +280,15 @@ def _clamp(x, lo, hi):
     return x.clamp(lo, hi)
 
 
+def _term_pins(term, rows=None):
+    """The env's drawn hip pins (P6a2 ``HipPinDR``, ``term._hip_pin_dr``) restricted to ``rows``; None while the pin
+    draws are off (the nominal maps)."""
+    pin_dr = getattr(term, "_hip_pin_dr", None)
+    if pin_dr is None:
+        return None
+    return pin_dr.pins if rows is None else pin_dr.rows(rows)
+
+
 def _sha16(values: torch.Tensor) -> str:
     raw = values.detach().to(device="cpu", dtype=torch.float32).reshape(-1).contiguous().view(torch.uint8)
     return hashlib.sha256(bytes(raw.tolist())).hexdigest()[:16]
@@ -261,10 +307,23 @@ class SlopDR:
         legs: the leg name of each hip / knee column, in the action term's pitch-joint order.
         yaw_legs: the leg name of each Body_Hip column, in the term's cam order (None / empty: no yaw joints).
         linkage: the ``crab_hex_linkage`` module (rod <-> angle maps, rod windows).
+        geometry: the leg geometry whose constants apply (:data:`GEOMETRY_CONSTANTS`).
     """
 
-    def __init__(self, spec: dict, num_envs: int, device, env_seed=None, *, legs, yaw_legs=None, linkage=None):
+    def __init__(self, spec: dict, num_envs: int, device, env_seed=None, *, legs, yaw_legs=None, linkage=None,
+                 geometry=HW_LEG_GEOMETRY):
         self.spec = check_spec(dict(spec))
+        if geometry not in GEOMETRY_CONSTANTS:
+            raise ValueError(f"{SLOP_DR_ATTR}: no slop constants for leg geometry {geometry!r} (known: "
+                             f"{sorted(GEOMETRY_CONSTANTS)})")
+        if geometry == SLA08_LEG_GEOMETRY and self.spec["home_hip_counts"] is not None:
+            raise ValueError(f"{SLOP_DR_ATTR}.home_hip_counts (KRABBY_DR_SLOP_HOME_HIP) models a hall hip's boot-to-boot "
+                             f"homing error; the SLA08 hip ({geometry!r}) reads an absolute pot, whose calibration error "
+                             "the observation contract (KRABBY_OBS_CONTRACT) already draws: refused, drop HOME_HIP")
+        self.geometry = geometry
+        const = GEOMETRY_CONSTANTS[geometry]
+        self._hang = const["hang_tau_nm"]
+        self._jinv = const["toe_jinv"]
         self.num_envs = int(num_envs)
         self.device = device
         self.lk = linkage
@@ -281,9 +340,9 @@ class SlopDR:
         self.gen.manual_seed(self.seed)
         self.resets = 0
         f64 = dict(dtype=torch.float64)
-        self._jz = (torch.tensor([RUN8_JZ[x][0] for x in legs], **f64), torch.tensor([RUN8_JZ[x][1] for x in legs], **f64))
-        self._arm = (torch.tensor([RUN8_ROD_ARM[x][0] for x in legs], **f64),
-                     torch.tensor([RUN8_ROD_ARM[x][1] for x in legs], **f64))
+        jz, arm = const["run8_jz"], const["run8_rod_arm"]
+        self._jz = (torch.tensor([jz[x][0] for x in legs], **f64), torch.tensor([jz[x][1] for x in legs], **f64))
+        self._arm = (torch.tensor([arm[x][0] for x in legs], **f64), torch.tensor([arm[x][1] for x in legs], **f64))
         s = self.spec
         n = self.num_envs
 
@@ -392,11 +451,11 @@ class SlopDR:
                              (self.d[1], d_k)):
                 put(dst, src)
             # DESIGN 3.2: the rest angle, so a hanging leg settles at the map angle
-            offs[0] = offs[0] + HANG_TAU_NM[0] / k_h
-            offs[1] = offs[1] + HANG_TAU_NM[1] / k_k
+            offs[0] = offs[0] + self._hang[0] / k_h
+            offs[1] = offs[1] + self._hang[1] / k_k
         if "toe_in" in dr:
             put(self.toe_in, dr["toe_in"])
-            th, tk = toe_drop_angles(dr["toe_in"] * IN_TO_M)
+            th, tk = toe_drop_angles(dr["toe_in"] * IN_TO_M, self._jinv)
             offs[0] = offs[0] + th
             offs[1] = offs[1] + tk
         if self.off[0] is not None:
@@ -487,9 +546,10 @@ class SlopDR:
         """True when a hidden offset (toe drop, rest angle or home offset) separates the encoder from the joint."""
         return self.off[0] is not None or self.dL[0] is not None or self.dL[1] is not None
 
-    def encoder_rods(self, theta_h, theta_k, knee_mount, rows=None):
+    def encoder_rods(self, theta_h, theta_k, knee_mount, rows=None, pins=None):
         """DESIGN 3.7: the ENCODER rods that read a PHYSICAL pose ``(theta_h, theta_k)`` (left convention), inverting
-        3.1 (``rows`` selects the envs the offsets come from; None = all)::
+        3.1 (``rows`` selects the envs the offsets come from; None = all; ``pins`` those envs' drawn hip pins, None =
+        the nominal linkage)::
 
             hip_rod  = hip_len(th - off_h) - dL_h
             knee_rod = knee_len(th, tk - off_k) - dL_k        (th = the physical hip: what 3.1 hands the knee)
@@ -507,16 +567,17 @@ class SlopDR:
         if self.off[0] is not None:
             th_in = theta_h - pick(self.off[0])
             tk_in = theta_k - pick(self.off[1])
-        hip_rod = lk.hip_actuator_length(th_in)
+        hip_rod = lk.hip_actuator_length(th_in) if pins is None else lk.hip_actuator_length(th_in, pins=pins)
         knee_rod = lk.knee_actuator_length(theta_h, tk_in, mount=knee_mount)
         if self.dL[0] is not None:
             hip_rod = hip_rod - pick(self.dL[0])
         if self.dL[1] is not None:
             knee_rod = knee_rod - pick(self.dL[1])
-        h_lo, h_hi = hip_geo_bounds(lk)
+        h_lo, h_hi = hip_geo_bounds(lk, pins)
         out_h = (hip_rod < h_lo) | (hip_rod > h_hi)
         hip_rod = torch.where(out_h, hip_rod.clamp(lk.HIP_LEN_MIN_M, lk.HIP_LEN_MAX_M), hip_rod)
-        k_lo, k_hi = knee_geo_bounds(lk, lk.hip_angle_from_length(hip_rod), knee_mount)
+        enc_h = lk.hip_angle_from_length(hip_rod) if pins is None else lk.hip_angle_from_length(hip_rod, pins=pins)
+        k_lo, k_hi = knee_geo_bounds(lk, enc_h, knee_mount)
         out_k = (knee_rod < k_lo) | (knee_rod > k_hi)
         knee_rod = torch.where(out_k, knee_rod.clamp(lk.KNEE_LEN_MIN_M, lk.KNEE_LEN_MAX_M), knee_rod)
         return hip_rod, knee_rod, out_h, out_k
@@ -527,7 +588,7 @@ class SlopDR:
         if not self.hidden():
             return
         hip_rod, knee_rod, out_h, out_k = self.encoder_rods(theta_h_live[sync], theta_k_live[sync], knee_mount,
-                                                            rows=sync)
+                                                            rows=sync, pins=_term_pins(term, sync))
         term._hip_rod_len[sync] = hip_rod.to(term._hip_rod_len.dtype)
         term._knee_rod_len[sync] = knee_rod.to(term._knee_rod_len.dtype)
         self.resync_out_of_domain += out_h.sum() + out_k.sum()
@@ -580,7 +641,12 @@ class SlopDR:
         th, tk = theta_h_enc, theta_k_enc
         home = self.dL[0] is not None or self.dL[1] is not None
         if self.dL[0] is not None:
-            th = lk.hip_angle_from_length((term._hip_rod_len + self.dL[0]).clamp(*hip_geo_bounds(lk)))
+            pins = _term_pins(term)
+            if pins is None:
+                th = lk.hip_angle_from_length((term._hip_rod_len + self.dL[0]).clamp(*hip_geo_bounds(lk)))
+            else:
+                th = lk.hip_angle_from_length(_clamp(term._hip_rod_len + self.dL[0], *hip_geo_bounds(lk, pins)),
+                                              pins=pins)
         if self.off[0] is not None:
             th = th + self.off[0]
         if home or self.off[0] is not None:
@@ -628,8 +694,9 @@ class SlopDR:
         :meth:`encoder_rods` (the same arithmetic as :meth:`resync`)."""
         lk = self.lk
         mount = getattr(term, "knee_mount", lk.DEFAULT_KNEE_MOUNT)
-        hip_rod, knee_rod, _, _ = self.encoder_rods(theta_h, theta_k, mount)
-        enc_h = lk.hip_angle_from_length(hip_rod)
+        pins = _term_pins(term)
+        hip_rod, knee_rod, _, _ = self.encoder_rods(theta_h, theta_k, mount, pins=pins)
+        enc_h = lk.hip_angle_from_length(hip_rod) if pins is None else lk.hip_angle_from_length(hip_rod, pins=pins)
         return enc_h, lk.knee_angle_from_length(knee_rod, enc_h, mount=mount)
 
     def rod_obs_delta(self, term, asset, joint_pos_delta):
@@ -724,15 +791,16 @@ def build_slop_dr(action_cfg, term, env, linkage) -> SlopDR | None:
     if not spec:
         return None
     geometry = getattr(linkage, "LEG_GEOMETRY", None)
-    if geometry != HW_LEG_GEOMETRY:
+    if geometry not in GEOMETRY_CONSTANTS:
         raise ValueError(f"{SLOP_DR_ATTR}: the slop constants (run-8 Jacobians, rod arms, toe J^-1, hanging torques) are "
-                         f"the {HW_LEG_GEOMETRY!r} leg's, but this process runs leg geometry {geometry!r}: set "
-                         "KRABBY_PLANT=A15+B_hw1124 or drop the KRABBY_DR_SLOP_* knobs")
+                         f"the measured legs' ({HW_LEG_GEOMETRY!r}, {SLA08_LEG_GEOMETRY!r}), but this process runs leg "
+                         f"geometry {geometry!r}: set KRABBY_PLANT=A15+B_hw1124 or A15+B_hw1124_sla08, or drop the "
+                         "KRABBY_DR_SLOP_* knobs")
     names = list(term._asset.joint_names)
     legs = [names[j].split("_")[0] for j in term._pitch_joint_ids]
     yaw_legs = [names[j].split("_")[0] for j in getattr(term, "_cam_hip_joint_ids", [])]
     slop = SlopDR(dict(spec), term.num_envs, term.device, getattr(getattr(env, "cfg", None), "seed", None),
-                  legs=legs, yaw_legs=yaw_legs, linkage=linkage)
+                  legs=legs, yaw_legs=yaw_legs, linkage=linkage, geometry=geometry)
     term.hip_rod_angle = None
     term.knee_rod_angle = None
     return slop

@@ -10,7 +10,8 @@ Plan section 4 (``plans/orin-stand-net/P6-duty-retrain/P6a2-PLAN.md``):
   proportional pull on the rod error, with no force feed-forward by default (:data:`PRIV_FORCE_FF`). Its targets come from the teacher rule (:class:`TeacherRule`): q(h_lim) plus
   each leg's floor offset (from the start by default since Nick's 12-19 decision; sn3 ramped it in over 1 s after the
   leg's touchdown) plus sn3's tilt integral (gain 0.3 per 0.109 s goal tick on the tilt-induced hip-pivot heights once
-  the belly is off the table, clamped +-40 mm).
+  the belly is off the table, clamped +-40 mm), and, with ``from_start``, a height loop on the true body height (the
+  SLA08 slop PR, 2026-12-20).
 * **The posture-only servo** (:class:`PostureServo`, G3's control and decision 5's 20 Hz test). Its targets are
   q(h_lim) alone (sn3 res0's rule); it reads rod lengths from the contract's delayed 20 Hz board frames and sets duty
   from the rod-length error with a dead band, at the 50 Hz tick.
@@ -35,7 +36,15 @@ import torch
 #: sn3's teacher (``sn3_train.py``: ``--cl-gain 0.3 --cl-max 0.04``, the 0.109 s T line, the 1 s touchdown ramp, a leg
 #: "loaded" at 0.15 of its share; ``sn3_wrapper.LOAD_FRAC_LOADED``), and "lifted" = every belly corner 0.1 in clear.
 TEACHER = {"cl_gain": 0.3, "cl_max_m": 0.04, "goal_dt_s": 0.109, "td_ramp_s": 1.0, "load_frac_loaded": 0.15,
-           "lift_gap_m": 0.1 * 0.0254}
+           "lift_gap_m": 0.1 * 0.0254,
+           # the from_start teacher's height loop (SLA08 slop PR, Nick 12-20 "Fix it here"): an integral on the true
+           # body height's shortfall, 0.5 /s (a 2 s time constant against the duty law's 35 /s), clamped at 0.15 m (the
+           # whole robot's sag at the softest band end, kv 2500 N/m, is 0.10 m), running only while the legs carry
+           # at least half the robot's weight (or the belly is off the table): no windup while the belly carries most of it.
+           # Until the belly first leaves the table it adds at most 0.05 m (the extra round, 2026-12-20: running the
+           # tilt integral before lift-off instead raised the falls from 14 to 50 of 968; uncapped, robots whose belly
+           # stayed down wound up to 0.15 m and tipped over)
+           "h_ki_per_s": 0.5, "h_max_m": 0.15, "h_load_share": 0.5, "h_max_pre_lift_m": 0.05}
 #: How the teacher brings in a leg's floor offset (``TeacherRule(rule=...)``). ``from_start`` (the default, Nick
 #: 12-19): the whole offset from t = 0. ``sn3``: ramped in over ``td_ramp_s`` from the leg's touchdown, sn3's own rule,
 #: kept so the record's earlier runs reproduce; a leg whose floor sits below where q(h_lim) puts its toe gets no offset
@@ -128,12 +137,19 @@ def duty_for_speed(p: dict, v_des: torch.Tensor, force: torch.Tensor, duty_cap) 
 
 # ------------------------------------------------------------------------------------------------ sn3's teacher
 class TeacherRule:
-    """sn3's privileged teacher on the duty robot: per leg, ``h_leg = h_lim + w f_leg + I_cl``. ``f_leg`` (m) is the
-    leg's floor offset from the robot's mean floor (+ = its floor lower, the leg reaches further); ``w`` is 1 from the
-    start (``rule="from_start"``, the default) or, with ``rule="sn3"``, ramps 0 -> 1 over :data:`TEACHER`
+    """sn3's privileged teacher on the duty robot: per leg, ``h_leg = h_lim + w f_leg + I_cl + I_h``. ``f_leg`` (m) is
+    the leg's floor offset from the robot's mean floor (+ = its floor lower, the leg reaches further); ``w`` is 1 from
+    the start (``rule="from_start"``, the default) or, with ``rule="sn3"``, ramps 0 -> 1 over :data:`TEACHER`
     ``td_ramp_s`` from the leg's touchdown (its load at or above ``load_frac_loaded`` of its share);
     ``I_cl`` integrates the tilt-induced height of each hip pivot (mean removed) at every goal tick once the belly is off
-    the table and the leg has touched down: ``I_cl <- clamp(I_cl - cl_gain e, +-cl_max)``."""
+    the table and the leg has touched down: ``I_cl <- clamp(I_cl - cl_gain e, +-cl_max)``.
+
+    The ``from_start`` rule also (SLA08 slop PR, 2026-12-20; ``sn3`` stays sn3's): takes each leg's floor offset net
+    of its hidden toe drop (:meth:`reset`'s ``toe_drop_m``: the floors sit under the dropped toes, so the raw offset
+    counts the drop twice), and closes a loop on the true body height (``I_h``, one per robot, :meth:`step`'s
+    ``h_err``), which makes up the legs' sag under load at any stiffness without reading it. Before the belly first
+    leaves the table it may only add ``h_max_pre_lift_m``: enough, with the ramp's own 2-4 in, to lift the softest
+    robot, and too little to drive a robot whose belly stays down over onto its side."""
 
     def __init__(self, num_envs: int, device, n_legs: int = 6, rule: str = TEACHER_RULE_DEFAULT, **overrides):
         if rule not in TEACHER_RULES:
@@ -144,26 +160,50 @@ class TeacherRule:
         self.f_leg = torch.zeros(shape, device=device)
         self.t_td = torch.full(shape, math.inf, device=device)
         self.i_cl = torch.zeros(shape, device=device)
+        self.i_h = torch.zeros(int(num_envs), device=device)
+        self.lifted_once = torch.zeros(int(num_envs), dtype=torch.bool, device=device)
         self.next_goal = torch.zeros(int(num_envs), device=device)
 
-    def reset(self, env_ids, f_leg: torch.Tensor, t0: float = 0.0) -> None:
-        self.f_leg[env_ids] = f_leg.to(self.f_leg.dtype)
+    def reset(self, env_ids, f_leg: torch.Tensor, t0: float = 0.0, toe_drop_m: torch.Tensor | None = None) -> None:
+        """Start ``env_ids`` with floor offsets ``f_leg`` ``(k, 6)`` (m, from the floors as placed). ``toe_drop_m``
+        ``(k, 6)`` (m; leg slop's hidden toe drop, privileged; None = none): with ``from_start`` the offsets are taken
+        net of it, ``f_leg - (drop - mean drop)``, the floors seen from where the rods put each toe."""
+        f = f_leg.to(self.f_leg.dtype)
+        if toe_drop_m is not None and self.rule == "from_start":
+            d = toe_drop_m.to(f.dtype)
+            f = f - (d - d.mean(dim=1, keepdim=True))
+        self.f_leg[env_ids] = f
         self.t_td[env_ids] = math.inf
         self.i_cl[env_ids] = 0.0
+        self.i_h[env_ids] = 0.0
+        self.lifted_once[env_ids] = False
         self.next_goal[env_ids] = float(t0)
 
-    def step(self, t: float, load_frac: torch.Tensor, lifted: torch.Tensor, pivot_dz: torch.Tensor) -> None:
+    def step(self, t: float, load_frac: torch.Tensor, lifted: torch.Tensor, pivot_dz: torch.Tensor,
+             h_err: torch.Tensor | None = None) -> None:
         """Advance to time ``t`` (s): touchdowns from ``load_frac`` ``(N, 6)``; at a goal tick the integral on
-        ``pivot_dz`` ``(N, 6)`` (each hip pivot's tilt-induced height, m) where ``lifted`` ``(N,)``."""
+        ``pivot_dz`` ``(N, 6)`` (each hip pivot's tilt-induced height, m) where ``lifted`` ``(N,)``. ``h_err`` ``(N,)``
+        (m; None = no height loop): ``h_lim`` less the true body height, as G2 measures the rise (``h_start`` plus the
+        belly corners' mean gap gain); with ``from_start`` it is integrated at the goal ticks where the belly is off the
+        table or the legs carry ``h_load_share`` of the weight, ``I_h <- clamp(I_h + h_ki dt e, -h_max, h_max)``, its
+        top held at ``h_max_pre_lift`` until the belly has first left the table."""
         c = self.cfg
         new_td = (load_frac >= c["load_frac_loaded"]) & torch.isinf(self.t_td)
         self.t_td = torch.where(new_td, torch.full_like(self.t_td, float(t)), self.t_td)
+        self.lifted_once = self.lifted_once | lifted.to(self.lifted_once.device)
         tick = float(t) + 1e-9 >= self.next_goal
         if bool(tick.any()):
             e = pivot_dz - pivot_dz.mean(dim=1, keepdim=True)
             upd = tick[:, None] & lifted[:, None] & torch.isfinite(self.t_td)
             self.i_cl = torch.where(upd, (self.i_cl - c["cl_gain"] * e).clamp(-c["cl_max_m"], c["cl_max_m"]),
                                     self.i_cl)
+            if h_err is not None and self.rule == "from_start":
+                carrying = load_frac.sum(dim=1) >= c["h_load_share"] * load_frac.shape[1]
+                run = tick & (lifted | carrying)
+                hi = torch.where(self.lifted_once, torch.full_like(self.i_h, c["h_max_m"]),
+                                 torch.full_like(self.i_h, c["h_max_pre_lift_m"]))
+                step_h = c["h_ki_per_s"] * c["goal_dt_s"] * h_err.to(self.i_h.dtype)
+                self.i_h = torch.where(run, torch.minimum((self.i_h + step_h).clamp_min(-c["h_max_m"]), hi), self.i_h)
             self.next_goal = torch.where(tick, self.next_goal + c["goal_dt_s"], self.next_goal)
 
     def weight(self, t: float) -> torch.Tensor:
@@ -174,7 +214,7 @@ class TeacherRule:
 
     def heights(self, h_lim: torch.Tensor, t: float) -> torch.Tensor:
         """``(N, 6)`` per-leg posture heights at time ``t`` for the ramp's ``h_lim`` ``(N,)``."""
-        return h_lim[:, None] + self.weight(t) * self.f_leg + self.i_cl
+        return h_lim[:, None] + self.weight(t) * self.f_leg + self.i_cl + self.i_h[:, None]
 
 
 # ------------------------------------------------------------------------------------------------ the servos
