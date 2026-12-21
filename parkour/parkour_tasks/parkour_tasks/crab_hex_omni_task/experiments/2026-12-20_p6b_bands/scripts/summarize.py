@@ -1,5 +1,5 @@
-"""Summarize check_rise.py runs (P6b PR 1) into one results JSON: each run's verdict, the lifted-only columns, a
-per-level table of the random draws, and the falls.
+"""Summarize check_rise.py runs (P6b PRs 1 and 2) into one results JSON: each run's verdict, the lifted-only columns, a
+per-level table of the random draws (slop: per stiffness too), and the falls.
 
   python summarize.py OUT.json NAME=RUN_DIR[=WHAT] ...
 
@@ -51,9 +51,23 @@ def by(rnd, key):
     return out
 
 
+def by_stiffness(rnd):
+    """The slop draws by the robot's own stiffness, its legs' geometric mean kv (kN/m). ``held_short``: lifted robots
+    with a leg unloaded for over 0.2 s after lift-off, G3's miss or not."""
+    kv = [st.geometric_mean(e["slop"]["kv"]) / 1000 for e in rnd]
+    out = {}
+    for lo, hi in ((1.5, 2.3), (2.3, 4), (4, 9), (9, 16), (16, 25.01)):
+        grp = [e for e, k in zip(rnd, kv) if lo <= k < hi]
+        if grp:
+            short = [e for e in grp if e["lift_off_s"] is not None and e["longest_unloaded_after_liftoff_s"] > 0.2]
+            out[f"{lo:g}-{min(hi, 25):g}"] = lifted_cols(grp) | {"held_short": len(short), "held_short_legs_FL_FR_ML_MR_RL_RR": [
+                sum(e["longest_unloaded_after_liftoff_leg"] == j for e in short) for j in range(6)]}
+    return out
+
+
 def main():
     out_path, specs = sys.argv[1], sys.argv[2:]
-    out = {"what": "P6b PR 1: the table rise on the pipeline's terrain (check_rise.py runs)", "runs": {}}
+    out = {"what": "P6b: the table rise on the pipeline's terrain (check_rise.py runs)", "runs": {}}
     for spec in specs:
         name, d, *what = spec.split("=", 2)
         r = json.load(open(f"{d}/check.json"))
@@ -80,6 +94,7 @@ def main():
             "corners_passing_all": [sum(corners.values()), len(corners)],
             "g4_all_envs": g4_split(rows), "g4_random": g4_split(rnd),
             "by_level": by(rnd, "level"), "by_tile": by(rnd, "tile"), "falls": falls,
+            "by_stiffness_kn_per_m": by_stiffness(rnd) if r.get("slop") else None,
             "toe_xy_drift_mm_max": max(max(e["toe_xy_drift_mm_move_descent_settle"]) for e in rows),
             "toe0_above_terrain_in_min": min(min(e["toe0_above_terrain_in"]) for e in rows),
             "wall_s": r.get("wall_s")}
