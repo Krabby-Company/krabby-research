@@ -495,7 +495,7 @@ Branch `p6b-slop-bands` from main @ `bce378ab`. **Stopped before its PR: two of 
    that stand with their hips frozen. It isn't chatter: the law lets loaded hips give way and light ones run on, and on
    soft legs that feeds the tilt.
 
-The two are probably one thing, and both are Nick's to decide ("For Nick", below). Part A stands on its own: at tilt gain
+One of the two falls (env 203) is probably the same thing as the tipping. Both are Nick's to decide ("For Nick", below). Part A stands on its own: at tilt gain
 0.1 the rigid privileged rise meets PR 1's done-when.
 
 ### Why the gain changed: the trace, in short
