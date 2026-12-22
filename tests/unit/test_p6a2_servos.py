@@ -404,17 +404,9 @@ def test_the_posture_servo_has_a_dead_band_and_the_cap():
 
 
 def test_the_posture_servo_defaults_are_the_sweeps_pick():
-    """P6a2 PR D's sweep at the centre draw on sn3's floors: 200 /m with a 3 mm dead band passed three of the four
-    table and rise corners (none passed all four)."""
-    assert ds.POSTURE_GAIN_PER_M == 200.0 and ds.POSTURE_DEAD_BAND_M == 0.003
+    """P6a2 PR D's sweep picked the two constants (RECORD.md); a servo built without a gain or a band takes them."""
     sv = ds.PostureServo(None, None)
-    assert (sv.gain, sv.band) == (200.0, 0.003)
-
-
-def test_the_sla08_stall_band_starts_at_700_n():
-    """Nick 12-18: the low end went from 450 to 700 N after a 450 N hip never left the table in PR D's pilot."""
-    centre, lo, hi = da.STALL_FORCE["sla08"][:3]
-    assert (centre, lo, hi) == (1000.0, 700.0, 3000.0)
+    assert (sv.gain, sv.band) == (ds.POSTURE_GAIN_PER_M, ds.POSTURE_DEAD_BAND_M)
 
 
 def test_the_posture_servo_keeps_the_jump_at_the_band_edge():

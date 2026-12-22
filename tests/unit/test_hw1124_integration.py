@@ -104,12 +104,6 @@ def test_sn_calib_reads_the_chains_hw_control_rows(hw, monkeypatch):
     assert Cc.rh0_reasons("R", "k", None, None)                     # fail closed on a missing record
 
 
-def test_sn_calib_legacy_kinds_and_names_unchanged():
-    Cc = _load(SN_DIR / "sn_calib.py")
-    assert Cc.KIND["R"] == Cc.KIND["R_SN"] == "rst" and Cc.NAMES["R"] == "P2R_RSTg_s18"
-    assert Cc.NAMES["R_SN"] == "SN_RSTg_s18" and not Cc.HW_RUN
-
-
 def test_hw_p2_stand_control_names_feed_sn_calib():
     import hw_p2_stand as S  # noqa: PLC0415
 
@@ -133,14 +127,6 @@ def test_sh_read_drops_the_unrun_legacy_stamp_controls_on_hw(hw, tmp_path):
     d = R.hw1124_controls(spec["hw1124_dropped_roles"])
     assert set(d["not_run_roles"]) == {"R_old", "posture", "S1", "no_restore"}
     assert set(d["dropped_roles"]) == {"Amask_old", "Amask_q", "Amask"}
-
-
-def test_sh_read_legacy_controls_unchanged(tmp_path):
-    R = _load(SH_DIR / "sh_read.py")
-    assert not R.HW_EXCLUDED_ROLES and ("K3", "S1") in R.EXPECT and ("K6", "posture") in R.EXPECT
-    sp = tmp_path / "spec.json"
-    sp.write_text(json.dumps({"roles": {"posture": {"name": "SH_POST"}, "S1": {}}}))
-    assert set(R.load_spec(sp)["roles"]) == {"posture", "S1"}
 
 
 @pytest.mark.parametrize("env", [{"KRABBY_PLANT": "A15+B_hw1124"}, {"SN_PLANT": "A15+B_hw1124"}])

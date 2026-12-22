@@ -189,8 +189,8 @@ its own; G3 can't see a leg that never touches down); **G4** no env past 15° of
 **The posture servo's gain and dead band** (`results/posture_sweep.json`): the centre at the four table / rise
 corners, gains 50-800 /m × bands 0.5-3 mm, on the same floors. No setting passed all four. 200 /m with a 3 mm band
 (the sweep's widest) passed three, every rise within 1 in; the fourth (24-in table, 4-in rise) tilted 5.1° and
-unloaded a leg 1.9 s. 50 /m stopped 1.2-1.8 in short; 400 /m and up unloaded legs at the 24-in table. Pinned in
-`duty_servo.POSTURE_GAIN_PER_M` / `POSTURE_DEAD_BAND_M` and a test. **Re-swept in review round 1, with a smoothed band edge that
+unloaded a leg 1.9 s. 50 /m stopped 1.2-1.8 in short; 400 /m and up unloaded legs at the 24-in table. Set in
+`duty_servo.POSTURE_GAIN_PER_M` / `POSTURE_DEAD_BAND_M` (the servo's defaults). **Re-swept in review round 1, with a smoothed band edge that
 was then dropped:** `results/posture_sweep_smooth.json` is the same sweep with duty = gain × (error - band) outside the
 band (no jump at its edge), with G3 after lift-off and six-loaded. At these four centre cases it looked unchanged
 (200 /m × 3 mm still passed three, the fourth tilting 6.4°), and the round's first write-up said the picture held.

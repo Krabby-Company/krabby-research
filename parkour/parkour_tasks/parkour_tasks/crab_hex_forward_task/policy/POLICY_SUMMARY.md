@@ -1714,7 +1714,7 @@ Evaluating a head with the driver's canary recipe is in [`README.md`](README.md)
   `README.md` and the generated blocks here); (4) rewrite the prose of the affected sections; (5) run
   `bundle_policy.py --check` and `pytest tests/unit/test_policy_of_record.py`.
 - **Guards:** `tests/unit/test_policy_of_record.py` (the file set under `policy/`, README and block
-  freshness, pins vs presets, reward catalogue vs pins, prose knob values vs presets) and
+  freshness, pins vs presets, reward catalogue vs pins) and
   `tests/integration/test_crab_hex_phase_configs.py::test_mdp_pins_match_dumps` (pins vs Isaac).
 
 ## Appendix A — preset environment stacks

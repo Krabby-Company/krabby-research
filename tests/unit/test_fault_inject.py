@@ -1594,6 +1594,19 @@ _WAVE_KEYS = {"wave", "onset", "start", "planned_last", "first_active", "last_ac
 _PROBE_KINDS = {"self_check", "sim", "model_estimate", "dose", "activity"}
 
 
+#: CHARTER 6.1.3: the realized-dose probes each smoke asserts
+_DOSE_PROBES = {
+    "S1:perm": ["vxy_absmax"], "S2:perm": ["vxy_held_dev", "vxy_raw_move"], "S5:2": ["ang_vel_held_dev"],
+    "S3:0.2": ["bias_dev", "heading_rad"], "S8:zero": ["cf_absmax"], "S10:perm": ["front_raw_absmax", "front_img_dev"],
+    "S11:perm": ["left_frozen_dev", "right_raw_move"], "S12:30": ["s12_refresh_n", "s12_hold_n", "s12_hold_dev"],
+    "D1:1": ["d1_jpd_dev", "d1_jv_cf_absmax"], "B1:5": ["repeat_n"], "B2:0.2": ["repeat_n"],
+    "B3:perm": ["delay1_n", "delay2_n", "delay3_n"], "B4:0.1": ["b4_hip_slew_dev", "b4_cam_cmd_dev"],
+    "B6:0.1": ["b6_hip_dlam_absmax", "b6_cam_cmd_absmax"], "A1:mid": ["a1_hip_dlam_absmax", "a1_knee_len_drift"],
+    "A3:mid": ["a3_hip_slew_ratio_max", "a3_hip_at_cap_n"],
+    "A4:mid": ["a4_cam_target_absmax", "a4_cam_joint_vel_absmax", "a4_cam_angle_drift"],
+    "A2:mid": ["a2_gain_pre", "a2_gain_post", "a2_target_leave_max", "a2_write_step"]}
+
+
 @pytest.mark.parametrize("knob", ALL_CELLS)
 def test_every_cell_runs_all_hooks_and_writes_a_strict_json_sidecar(knob):
     n = 6
@@ -1626,6 +1639,10 @@ def test_every_cell_runs_all_hooks_and_writes_a_strict_json_sidecar(knob):
     json.dumps(doc, allow_nan=False)                                                 # strict JSON: no NaN / Infinity
     assert json.loads(json.dumps(doc)) == doc
     assert doc["fault"]["id"] == knob.split(":")[0]
+    have = set(w["probes"]) | ({"heading_rad"} if "heading_rad" in w else set())
+    assert set(_DOSE_PROBES) <= set(ALL_CELLS)                                       # no entry is skipped by a typo
+    want = set(_DOSE_PROBES.get(knob, []))
+    assert want <= have, want - have
     # every probe is a per-env column
     for name, vals in w["probes"].items():
         assert len(vals) == n, name
@@ -1633,26 +1650,6 @@ def test_every_cell_runs_all_hooks_and_writes_a_strict_json_sidecar(knob):
     assert all(a >= 0 for a in w["first_active"]), (knob, w["first_active"])
     assert all(a >= o for a, o in zip(w["first_active"], w["start"]))
     assert min(w["last_active"]) >= min(w["first_active"])
-
-
-def test_sidecar_probe_names_of_the_charters_dose_checks_exist():
-    """CHARTER 6.1.3: the realized-dose probes each smoke asserts."""
-    want = {"S1:perm": ["vxy_absmax"], "S2:perm": ["vxy_held_dev", "vxy_raw_move"], "S5:2": ["ang_vel_held_dev"],
-            "S3:0.2": ["bias_dev", "heading_rad"], "S8:zero": ["cf_absmax"], "S10:perm": ["front_raw_absmax", "front_img_dev"],
-            "S11:perm": ["left_frozen_dev", "right_raw_move"], "S12:30": ["s12_refresh_n", "s12_hold_n", "s12_hold_dev"],
-            "D1:1": ["d1_jpd_dev", "d1_jv_cf_absmax"], "B1:5": ["repeat_n"], "B2:0.2": ["repeat_n"],
-            "B3:perm": ["delay1_n", "delay2_n", "delay3_n"], "B4:0.1": ["b4_hip_slew_dev", "b4_cam_cmd_dev"],
-            "B6:0.1": ["b6_hip_dlam_absmax", "b6_cam_cmd_absmax"], "A1:mid": ["a1_hip_dlam_absmax", "a1_knee_len_drift"],
-            "A3:mid": ["a3_hip_slew_ratio_max", "a3_hip_at_cap_n"],
-            "A4:mid": ["a4_cam_target_absmax", "a4_cam_joint_vel_absmax", "a4_cam_angle_drift"],
-            "A2:mid": ["a2_gain_pre", "a2_gain_post", "a2_target_leave_max", "a2_write_step"]}
-    for knob, names in want.items():
-        rig = _make(_env(knob))
-        _reset(rig)
-        _exercise(rig, 45)
-        d = rig.inj.sidecar()["waves"][0]
-        have = set(d["probes"]) | ({"heading_rad"} if "heading_rad" in d else set())
-        assert set(names) <= have, (knob, set(names) - have)
 
 
 def test_the_sidecar_flushes_once_and_does_not_double_count():
