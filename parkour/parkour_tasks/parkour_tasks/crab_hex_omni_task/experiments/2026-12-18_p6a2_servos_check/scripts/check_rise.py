@@ -1,6 +1,15 @@
 #!/usr/bin/env python3
 """P6a2 PR D's check (plan section 4): sn3's table rise on the duty robot, with either servo, over the provisional bands.
 
+**P6c PR 1 (2026-12-22): one rise loop for the teacher, the scoring and the training.** Loading this file builds the
+scene once; each call of :func:`rise` is then one round with the robots, table and spots its seed draws, driven by
+whatever the caller passes, with the privileged servo's duty for the state actually reached as the label every tick.
+Run as a script it scores ``--servo`` over one round, as before. P6c's trainer loads it by path, with ``sys.argv`` set.
+**The terrain mesh is built once per process,** from ``--seed``: a new round means new tiles and spots on that mesh. So
+a round of seed S in a process started with another ``--seed`` has S's robots, tables, tiles and spots on other bumps:
+score a seed in a process of its own (``--seed S``). On its own mesh, a later round of a seed draws the same robots as
+the first and scores the same, but isn't the same bit for bit: PhysX carries a little over.
+
 **P6b PR 1 (2026-12-20): the rise on the pipeline's terrain.** sn3's floor pads, the scene lift and sn3's per-leg
 fitted floors are gone. The ground is SH's own field generator (the ``P2__S1_s18`` overlay's terrain keys, read from
 H19's ``p2a.train.env``: flat, sparse and dense columns, difficulty 0.2-1.0 over the 10 rows) with the coarse ground
@@ -219,6 +228,7 @@ from parkour_tasks.crab_hex_forward_task.mdp import duty_actuator as da  # noqa:
 from parkour_tasks.crab_hex_forward_task.mdp import duty_servo as ds  # noqa: E402
 from parkour_tasks.crab_hex_forward_task.mdp import hip_pin_dr as hpd  # noqa: E402
 from parkour_tasks.crab_hex_forward_task.mdp import parkour_actions  # noqa: E402
+from parkour_tasks.crab_hex_forward_task.mdp import slop_dr  # noqa: E402
 from parkour_tasks.crab_hex_omni_task.config.crab_hex import pin_knobs as pk  # noqa: E402
 
 
@@ -368,7 +378,8 @@ torch.manual_seed(args.seed)
 np.random.seed(args.seed)
 env_cfg = parse_env_cfg(TASK, device=args.device, num_envs=N, use_fabric=True)
 env_cfg.seed = args.seed
-notes = KIT.compose(env_cfg, episode_s=120.0, pads=False)
+EPISODE_S = 120.0
+notes = KIT.compose(env_cfg, episode_s=EPISODE_S, pads=False)
 # P6b: SH's field, every env's tile pinned (the curriculum would move levels at each reset)
 tg_cfg = env_cfg.scene.terrain.terrain_generator
 env_cfg.parkours.base_parkour.freeze_terrain_levels = True
@@ -409,6 +420,8 @@ dt = float(uw.step_dt)
 pdt = float(uw.physics_dt)
 A = uw.action_manager.total_action_dim
 qmap = ds.QMap.from_json(Q_JSON, device=dev)
+#: the teacher's servo (``--kp``): the label in every round, and ``--servo priv``'s driver
+SERVO = ds.PrivilegedServo(lk, qmap, tick_s=dt, kp_per_s=ds.PRIV_KP_PER_S if args.kp is None else args.kp)
 
 # ---------------------------------------------------------------------------------------------- draw control
 ctl = [i for i, r in enumerate(ROWS) if r["kind"] != "random"]          # every non-random env sits at the centre ...
@@ -585,9 +598,41 @@ body_mass0 = masses[:, 0].clone().to(dev)
 
 
 # ---------------------------------------------------------------------------------------------- one round
-def rise(seed: int) -> dict:
-    """One round of the table rise on the rows ``seed`` draws; returns its rows and trace."""
+def reseed(seed: int) -> None:
+    """Every generator the robots' draws and the bus noise come from, as a process started with ``--seed seed`` has it
+    (the rows' own two are ``draw_rows``'s). The global generators are left alone: they feed the env's velocity command
+    and gait clock, which nothing in the rise reads, and a trainer's own draws."""
+    duty.gen.manual_seed(da.duty_seed(seed))
+    pin_dr.gen.manual_seed(hpd.hip_pin_dr_seed(seed))
+    contract.gen.manual_seed(co.contract_seed(seed))
+    contract.gen_dev.manual_seed((co.contract_seed(seed) + 1) % (1 << 63))
+    if SLOP:
+        slop.gen.manual_seed(slop_dr.slop_dr_seed(seed))
+    # The env step that resets the robots draws bus noise first, whenever a board or an IMU is due: from the clocks as
+    # built (0), so that a later round's reset takes as many draws as the first one's
+    for clock in (contract.t, contract.next_emit, contract.next_imu, contract.imu_truth["period"]):
+        clock.zero_()
+
+
+def duties(out: dict) -> tuple:
+    """The hip and knee duties of a ``duty_servo`` servo's answer."""
+    return out["hip"]["duty"], out["knee"]["duty"]
+
+
+def rise(seed: int, driver, hold_s=T_END_S, start_hold_s=0.0) -> dict:
+    """One round of the table rise with the robots, table, tiles and spots ``seed`` draws; returns its rows and trace.
+
+    ``driver(obs, s) -> (hip duty, knee duty)``, ``(N, 6)`` each in the action term's leg order (``KIT.LEGS``), once a
+    50 Hz tick. ``obs`` is the contract's stand observation ``(N, 2635)``, all the robot has. ``s`` is the simulator's
+    view of the same tick: ``t`` (s); ``phase`` ``(N,)`` (0 the start hold and the rise, 1 the powered hold, 2 duty 0:
+    the driver's duty is replaced by 0); ``h_lim`` ``(N,)``; ``heights``, the teacher's per-leg heights; ``read_h`` /
+    ``read_k``, the contract's rods; ``bits``, its stop bits; ``cap_h`` / ``cap_k``; ``teacher``; ``priv(rod_h, rod_k)``,
+    the privileged servo's duties at these rods; and ``label``, its duties at the true ones, whoever drives.
+
+    ``hold_s``: the powered hold at the top; ``start_hold_s``: a hold at the start height before the ramp. Each a number
+    or ``(N,)`` per env."""
     rows = draw_rows(seed)
+    reseed(seed)
     lv_t = torch.tensor([r["level"] for r in rows], dtype=terr.terrain_levels.dtype, device=terr.terrain_levels.device)
     col_t = torch.tensor([r["col"] for r in rows], dtype=terr.terrain_types.dtype, device=terr.terrain_types.device)
     terr.terrain_levels[:] = lv_t
@@ -756,20 +801,6 @@ def rise(seed: int) -> dict:
           f"lowered {float(descent.min()) * 1000:.0f}-{float(descent.max()) * 1000:.0f} mm "
           f"(median {float(descent.median()) * 1000:.0f}) in {n_desc} ticks", flush=True)
 
-    if args.servo == "priv":
-        servo = ds.PrivilegedServo(lk, qmap, tick_s=dt, kp_per_s=ds.PRIV_KP_PER_S if args.kp is None else args.kp)
-        servo_cfg = {"kp_per_s": servo.kp, "force_ff": servo.force_ff}
-    else:
-        if args.rowset == "sweep":
-            cfgs = sorted({(r["gain"], r["band_mm"]) for r in rows})
-            servos = {c: ds.PostureServo(lk, qmap, gain_per_m=c[0], dead_band_m=c[1] / 1000.0) for c in cfgs}
-            cfg_mask = {c: torch.tensor([(r["gain"], r["band_mm"]) == c for r in rows], device=dev)[:, None]
-                        for c in cfgs}
-            servo_cfg = {"sweep": [list(c) for c in cfgs]}
-        else:
-            servo = ds.PostureServo(lk, qmap, gain_per_m=ds.POSTURE_GAIN_PER_M if args.gain is None else args.gain,
-                                    dead_band_m=ds.POSTURE_DEAD_BAND_M if args.band_mm is None else args.band_mm / 1000.0)
-            servo_cfg = {"gain_per_m": servo.gain, "dead_band_m": servo.band}
     teacher = ds.TeacherRule(N, dev, rule=args.teacher_rule,
                              **({} if args.pre_lift_cap == "on" else {"h_max_pre_lift_m": ds.TEACHER["h_max_m"]}),
                              **({} if args.cl_gain is None else {"cl_gain": args.cl_gain}),
@@ -785,10 +816,25 @@ def rise(seed: int) -> dict:
     gap_min_ph = torch.full((N, 3), float("inf"), device=dev)   # each phase's lowest belly corner (rise, hold, duty 0)
     gap_min_t = torch.zeros(N, device=dev)
     r0, p0 = sc.roll_pitch()
-    t_ramp = (h_cmd - h_start) / RATE_M_S
-    t_end = t_ramp + T_END_S
+    t0_ramp = torch.as_tensor(start_hold_s, dtype=torch.float64, device=dev).expand(N)
+    hold = torch.as_tensor(hold_s, dtype=torch.float32, device=dev).expand(N)
+    t_ramp = t0_ramp.float() + (h_cmd - h_start) / RATE_M_S
+    t_end = t_ramp + hold
+
+    def h_at(t):
+        """The commanded height at time ``t``."""
+        return torch.minimum(h_start + (RATE_M_S * (t - t0_ramp).clamp_min(0.0)).float(), h_cmd)
+
+    def stand_obs(h_lim):
+        """The contract's stand observation for ``(h_lim, q(h_lim))``: one angle for all six legs, the knee's in the
+        left-leg convention (the posture map's and the contract's)."""
+        q_hip, q_knee = qmap(h_lim)
+        return contract.observe(torch.cat([h_lim[:, None], q_hip[:, None].expand(-1, 6), q_knee[:, None].expand(-1, 6)],
+                                          dim=1), kind="stand")
+
     n_N = int(math.ceil(float(t_end.max()) / dt)) + 1
     n_0 = int(round(DUTY0_S / dt))
+    assert (int(uw.episode_length_buf.max()) + n_N + n_0) * dt < EPISODE_S, "the round outlasts the episode's time-out"
     active = torch.ones(N, dtype=torch.bool, device=dev)
     unl_run = torch.zeros((N, 6), device=dev)
     unl_max = torch.zeros((N, 6), device=dev)
@@ -809,52 +855,40 @@ def rise(seed: int) -> dict:
     tr = {k: [] for k in ("t", "z", "roll", "pitch", "gap_mean", "h_lim", "duty_h", "duty_k", "rod_h", "rod_k", "tgt_h",
                           "tgt_k", "read_h", "read_k", "f_h", "f_k", "load_frac")}
     nan_seen = False
+    contract.restart(slice(None))       # the robot's runner starts with the rise: its first build fills the past
     for kt in range(n_N + n_0):
         t = kt * dt
         lf = sc.load_frac(mass_total)
         gaps = sc.corner_gaps()
         lifted = (gaps > 0.1 * IN).all(dim=1)
         lift_t = torch.where(torch.isnan(lift_t) & lifted, torch.full_like(lift_t, t), lift_t)
-        h_lim = torch.minimum(h_start + RATE_M_S * (t + dt), h_cmd)
+        h_lim = h_at(t + dt)
         h_true = h_start + (gaps.mean(dim=1) - gaps0)
         teacher.step(t, lf, lifted, pivot_dz(), h_err=h_lim - h_true)
         f_h, f_k = rod_loads()
         read_h, read_k, bits = contract_rods()
-        h_lim_next = torch.minimum(h_start + RATE_M_S * (t + 2 * dt), h_cmd)
+        h_lim_next = h_at(t + 2 * dt)
         cap_h, cap_k = duty.duty_cap[:, 0:1], duty.duty_cap[:, 1:2]
-        h_post = teacher.heights(h_lim, t) if args.servo == "posture_floors" else h_lim
-        if args.servo == "priv":
-            out = servo.duty(teacher.heights(h_lim, t), teacher.heights(h_lim_next, t + dt), term._hip_rod_len,
-                             term._knee_rod_len, f_h, f_k, duty.laws["hip"].p, duty.laws["knee"].p, cap_h, cap_k,
-                             hip_pins=pins, mount=mount)
-            sat_h, sat_k = out["hip"]["saturated"], out["knee"]["saturated"]
-            dh_raw, dk_raw = out["hip"]["duty"], out["knee"]["duty"]
-        elif args.rowset == "sweep":
-            dh_raw = torch.zeros((N, 6), device=dev, dtype=read_h.dtype)
-            dk_raw = torch.zeros_like(dh_raw)
-            sat_h = torch.zeros((N, 6), dtype=torch.bool, device=dev)
-            sat_k = torch.zeros_like(sat_h)
-            for c, sv in servos.items():
-                o = sv.duty(h_post, read_h, read_k, cap_h, cap_k, mount=mount)
-                m = cfg_mask[c]
-                dh_raw = torch.where(m, o["hip"]["duty"], dh_raw)
-                dk_raw = torch.where(m, o["knee"]["duty"], dk_raw)
-                sat_h = torch.where(m, o["hip"]["saturated"], sat_h)
-                sat_k = torch.where(m, o["knee"]["saturated"], sat_k)
-            out = {"rod_h_tgt": o["rod_h_tgt"], "rod_k_tgt": o["rod_k_tgt"]}
-        else:
-            out = servo.duty(h_post, read_h, read_k, cap_h, cap_k, mount=mount)
-            sat_h, sat_k = out["hip"]["saturated"], out["knee"]["saturated"]
-            dh_raw, dk_raw = out["hip"]["duty"], out["knee"]["duty"]
         ending = active & (t >= t_end)
         if bool(ending.any()):
             z_end_N = torch.where(ending, robot.data.root_pos_w[:, 2], z_end_N)
             gapN = torch.where(ending, gaps.mean(dim=1), gapN)
             active = active & ~ending
+        phase = torch.where(active, torch.where(t < t_ramp, 0, 1), 2)
+
+        def priv(rod_h, rod_k):
+            return SERVO.duty(teacher.heights(h_lim, t), teacher.heights(h_lim_next, t + dt), rod_h, rod_k, f_h, f_k,
+                              duty.laws["hip"].p, duty.laws["knee"].p, cap_h, cap_k, hip_pins=pins, mount=mount)
+
+        out = priv(term._hip_rod_len, term._knee_rod_len)
+        dh_raw, dk_raw = driver(stand_obs(h_lim), {
+            "t": t, "phase": phase, "h_lim": h_lim, "heights": teacher.heights(h_lim, t), "read_h": read_h,
+            "read_k": read_k, "bits": bits, "cap_h": cap_h, "cap_k": cap_k, "teacher": teacher,
+            "priv": lambda rod_h, rod_k: duties(priv(rod_h, rod_k)), "label": duties(out)})
+        sat_h, sat_k = dh_raw.abs() >= cap_h, dk_raw.abs() >= cap_k
         on = active[:, None]
         dh = torch.where(on, dh_raw, torch.zeros_like(dh_raw))
         dk = torch.where(on, dk_raw, torch.zeros_like(dk_raw))
-        phase = torch.where(active, torch.where(t < t_ramp, 0, 1), 2)
         ph_all.append((phase.cpu(), f_h.abs().cpu(), f_k.abs().cpu(), (sat_h & on).cpu(), (sat_k & on).cpu()))
         err_h_all.append(torch.where(on, read_h - term._hip_rod_len, torch.full_like(read_h, float("nan"))).float().cpu())
         err_k_all.append(torch.where(on, read_k - term._knee_rod_len, torch.full_like(read_k, float("nan"))).float().cpu())
@@ -971,19 +1005,47 @@ def rise(seed: int) -> dict:
                          "sag_knee_deg": per_leg(slop.off[1], lambda x: math.degrees(float(x)))}
         e.update(GATES.env_flags(e))
         res_env.append(e)
-    return {"rows": res_env, "trace": tr, "servo_cfg": servo_cfg, "teacher": teacher.cfg, "ground": ground,
+    return {"rows": res_env, "trace": tr, "teacher": teacher.cfg, "ground": ground,
             "toe_drop_netted": toe_drop_m is not None and args.teacher_rule == "from_start",
             "lowered_mm_p50_max": [round(1000 * float(descent.median()), 1), round(1000 * float(descent.max()), 1)],
             "wall_s": wall_s, "nan_seen": nan_seen}
 
 
 # ---------------------------------------------------------------------------------------------- the scoring run
+def scoring_driver():
+    """``--servo``'s driver for :func:`rise`, and its settings for ``check.json``."""
+    if args.servo == "priv":
+        return (lambda obs, s: s["label"]), {"kp_per_s": SERVO.kp, "force_ff": SERVO.force_ff}
+
+    def posture(servo):
+        return lambda obs, s: duties(servo.duty(s["heights"] if args.servo == "posture_floors" else s["h_lim"],
+                                                s["read_h"], s["read_k"], s["cap_h"], s["cap_k"], mount=mount))
+
+    if args.rowset == "sweep":
+        cfgs = sorted({(r["gain"], r["band_mm"]) for r in ROWS})
+        drivers = {c: posture(ds.PostureServo(lk, qmap, gain_per_m=c[0], dead_band_m=c[1] / 1000.0)) for c in cfgs}
+        cfg_mask = {c: torch.tensor([(r["gain"], r["band_mm"]) == c for r in ROWS], device=dev)[:, None] for c in cfgs}
+
+        def sweep(obs, s):
+            dh, dk = torch.zeros_like(s["read_h"]), torch.zeros_like(s["read_k"])
+            for c, drive in drivers.items():
+                o = drive(obs, s)
+                dh, dk = torch.where(cfg_mask[c], o[0], dh), torch.where(cfg_mask[c], o[1], dk)
+            return dh, dk
+
+        return sweep, {"sweep": [list(c) for c in cfgs]}
+    servo = ds.PostureServo(lk, qmap, gain_per_m=ds.POSTURE_GAIN_PER_M if args.gain is None else args.gain,
+                            dead_band_m=ds.POSTURE_DEAD_BAND_M if args.band_mm is None else args.band_mm / 1000.0)
+    return posture(servo), {"gain_per_m": servo.gain, "dead_band_m": servo.band}
+
+
 if __name__ == "__main__":
-    rnd = rise(args.seed)
+    drive, servo_cfg = scoring_driver()
+    rnd = rise(args.seed, drive)
     rand = [e for e in rnd["rows"] if e["kind"] == "random"]
     cen = [e for e in rnd["rows"] if e["kind"] == "centre"]
-    res = {"what": "P6a2 PR D check: sn3's table rise on the duty robot; P6b PR 1: on SH's field terrain", "servo": args.servo, "servo_cfg": rnd["servo_cfg"],
-           "set": args.rowset, "verdict": GATES.verdict(rand, rnd["rows"], cen),
+    res = {"what": "P6a2 PR D check: sn3's table rise on the duty robot; P6b PR 1: on SH's field terrain", "servo": args.servo, "servo_cfg": servo_cfg,
+           "set": args.rowset, "verdict": GATES.verdict(rand, rnd["rows"], cen), "bar": GATES.bar({args.seed: rnd["rows"]}),
            "teacher_rule": args.teacher_rule, "repeats": args.repeats, "rows": rnd["rows"], "bands": [b[:2] + b[3:] for b in BANDS],
            "imported": imported, "env_vars": want, "compose_notes": notes, "front": front, "ground": rnd["ground"],
            "seed": args.seed, "num_envs": N, "step_dt": dt, "physics_dt": pdt, "wall_s": rnd["wall_s"], "nan_seen": rnd["nan_seen"],
@@ -1006,5 +1068,6 @@ if __name__ == "__main__":
     np.savez_compressed(out_dir / "trace.npz", env_ids=np.array(sel),
                         **{k: (np.stack(v)[:, 0] if k == "t" else np.stack(v)[:, sel]) for k, v in rnd["trace"].items()})
     print("VERDICT", json.dumps(res["verdict"], indent=1), "wall", round(rnd["wall_s"]), flush=True)
+    print("NICK'S BAR, this seed alone (it allows 9 falls over three seeds)", json.dumps(res["bar"]), flush=True)
     env.close()
     app.close()
