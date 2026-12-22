@@ -46,6 +46,17 @@ def test_unknown_edge_mode_treated_as_off() -> None:
     assert s.mode == "off"
 
 
+def test_stun_turn_servers_custom_list() -> None:
+    robot_settings.STUN_TURN_SERVERS = [
+        {"urls": "stun:stun1.example.com:19302"},
+        {"urls": "turn:turn.example.com", "username": "u", "credential": "p"},
+    ]
+    s = build_teleop_edge_settings()
+    assert len(s.stun_turn_servers) == 2
+    assert s.stun_turn_servers[0]["urls"] == "stun:stun1.example.com:19302"
+    assert s.stun_turn_servers[1]["username"] == "u"
+
+
 def test_empty_stun_list_falls_back_to_builtin() -> None:
     robot_settings.STUN_TURN_SERVERS = []
     s = build_teleop_edge_settings()

@@ -47,6 +47,11 @@ class TestState:
 # ---------------------------------------------------------------------------
 
 class TestConfig:
+    def test_defaults_when_no_file(self, tmp_path):
+        cfg = load_config(tmp_path / "config.toml")
+        assert cfg.ecr.tag == "main-latest"
+        assert cfg.alert.mode == "email"
+
     @pytest.mark.parametrize(
         "toml, read, expected",
         [
