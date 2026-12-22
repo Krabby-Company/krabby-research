@@ -139,6 +139,7 @@ def test_gen_rewrites_atomically_and_keeps_the_mode(P, tspec):
     """A running queue's jobs read the generated files: gen replaces a changed file through a same-dir temp file and
     os.replace (no partial file, no temp left behind) and keeps the file's mode; an unchanged file is not touched."""
     P.gen(tspec, "R18")
+    assert P.gen(tspec, "R18", check=True) == []
     rd = tspec.run_dir("R18")
     f, g = rd / "envs/s1.env", rd / "envs/p2a.env"
     want = f.read_text()

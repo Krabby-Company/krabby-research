@@ -1,4 +1,4 @@
-"""P6a2 PR D: the table-rise check's pass numbers (``experiments/2026-12-18_p6a2_servos_check/scripts/check_gates.py``):
+"""P6a2 PR D: the table-rise check's verdict (``experiments/2026-12-18_p6a2_servos_check/scripts/check_gates.py``):
 sn3's numbers, with G3 counted after lift-off plus six legs loaded at the top (Nick 12-18, after PR #52's review), and
 G4's belly corners measured from the start (Nick 12-20, P6b PR 1)."""
 from __future__ import annotations

@@ -1640,6 +1640,7 @@ def test_every_cell_runs_all_hooks_and_writes_a_strict_json_sidecar(knob):
     assert json.loads(json.dumps(doc)) == doc
     assert doc["fault"]["id"] == knob.split(":")[0]
     have = set(w["probes"]) | ({"heading_rad"} if "heading_rad" in w else set())
+    assert set(_DOSE_PROBES) <= set(ALL_CELLS)                                       # no entry is skipped by a typo
     want = set(_DOSE_PROBES.get(knob, []))
     assert want <= have, want - have
     # every probe is a per-env column
