@@ -1262,11 +1262,12 @@ per run. G3 counts lifted robots; falls are G4's over every env, with those tipp
   stand on these bands.
 
 **Seed 4245, the seed not used to choose PR 2's fix** (Nick 12-21, "Add a fresh seed"). The fix was chosen on 4242-4244
-and judged on them, so that pass is in-sample. 4245 appears nowhere else in the repo, the scratch run folders or the
-P6b plans. It ran after the bands were settled and the twelve above were done, from the same tree; nothing was changed
-in response to it. The reading was fixed before the run, for the privileged slop rise: G2 at least 90 %, G3 at most
-9 of 256, no robot past 15 degrees, and more than 3 falls flagged (the coordinator's line, a third of Nick's 9 over
-three seeds; not Nick's bar, which stays on 4242-4244). Rigid and posture + floors are reported, not judged.
+and judged on them, so that pass is in-sample. No earlier run used seed 4245: main's code, records and scripts and
+PR 2's run folders have none, and the P6b plan names it only in its 12-21 note adding it. It ran after the bands
+were settled and the twelve above were done, from the same tree; nothing was changed in response to it. The reading
+was fixed before the run, for the privileged slop rise: G2 at least 90 %, G3 at most 9 of 256, no robot past 15
+degrees, and more than 3 falls flagged (the coordinator's line, a third of Nick's 9 over three seeds; not Nick's
+bar, which stays on 4242-4244). Rigid and posture + floors are reported, not judged.
 
 | run | seed | G2 | G3 (of 256) | falls (past 15 deg) | never lifted | not six-loaded |
 |---|---|---|---|---|---|---|
