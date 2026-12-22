@@ -248,11 +248,7 @@ assert not shared_loaded, shared_loaded
 
 out_dir = Path(args.out)
 out_dir.mkdir(parents=True, exist_ok=True)
-gen = torch.Generator(device="cpu")
-gen.manual_seed(args.seed + 17)
-#: P6b: the terrain draws (tile and spot) from their own stream, so the scenario draws keep #54's sequence
-gen_terrain = torch.Generator(device="cpu")
-gen_terrain.manual_seed(args.seed + 29)
+
 #: the field generator's columns (OMNI_FIELD_TERRAINS_CFG, FLAT_FRAC 0.5: the curriculum's column -> sub-terrain
 #: rule over proportions 0.5 / 0.25 / 0.25); checked against the built generator's names below
 N_ROWS, N_COLS, FLAT_COLS = 10, 20, tuple(range(10))
@@ -260,52 +256,8 @@ LEVEL_LO, LEVEL_HI = (int(x) for x in args.levels.split(":"))
 assert 0 <= LEVEL_LO <= LEVEL_HI < N_ROWS, args.levels
 
 
-def U(lo, hi, shape=()):
-    return lo + (hi - lo) * torch.rand(shape, generator=gen, dtype=torch.float64)
-
-
-def terrain_draw(random_env: bool) -> dict:
-    """A random env: a level in ``--levels``; the others: level 0. Both: a flat column and a spot on the tile."""
-    level = int(torch.randint(LEVEL_LO, LEVEL_HI + 1, (1,), generator=gen_terrain)) if random_env else 0
-    col = FLAT_COLS[int(torch.randint(0, len(FLAT_COLS), (1,), generator=gen_terrain))]
-    xy = (-XY_HALF_M + 2.0 * XY_HALF_M * torch.rand((2,), generator=gen_terrain, dtype=torch.float64)).tolist()
-    return {"level": level, "col": col, "xy_off_m": [float(x) for x in xy]}
-
-
-# ---------------------------------------------------------------------------------------------- the rows
-def scen_centre():
-    return {k: v[0] for k, v in SCENARIO.items()} | {"hover_d_counts": [0.0] * 12} | terrain_draw(False)
-
-
-rows = []
-if args.rowset == "check":
-    for i in range(args.n_random):
-        r = {"kind": "random", "band": None, "end": None,
-             "table_in": float(U(*SCENARIO["table_in"][1:])), "rise_in": float(U(*SCENARIO["rise_in"][1:])),
-             "tilt_pitch_deg": float(U(*SCENARIO["tilt_pitch_deg"][1:])),
-             "tilt_roll_deg": float(U(*SCENARIO["tilt_roll_deg"][1:]))}
-        U(-25.0, 25.0, (6,))          # #54's floor-clearance draw, discarded: the draws after it stay #54's
-        r.update({"mass_kg": float(U(*SCENARIO["mass_kg"][1:])),
-                  "hover_d_counts": [float(x) for x in U(-10.0, 10.0, (12,))]})
-        rows.append(r | terrain_draw(True))
-    for rep_i in range(args.repeats):
-        rows.append({"kind": "centre", "band": None, "end": None, "rep": rep_i, **scen_centre()})
-        rows.append({"kind": "mount", "band": "pins.measured_mount", "end": None, "rep": rep_i, **scen_centre()})
-else:
-    gains = [float(x) for x in args.sweep_gains.split(",")]
-    bands = [float(x) for x in args.sweep_bands.split(",")]
-    for g in gains:
-        for b in bands:
-            for t_in in (22.5, 24.0):
-                for r_in in (2.0, 4.0):
-                    rows.append({"kind": "sweep", "band": None, "end": None, **scen_centre(), "table_in": t_in,
-                                 "rise_in": r_in, "gain": g, "band_mm": b})
-N_PRE = len(rows)
-print(f"[CHECK] servo={args.servo} set={args.rowset} rows before corners {N_PRE}", flush=True)
-
 # ---------------------------------------------------------------------------------------------- the env
-# corners need the env's priors; build with a placeholder count, then add the corner rows (the env is built once)
-# -> the band list is known from the module priors before the env exists: law priors from the plant's dims
+# the band list is known from the module priors before the env exists: law priors from the plant's dims
 from parkour_tasks.crab_hex_forward_task.mdp import crab_hex_dimensions as dims_mod  # noqa: E402
 
 PRIORS = da.law_priors(dims_mod)
@@ -349,16 +301,68 @@ SLOP_BANDS = BT.slop_bands(SLOP_ENV) if SLOP else {}
 for key, (c, lo, hi) in SLOP_BANDS.items():
     if hi > lo:
         BANDS.append((f"slop.{key}", "slop", key, lo, hi))
-if args.rowset == "check":
-    for rep_i in range(args.repeats):
-        for name, kind, key, lo, hi in BANDS:
-            for end, val in (("lo", lo), ("hi", hi)):
-                r = {"kind": "corner", "band": name, "end": end, "value": val, "rep": rep_i, **scen_centre()}
-                if kind == "scenario":
-                    r[key] = [val] * 12 if key == "hover_d_counts" else val
-                rows.append(r)
-N = len(rows)
-print(f"[CHECK] {N} envs ({len(BANDS)} bands)", flush=True)
+
+
+# ---------------------------------------------------------------------------------------------- the rows
+def draw_rows(seed: int) -> list[dict]:
+    """The round's rows (one per env): kinds and bands always the same, the draws from ``seed`` alone."""
+    gen = torch.Generator(device="cpu")
+    gen.manual_seed(seed + 17)
+    #: P6b: the terrain draws (tile and spot) from their own stream, so the scenario draws keep #54's sequence
+    gen_terrain = torch.Generator(device="cpu")
+    gen_terrain.manual_seed(seed + 29)
+
+    def U(lo, hi, shape=()):
+        return lo + (hi - lo) * torch.rand(shape, generator=gen, dtype=torch.float64)
+
+    def terrain_draw(random_env: bool) -> dict:
+        """A random env: a level in ``--levels``; the others: level 0. Both: a flat column and a spot on the tile."""
+        level = int(torch.randint(LEVEL_LO, LEVEL_HI + 1, (1,), generator=gen_terrain)) if random_env else 0
+        col = FLAT_COLS[int(torch.randint(0, len(FLAT_COLS), (1,), generator=gen_terrain))]
+        xy = (-XY_HALF_M + 2.0 * XY_HALF_M * torch.rand((2,), generator=gen_terrain, dtype=torch.float64)).tolist()
+        return {"level": level, "col": col, "xy_off_m": [float(x) for x in xy]}
+
+    def scen_centre():
+        return {k: v[0] for k, v in SCENARIO.items()} | {"hover_d_counts": [0.0] * 12} | terrain_draw(False)
+
+    rows = []
+    if args.rowset == "check":
+        for i in range(args.n_random):
+            r = {"kind": "random", "band": None, "end": None,
+                 "table_in": float(U(*SCENARIO["table_in"][1:])), "rise_in": float(U(*SCENARIO["rise_in"][1:])),
+                 "tilt_pitch_deg": float(U(*SCENARIO["tilt_pitch_deg"][1:])),
+                 "tilt_roll_deg": float(U(*SCENARIO["tilt_roll_deg"][1:]))}
+            U(-25.0, 25.0, (6,))          # #54's floor-clearance draw, discarded: the draws after it stay #54's
+            r.update({"mass_kg": float(U(*SCENARIO["mass_kg"][1:])),
+                      "hover_d_counts": [float(x) for x in U(-10.0, 10.0, (12,))]})
+            rows.append(r | terrain_draw(True))
+        for rep_i in range(args.repeats):
+            rows.append({"kind": "centre", "band": None, "end": None, "rep": rep_i, **scen_centre()})
+            rows.append({"kind": "mount", "band": "pins.measured_mount", "end": None, "rep": rep_i, **scen_centre()})
+    else:
+        gains = [float(x) for x in args.sweep_gains.split(",")]
+        bands = [float(x) for x in args.sweep_bands.split(",")]
+        for g in gains:
+            for b in bands:
+                for t_in in (22.5, 24.0):
+                    for r_in in (2.0, 4.0):
+                        rows.append({"kind": "sweep", "band": None, "end": None, **scen_centre(), "table_in": t_in,
+                                     "rise_in": r_in, "gain": g, "band_mm": b})
+    # corners need the env's priors: the band list is known from the module priors before the env exists
+    if args.rowset == "check":
+        for rep_i in range(args.repeats):
+            for name, kind, key, lo, hi in BANDS:
+                for end, val in (("lo", lo), ("hi", hi)):
+                    r = {"kind": "corner", "band": name, "end": end, "value": val, "rep": rep_i, **scen_centre()}
+                    if kind == "scenario":
+                        r[key] = [val] * 12 if key == "hover_d_counts" else val
+                    rows.append(r)
+    return rows
+
+
+ROWS = draw_rows(args.seed)       # the kinds and bands, for the draw control below; each round draws its own
+N = len(ROWS)
+print(f"[CHECK] servo={args.servo} set={args.rowset} {N} envs ({len(BANDS)} bands)", flush=True)
 
 torch.manual_seed(args.seed)
 np.random.seed(args.seed)
@@ -387,18 +391,6 @@ tile_names = terr.terrain_generator_class.terrain_names[..., 0]
 assert tile_names.shape == (N_ROWS, N_COLS), tile_names.shape
 assert all(tile_names[0, c] == "parkour_flat" for c in FLAT_COLS) and \
     not any(tile_names[0, c] == "parkour_flat" for c in range(N_COLS) if c not in FLAT_COLS), tile_names[0]
-lv_t = torch.tensor([r["level"] for r in rows], dtype=terr.terrain_levels.dtype, device=terr.terrain_levels.device)
-col_t = torch.tensor([r["col"] for r in rows], dtype=terr.terrain_types.dtype, device=terr.terrain_types.device)
-terr.terrain_levels[:] = lv_t
-terr.terrain_types[:] = col_t
-terr.env_origins[:] = terr.terrain_origins[lv_t, col_t]       # in place: the parkour term holds the same tensor
-for r in rows:
-    r["tile"] = str(tile_names[r["level"], r["col"]])
-    r["difficulty"] = D_LO + (D_HI - D_LO) * r["level"] / (N_ROWS - 1)
-    sub = tg_cfg.sub_terrains[r["tile"]]
-    lo_c, hi_c = sub.coarse_d_range
-    r["coarse_amp_mm"] = 1000.0 * float(sub.coarse_amp_m) * min(max((r["difficulty"] - lo_c) / (hi_c - lo_c), 0.0), 1.0)
-assert all(r["tile"] == "parkour_flat" for r in rows), "an env off the flat columns"
 term = uw.action_manager.get_term("joint_pos")
 duty, pin_dr, contract = term._duty, term._hip_pin_dr, term._contract
 assert duty is not None and pin_dr is not None and contract is not None, "duty / pins / contract not armed"
@@ -419,8 +411,8 @@ A = uw.action_manager.total_action_dim
 qmap = ds.QMap.from_json(Q_JSON, device=dev)
 
 # ---------------------------------------------------------------------------------------------- draw control
-ctl = [i for i, r in enumerate(rows) if r["kind"] != "random"]          # every non-random env sits at the centre ...
-corner_of = {i: (r["band"], r["end"]) for i, r in enumerate(rows) if r["kind"] == "corner"}   # ... but its band
+ctl = [i for i, r in enumerate(ROWS) if r["kind"] != "random"]          # every non-random env sits at the centre ...
+corner_of = {i: (r["band"], r["end"]) for i, r in enumerate(ROWS) if r["kind"] == "corner"}   # ... but its band
 band_by_name = {b[0]: b for b in BANDS}
 ctl_t = torch.tensor(ctl, dtype=torch.long)
 _orig_duty_redraw = duty.redraw
@@ -466,7 +458,7 @@ pin_refused = {}
 def pin_reset(env_ids=None):
     _orig_pin_reset(env_ids)
     for i in ctl:
-        r = rows[i]
+        r = ROWS[i]
         off = {"du": 0.0, "dd": 0.0, "dr": 0.0, "dphase": 0.0}
         if r["kind"] == "mount":
             off = dict(hpd.MEASURED_MOUNT_2026_12_18)
@@ -559,7 +551,6 @@ sc.body_id = bn.index("body")
 cs = uw.scene.sensors["contact_forces"]
 sc.csens = cs
 sc.foot_sids = [list(cs.body_names).index(f"{leg}_Footpad") for leg in KIT.LEGS]
-sc.origin = uw.scene.env_origins.clone()
 sc.z_ground = torch.zeros(N, device=dev)
 sc.front_sign, sc.left_sign, sc.corner_labels = 1.0, 1.0, ["?"] * 4
 legs_term = [jn[j].split("_")[0] for j in term._pitch_joint_ids]
@@ -588,421 +579,432 @@ def terrain_probe(xy):
         raise RuntimeError("terrain probe: a ray missed the terrain mesh")
     return z
 
-
-# P6b: the spot on the tile, and the first placement high over the terrain near it (the toes' xy is read from it)
-xy_off = torch.tensor([r["xy_off_m"] for r in rows], dtype=torch.float32, device=dev)
-spot = sc.origin[:, :2] + xy_off
-_g = torch.linspace(-1.8, 1.8, 19, device=dev)
-_gx, _gy = torch.meshgrid(_g, _g, indexing="ij")
-_pts = torch.stack([_gx.reshape(-1), _gy.reshape(-1)], dim=-1)
-z_near = terrain_probe((spot[:, None, :] + _pts[None]).reshape(-1, 2)).reshape(N, -1)
-z_first = z_near.max(dim=1).values + FIRST_PLACE_CLEAR_M
-sc.z_ground = z_first.clone()
-ground = {"near_spot_terrain_max_minus_min_m": [round(float(x), 4) for x in (z_near.max(dim=1).values
-                                                                             - z_near.min(dim=1).values).quantile(
-    torch.tensor([0.0, 0.5, 1.0], device=dev))]}
 masses = robot.root_physx_view.get_masses()
 plant_total = masses.sum(dim=1).to(dev)
 body_mass0 = masses[:, 0].clone().to(dev)
 
 
-def col(key):
-    return torch.tensor([r[key] for r in rows], dtype=torch.float32, device=dev)
+# ---------------------------------------------------------------------------------------------- one round
+def rise(seed: int) -> dict:
+    """One round of the table rise on the rows ``seed`` draws; returns its rows and trace."""
+    rows = draw_rows(seed)
+    lv_t = torch.tensor([r["level"] for r in rows], dtype=terr.terrain_levels.dtype, device=terr.terrain_levels.device)
+    col_t = torch.tensor([r["col"] for r in rows], dtype=terr.terrain_types.dtype, device=terr.terrain_types.device)
+    terr.terrain_levels[:] = lv_t
+    terr.terrain_types[:] = col_t
+    terr.env_origins[:] = terr.terrain_origins[lv_t, col_t]       # in place: the parkour term holds the same tensor
+    for r in rows:
+        r["tile"] = str(tile_names[r["level"], r["col"]])
+        r["difficulty"] = D_LO + (D_HI - D_LO) * r["level"] / (N_ROWS - 1)
+        sub = tg_cfg.sub_terrains[r["tile"]]
+        lo_c, hi_c = sub.coarse_d_range
+        r["coarse_amp_mm"] = 1000.0 * float(sub.coarse_amp_m) * min(max((r["difficulty"] - lo_c) / (hi_c - lo_c), 0.0), 1.0)
+    assert all(r["tile"] == "parkour_flat" for r in rows), "an env off the flat columns"
+    sc.origin = uw.scene.env_origins.clone()
+    # P6b: the spot on the tile, and the first placement high over the terrain near it (the toes' xy is read from it)
+    xy_off = torch.tensor([r["xy_off_m"] for r in rows], dtype=torch.float32, device=dev)
+    spot = sc.origin[:, :2] + xy_off
+    _g = torch.linspace(-1.8, 1.8, 19, device=dev)
+    _gx, _gy = torch.meshgrid(_g, _g, indexing="ij")
+    _pts = torch.stack([_gx.reshape(-1), _gy.reshape(-1)], dim=-1)
+    z_near = terrain_probe((spot[:, None, :] + _pts[None]).reshape(-1, 2)).reshape(N, -1)
+    z_first = z_near.max(dim=1).values + FIRST_PLACE_CLEAR_M
+    sc.z_ground = z_first.clone()
+    ground = {"near_spot_terrain_max_minus_min_m": [round(float(x), 4) for x in (z_near.max(dim=1).values
+                                                                                 - z_near.min(dim=1).values).quantile(
+        torch.tensor([0.0, 0.5, 1.0], device=dev))]}
 
+    def col(key):
+        return torch.tensor([r[key] for r in rows], dtype=torch.float32, device=dev)
 
-table_in, rise_in = col("table_in"), col("rise_in")
-mass_kg = col("mass_kg")
-h_start = table_in * IN + ROOT_ABOVE_BELLY_M
-h_cmd = h_start + rise_in * IN
-assert float(h_cmd.max()) <= qmap.h_range[1]
-assert tuple(SN3W.LEGS) == tuple(KIT.LEGS), (SN3W.LEGS, KIT.LEGS)
+    table_in, rise_in = col("table_in"), col("rise_in")
+    mass_kg = col("mass_kg")
+    h_start = table_in * IN + ROOT_ABOVE_BELLY_M
+    h_cmd = h_start + rise_in * IN
+    assert float(h_cmd.max()) <= qmap.h_range[1]
+    assert tuple(SN3W.LEGS) == tuple(KIT.LEGS), (SN3W.LEGS, KIT.LEGS)
 
-# sn3's hover: the robot's measured counts + the draw, through sn3's maps (hips; knees left convention)
-hover_counts = (torch.tensor([SN3RP.HOVER[j] for j in SN3W.JOINTS], dtype=torch.float64)[None, :]
-                + torch.tensor([r["hover_d_counts"] for r in rows], dtype=torch.float64))
-hover_ang = SN3W.CountMaps().angles_left(hover_counts).to(dev)
-th_start, tk_start = hover_ang[:, :6], hover_ang[:, 6:]
-if SLOP:
-    # the reset's own slop draws, drawn ahead from a copy of the generator's state (the reset redraws them the same):
-    # the hover counts are the encoder pose; the physical joints carry the hidden offsets (sn3's hanging sag)
-    g_state, n_resets = slop.gen.get_state(), slop.resets
-    slop.reset(None, None)
-    pre = [None if t is None else t.clone() for t in (slop.off[0], slop.off[1], slop.dL[1])]
-    from types import SimpleNamespace  # noqa: E402
-
-    enc = SimpleNamespace(_hip_rod_len=lk.hip_actuator_length(th_start),
-                          _knee_rod_len=lk.knee_actuator_length(th_start, tk_start, mount=mount), _hip_pin_dr=None)
-    th_start, tk_start = slop.physical_targets(enc, th_start, tk_start, mount)
-    slop.gen.set_state(g_state)
-    slop.resets = n_resets
-jp = robot.data.default_joint_pos.clone()
-jp[:, hip_ids] = th_start.float()
-jp[:, knee_ids] = (tk_start * knee_sign).float()
-KIT.START.update({"z_ground": sc.z_ground.clone(), "xy_off": xy_off,
-                  "q_table": sc.table_quat(col("tilt_pitch_deg").cpu(), col("tilt_roll_deg").cpu()),
-                  "top_rel": table_in * IN, "joint_pos": jp,
-                  "body_mass": body_mass0 + (mass_kg - plant_total)})
-zero = torch.zeros((N, A), device=dev)
-KIT.DONE["flag"] = torch.ones(N, dtype=torch.bool, device=dev)
-uw.step(zero)                                            # the reset: sn3_start_event places table and robot
-KIT.DONE["flag"] = torch.zeros(N, dtype=torch.bool, device=dev)
-mass_total = robot.root_physx_view.get_masses().sum(dim=1).to(dev)
-assert bool(((mass_total - mass_kg).abs() < 0.05).all()), "the mass draw did not land"
-assert bool(term._rod_sync_needed.all()), "the rods synced before the pins were set"
-pins = pin_dr.pins
-if SLOP:
-    assert all((a is None and b is None) or torch.equal(a, b) for a, b in zip((slop.off[0], slop.off[1], slop.dL[1]), pre)), \
-        "the reset's slop draws differ from the start's"
-
-# the controlled envs landed where asked
-for i in ctl[:3]:
-    assert all(abs(float(duty.laws[t].p["v_max"][i, 0]) - float(duty.priors[t]["v_max"][0])) < 1e-5 or
-               corner_of.get(i, ("",))[0] == f"law.{t}.v_max" for t in da.TYPES), i
-
-
-def stall_force(p, cap):
-    d0 = p["dead_band"]
-    share = ((cap - d0) / (1.0 - d0)).clamp(0.0, 1.0)
-    return torch.minimum(share * p["f_stall"], p["k_f"] * (p["i_lim"] - p["i_idle"]))
-
-
-# ---------------------------------------------------------------------------------------------- measurements
-def rod_loads():
-    """The true rod loads (N) from what PhysX's implicit drive applied over the last substep: ``DutyActuator.
-    _drive_torques``'s read, both of its corrections (P6b PR 3), without moving its ``_w_old`` on."""
-    d = robot.data
-    torque = d.applied_torque - d.joint_stiffness * pdt * d.joint_vel
-    for typ, ids in (("hip", hip_ids), ("knee", knee_ids)):
-        dw = d.joint_vel[:, ids] - duty._w_old[typ]
-        torque[:, ids] -= d.joint_damping[:, ids] * torch.nan_to_num(dw)          # NaN: no substep since the reset
-    th = d.joint_pos[:, hip_ids]
-    tk = d.joint_pos[:, knee_ids] * knee_sign
-    f_h, f_k = da.rod_forces(lk, th, tk, torque[:, hip_ids], torque[:, knee_ids] * knee_sign, mount, hip_pins=pins)
-    return torch.nan_to_num(f_h), torch.nan_to_num(f_k)
-
-
-def pivot_dz():
-    rq = robot.data.root_quat_w[:, None, :].expand(-1, 6, -1).reshape(-1, 4)
-    rel = (robot.data.body_pos_w[:, fem_ids, :] - robot.data.root_pos_w[:, None, :]).reshape(-1, 3)
-    pb = quat_apply_inverse(rq, rel)
-    return (quat_apply(rq, pb)[:, 2] - pb[:, 2]).reshape(N, 6)
-
-
-def action(duty_h, duty_k):
-    a = torch.zeros((N, A), device=dev)
-    a[:, term._pitch_action_cols] = duty_h.float()
-    a[:, term._knee_action_cols] = duty_k.float()
-    return a
-
-
-def contract_rods():
-    """The contract's rods (m) in the term's leg order, its stop bits (N,)."""
-    raw, bits, _ = contract.evaluate()
-    return (raw["hip_rod"][:, contract.inv_perm["hip"]], raw["knee_rod"][:, contract.inv_perm["knee"]], bits)
-
-
-q_table = KIT.START["q_table"]
-up_table = quat_apply(q_table, torch.tensor([0.0, 0.0, 1.0], device=dev).expand(N, 3))
-
-
-def place_table(z_ground_now):
-    """The table's top at ``z_ground_now + table_in`` over the env's spot (sn3_kit.sn3_start_event's placement)."""
-    top_c = torch.cat([spot, (z_ground_now + table_in * IN)[:, None]], dim=1)
-    sc.table.write_root_pose_to_sim(torch.cat([top_c - 0.5 * KIT.TABLE_H * up_table, q_table], dim=-1))
-
-
-t_wall = time.time()
-for _ in range(int(round(SETTLE_S / dt))):                 # settled on the table, high over the terrain
-    uw.step(zero)
-# P6b: the terrain under each toe's start xy (the ray probe at the toe's centre; the table only moves vertically from
-# here, so the xy is the start's). The ground is their mean: the table top sits table_in above it.
-toe_xy = robot.data.body_pos_w[:, sc.foot_ids, :2].clone()
-terr_toe = terrain_probe(toe_xy.reshape(-1, 2)).reshape(N, 6)
-z_final = terr_toe.mean(dim=1)
-f_leg = z_final[:, None] - terr_toe                       # + = this toe's terrain lower than the mean: it reaches further
-# the start: no toe inside the terrain (footpad centre and corners probed); the table is raised by what that needs and
-# lowered onto the terrain below
-_c = torch.tensor([[0.0, 0.0], [0.03, 0.03], [0.03, -0.03], [-0.03, 0.03], [-0.03, -0.03]], device=dev)
-terr_pad = terrain_probe((toe_xy[:, :, None, :] + _c[None, None]).reshape(-1, 2)).reshape(N, 6, 5).max(dim=2).values
-toe_at_final = sc.toe_bottom_z() - (z_first - z_final)[:, None]
-descent = ((terr_pad - toe_at_final).max(dim=1).values + DESCENT_CLEAR_M).clamp_min(0.0)
-z_hi = z_final + descent
-shift = (z_first - z_hi)[:, None]
-root = robot.data.root_link_pose_w.clone()
-root[:, 2] -= shift[:, 0]
-place_table(z_hi)
-robot.write_root_pose_to_sim(root)
-robot.write_root_velocity_to_sim(torch.zeros((N, 6), device=dev))
-n_desc = int(math.ceil(float(descent.max()) / DESCENT_M_S / dt)) + 1
-toe_moved = []          # the toes' xy drift from where the terrain was read: after the move, the descent, the settle
-for k in range(n_desc):
-    uw.step(zero)
-    if k == 0:
-        toe_moved.append((robot.data.body_pos_w[:, sc.foot_ids, :2] - toe_xy).norm(dim=-1).max(dim=1).values)
-    place_table(torch.maximum(z_final, z_hi - DESCENT_M_S * (k + 1) * dt))
-sc.z_ground = z_final.clone()
-KIT.START["z_ground"] = z_final.clone()
-toe_moved.append((robot.data.body_pos_w[:, sc.foot_ids, :2] - toe_xy).norm(dim=-1).max(dim=1).values)
-for _ in range(int(round(POST_DESCENT_S / dt))):
-    uw.step(zero)
-toe_moved.append((robot.data.body_pos_w[:, sc.foot_ids, :2] - toe_xy).norm(dim=-1).max(dim=1).values)
-toe_moved = torch.stack(toe_moved, dim=1)
-print(f"[CHECK] toes' xy drift (max over legs; mm) after the move / descent / settle: p50 "
-      f"{[round(1000 * float(x), 1) for x in toe_moved.median(dim=0).values]}, max "
-      f"{[round(1000 * float(x), 1) for x in toe_moved.max(dim=0).values]}", flush=True)
-toe0 = sc.toe_bottom_z()
-toe0_terr = terrain_probe(robot.data.body_pos_w[:, sc.foot_ids, :2].reshape(-1, 2)).reshape(N, 6)
-i_cen = next((i for i, r in enumerate(rows) if r["kind"] == "centre"), 0)
-print(f"[CHECK] terrain under the toes vs their mean, centre env: {[round(-float(x) / IN, 2) for x in f_leg[i_cen]]} in; "
-      f"lowered {float(descent.min()) * 1000:.0f}-{float(descent.max()) * 1000:.0f} mm "
-      f"(median {float(descent.median()) * 1000:.0f}) in {n_desc} ticks", flush=True)
-
-if args.servo == "priv":
-    servo = ds.PrivilegedServo(lk, qmap, tick_s=dt, kp_per_s=ds.PRIV_KP_PER_S if args.kp is None else args.kp)
-    servo_cfg = {"kp_per_s": servo.kp, "force_ff": servo.force_ff}
-else:
-    if args.rowset == "sweep":
-        cfgs = sorted({(r["gain"], r["band_mm"]) for r in rows})
-        servos = {c: ds.PostureServo(lk, qmap, gain_per_m=c[0], dead_band_m=c[1] / 1000.0) for c in cfgs}
-        cfg_mask = {c: torch.tensor([(r["gain"], r["band_mm"]) == c for r in rows], device=dev)[:, None]
-                    for c in cfgs}
-        servo_cfg = {"sweep": [list(c) for c in cfgs]}
-    else:
-        servo = ds.PostureServo(lk, qmap, gain_per_m=ds.POSTURE_GAIN_PER_M if args.gain is None else args.gain,
-                                dead_band_m=ds.POSTURE_DEAD_BAND_M if args.band_mm is None else args.band_mm / 1000.0)
-        servo_cfg = {"gain_per_m": servo.gain, "dead_band_m": servo.band}
-teacher = ds.TeacherRule(N, dev, rule=args.teacher_rule,
-                         **({} if args.pre_lift_cap == "on" else {"h_max_pre_lift_m": ds.TEACHER["h_max_m"]}),
-                         **({} if args.cl_gain is None else {"cl_gain": args.cl_gain}),
-                         **({} if args.cl_kp is None else {"cl_kp": args.cl_kp}))
-# the from_start teacher (SLA08 slop PR): floor offsets net of each leg's drawn toe drop (privileged), and a height
-# loop on the true body height, h_start plus the belly corners' mean gap gain (as G2 measures the rise)
-toe_drop_m = slop.toe_in * IN if SLOP and slop.toe_in is not None else None
-teacher.reset(slice(None), f_leg, toe_drop_m=toe_drop_m)
-z0 = robot.data.root_pos_w[:, 2].clone()
-g_start = sc.corner_gaps()
-gaps0 = g_start.mean(dim=1)
-lf_start = sc.load_frac(mass_total).sum(dim=1)      # the legs' load (shares) at the start, before the servo acts
-gap_min_ph = torch.full((N, 3), float("inf"), device=dev)   # each phase's lowest belly corner (rise, hold, duty 0)
-gap_min_t = torch.zeros(N, device=dev)
-r0, p0 = sc.roll_pitch()
-t_ramp = (h_cmd - h_start) / RATE_M_S
-t_end = t_ramp + T_END_S
-n_N = int(math.ceil(float(t_end.max()) / dt)) + 1
-n_0 = int(round(DUTY0_S / dt))
-active = torch.ones(N, dtype=torch.bool, device=dev)
-unl_run = torch.zeros((N, 6), device=dev)
-unl_max = torch.zeros((N, 6), device=dev)
-unl_run_lo = torch.zeros((N, 6), device=dev)      # the same, counted only once the belly has left the table: G3
-unl_max_lo = torch.zeros((N, 6), device=dev)
-top_lf_min = torch.full((N, 6), float("inf"), device=dev)   # each leg's least load over the powered top's last 1 s
-tilt_abs = torch.zeros(N, device=dev)
-tilt_dev = torch.zeros(N, device=dev)
-gap_min = torch.full((N,), float("inf"), device=dev)
-gap_min_c = torch.full((N, 4), float("inf"), device=dev)   # each belly corner's lowest gap (G4, measured from the start)
-gapN = torch.full((N,), float("nan"), device=dev)
-z_end_N = torch.full((N,), float("nan"), device=dev)
-lift_t = torch.full((N,), float("nan"), device=dev)
-stop_ticks = torch.zeros(N, device=dev)
-stop_bits_seen = torch.zeros(N, dtype=torch.long, device=dev)
-ph_all = []
-err_h_all, err_k_all = [], []
-tr = {k: [] for k in ("t", "z", "roll", "pitch", "gap_mean", "h_lim", "duty_h", "duty_k", "rod_h", "rod_k", "tgt_h",
-                      "tgt_k", "read_h", "read_k", "f_h", "f_k", "load_frac")}
-nan_seen = False
-for kt in range(n_N + n_0):
-    t = kt * dt
-    lf = sc.load_frac(mass_total)
-    gaps = sc.corner_gaps()
-    lifted = (gaps > 0.1 * IN).all(dim=1)
-    lift_t = torch.where(torch.isnan(lift_t) & lifted, torch.full_like(lift_t, t), lift_t)
-    h_lim = torch.minimum(h_start + RATE_M_S * (t + dt), h_cmd)
-    h_true = h_start + (gaps.mean(dim=1) - gaps0)
-    teacher.step(t, lf, lifted, pivot_dz(), h_err=h_lim - h_true)
-    f_h, f_k = rod_loads()
-    read_h, read_k, bits = contract_rods()
-    h_lim_next = torch.minimum(h_start + RATE_M_S * (t + 2 * dt), h_cmd)
-    cap_h, cap_k = duty.duty_cap[:, 0:1], duty.duty_cap[:, 1:2]
-    h_post = teacher.heights(h_lim, t) if args.servo == "posture_floors" else h_lim
-    if args.servo == "priv":
-        out = servo.duty(teacher.heights(h_lim, t), teacher.heights(h_lim_next, t + dt), term._hip_rod_len,
-                         term._knee_rod_len, f_h, f_k, duty.laws["hip"].p, duty.laws["knee"].p, cap_h, cap_k,
-                         hip_pins=pins, mount=mount)
-        sat_h, sat_k = out["hip"]["saturated"], out["knee"]["saturated"]
-        dh_raw, dk_raw = out["hip"]["duty"], out["knee"]["duty"]
-    elif args.rowset == "sweep":
-        dh_raw = torch.zeros((N, 6), device=dev, dtype=read_h.dtype)
-        dk_raw = torch.zeros_like(dh_raw)
-        sat_h = torch.zeros((N, 6), dtype=torch.bool, device=dev)
-        sat_k = torch.zeros_like(sat_h)
-        for c, sv in servos.items():
-            o = sv.duty(h_post, read_h, read_k, cap_h, cap_k, mount=mount)
-            m = cfg_mask[c]
-            dh_raw = torch.where(m, o["hip"]["duty"], dh_raw)
-            dk_raw = torch.where(m, o["knee"]["duty"], dk_raw)
-            sat_h = torch.where(m, o["hip"]["saturated"], sat_h)
-            sat_k = torch.where(m, o["knee"]["saturated"], sat_k)
-        out = {"rod_h_tgt": o["rod_h_tgt"], "rod_k_tgt": o["rod_k_tgt"]}
-    else:
-        out = servo.duty(h_post, read_h, read_k, cap_h, cap_k, mount=mount)
-        sat_h, sat_k = out["hip"]["saturated"], out["knee"]["saturated"]
-        dh_raw, dk_raw = out["hip"]["duty"], out["knee"]["duty"]
-    ending = active & (t >= t_end)
-    if bool(ending.any()):
-        z_end_N = torch.where(ending, robot.data.root_pos_w[:, 2], z_end_N)
-        gapN = torch.where(ending, gaps.mean(dim=1), gapN)
-        active = active & ~ending
-    on = active[:, None]
-    dh = torch.where(on, dh_raw, torch.zeros_like(dh_raw))
-    dk = torch.where(on, dk_raw, torch.zeros_like(dk_raw))
-    phase = torch.where(active, torch.where(t < t_ramp, 0, 1), 2)
-    ph_all.append((phase.cpu(), f_h.abs().cpu(), f_k.abs().cpu(), (sat_h & on).cpu(), (sat_k & on).cpu()))
-    err_h_all.append(torch.where(on, read_h - term._hip_rod_len, torch.full_like(read_h, float("nan"))).float().cpu())
-    err_k_all.append(torch.where(on, read_k - term._knee_rod_len, torch.full_like(read_k, float("nan"))).float().cpu())
-    stop_ticks += (active & (bits != 0)).float()
-    stop_bits_seen |= torch.where(active, bits, torch.zeros_like(bits))
-    uw.step(action(dh, dk))
-    lf = sc.load_frac(mass_total)
-    touched = torch.isfinite(teacher.t_td)
-    unl_run = torch.where(active[:, None] & touched & (lf < UNLOADED_FRAC), unl_run + dt, torch.zeros_like(unl_run))
-    unl_max = torch.maximum(unl_max, unl_run)
-    after_lo = active[:, None] & touched & torch.isfinite(lift_t)[:, None] & (lf < UNLOADED_FRAC)
-    unl_run_lo = torch.where(after_lo, unl_run_lo + dt, torch.zeros_like(unl_run_lo))
-    unl_max_lo = torch.maximum(unl_max_lo, unl_run_lo)
-    in_top = (active & (t + dt >= t_end - TOP_WINDOW_S))[:, None]
-    top_lf_min = torch.where(in_top, torch.minimum(top_lf_min, lf), top_lf_min)
-    rr, pp = sc.roll_pitch()
-    tilt_abs = torch.maximum(tilt_abs, torch.maximum(rr.abs(), pp.abs()))
-    tilt_dev = torch.where(active, torch.maximum(tilt_dev, torch.maximum((rr - r0).abs(), (pp - p0).abs())), tilt_dev)
-    gmin = sc.corner_gaps()
-    gm1 = gmin.min(dim=1).values
-    gap_min_t = torch.where(gm1 < gap_min, torch.full_like(gap_min_t, t), gap_min_t)
-    gap_min = torch.minimum(gap_min, gm1)
-    gap_min_c = torch.minimum(gap_min_c, gmin)
-    ph_now = torch.where(active, torch.where(t < t_ramp, 0, 1), 2)
-    gap_min_ph = torch.minimum(gap_min_ph, torch.where(torch.arange(3, device=dev)[None, :] == ph_now[:, None],
-                                                       gm1[:, None], torch.full_like(gap_min_ph, float("inf"))))
-    nan_seen |= not bool(torch.isfinite(robot.data.joint_pos).all())
-    if kt % 5 == 0:
-        for key, val in (("t", torch.full((1,), t)), ("z", robot.data.root_pos_w[:, 2]), ("roll", rr), ("pitch", pp),
-                         ("gap_mean", gmin.mean(dim=1)), ("h_lim", h_lim), ("duty_h", dh), ("duty_k", dk),
-                         ("rod_h", term._hip_rod_len), ("rod_k", term._knee_rod_len), ("tgt_h", out["rod_h_tgt"]),
-                         ("tgt_k", out["rod_k_tgt"]), ("read_h", read_h), ("read_k", read_k), ("f_h", f_h),
-                         ("f_k", f_k), ("load_frac", lf)):
-            tr[key].append(val.detach().float().cpu().numpy().copy())
-z_final = robot.data.root_pos_w[:, 2].clone()
-wall_s = time.time() - t_wall
-stall_h = stall_force(duty.laws["hip"].p, duty.duty_cap[:, 0:1]).cpu()
-stall_k = stall_force(duty.laws["knee"].p, duty.duty_cap[:, 1:2]).cpu()
-
-# ---------------------------------------------------------------------------------------------- results
-PH = torch.stack([x[0] for x in ph_all])
-PFH, PFK = (torch.stack([x[j] for x in ph_all]) for j in (1, 2))
-PSH, PSK = (torch.stack([x[j] for x in ph_all]) for j in (3, 4))
-EH, EK = torch.stack(err_h_all), torch.stack(err_k_all)
-PHASES = ("rise", "powered_hold", "duty0")
-
-
-def qs(x):
-    x = x[torch.isfinite(x)]
-    if x.numel() == 0:
-        return [None, None, None]
-    return [float(torch.quantile(x, 0.5)), float(torch.quantile(x, 0.95)), float(x.max())]
-
-
-def by_phase(i):
-    out = {}
-    for k, name in enumerate(PHASES):
-        m = PH[:, i] == k
-        out[name] = {"ticks": int(m.sum()), "hip_force_n": qs(PFH[m, i].flatten()), "knee_force_n": qs(PFK[m, i].flatten()),
-                     "hip_force_over_stall": qs((PFH[m, i] / stall_h[i]).flatten()),
-                     "knee_force_over_stall": qs((PFK[m, i] / stall_k[i]).flatten()),
-                     "hip_sat_frac": float(PSH[m, i].any(-1).float().mean()) if bool(m.any()) else None,
-                     "knee_sat_frac": float(PSK[m, i].any(-1).float().mean()) if bool(m.any()) else None}
-    return out
-
-
-STOP_NAMES = {v: k for k, v in co.STOP_BITS.items()}
-res_env = []
-for i, r in enumerate(rows):
-    rise_gap = float(gapN[i] - gaps0[i]) / IN
-    e = {**r, "env": i,
-         "pins_offsets": {k: [round(float(v), 3) for v in pin_dr.offsets[i, a:b]] for k, (a, b) in hpd.DRAW_COLS.items()},
-         "pin_refused": pin_refused.get(i),
-         "rise_gap_in": rise_gap, "rise_root_in": float(z_end_N[i] - z0[i]) / IN,
-         "rise_err_in": rise_gap - r["rise_in"],
-         "sink_duty0_mm": 1000 * float(z_end_N[i] - z_final[i]),
-         "lift_off_s": None if math.isnan(float(lift_t[i])) else float(lift_t[i]),
-         "worst_abs_roll_pitch_deg": math.degrees(float(tilt_abs[i])),
-         "tilt_change_deg": math.degrees(float(tilt_dev[i])),
-         "corner_gap_min_in": float(gap_min[i]) / IN,
-         "corner_gap_min_t_s": float(gap_min_t[i]),
-         # env_flags reads these two and top_load_frac_min: unrounded, or a value just past a bar rounds onto it
-         "corner_gap_start_in": [float(x) / IN for x in g_start[i]],
-         "corner_gap_min_per_corner_in": [float(x) / IN for x in gap_min_c[i]],
-         "corner_gap_min_by_phase_in": {n: (round(float(gap_min_ph[i, k]) / IN, 3)
-                                            if math.isfinite(float(gap_min_ph[i, k])) else None)
-                                        for k, n in enumerate(PHASES)},
-         "legs_load_start": round(float(lf_start[i]), 3),
-         "longest_unloaded_s": float(unl_max[i].max()),
-         "longest_unloaded_leg": int(unl_max[i].argmax()),
-         "longest_unloaded_after_liftoff_s": float(unl_max_lo[i].max()),
-         "longest_unloaded_after_liftoff_leg": int(unl_max_lo[i].argmax()),
-         "top_load_frac_min": [float(x) for x in top_lf_min[i]],
-         "teacher_i_h_mm": round(1000 * float(teacher.i_h[i]), 1),
-         "t_touchdown_s": [None if not math.isfinite(float(x)) else round(float(x), 3) for x in teacher.t_td[i]],
-         "f_leg_in": [round(float(x) / IN, 3) for x in f_leg[i]],
-         "terrain_under_toes_vs_mean_in": [round(-float(x) / IN, 3) for x in f_leg[i]],
-         "terrain_under_toes_spread_in": round(float(terr_toe[i].max() - terr_toe[i].min()) / IN, 3),
-         "lowered_onto_terrain_mm": round(1000 * float(descent[i]), 1),
-         "toe_xy_drift_mm_move_descent_settle": [round(1000 * float(x), 1) for x in toe_moved[i]],
-         "toe0_above_terrain_in": [round(float(x) / IN, 3) for x in (toe0[i] - toe0_terr[i])],
-         "hip_stall_n": round(float(stall_h[i].mean()), 1), "knee_stall_n": round(float(stall_k[i].mean()), 1),
-         "phases": by_phase(i),
-         "read_err_mm": {"hip": qs((EH[:, i].abs() * 1000).flatten()), "knee": qs((EK[:, i].abs() * 1000).flatten()),
-                         "hip_signed_mean": float(torch.nanmean(EH[:, i]) * 1000)},
-         "stop_tick_frac": float(stop_ticks[i]) / max(1.0, float((PH[:, i] < 2).sum())),
-         "contract_truth": {k: [round(float(x), 3) for x in contract.truth[k][i]] for k in ("pot_lo", "pot_hi", "play",
-                                                                                          "drift", "dz", "cpm")},
-         "stop_bits": sorted(STOP_NAMES[b] for b in STOP_NAMES if int(stop_bits_seen[i]) & b)}
+    # sn3's hover: the robot's measured counts + the draw, through sn3's maps (hips; knees left convention)
+    hover_counts = (torch.tensor([SN3RP.HOVER[j] for j in SN3W.JOINTS], dtype=torch.float64)[None, :]
+                    + torch.tensor([r["hover_d_counts"] for r in rows], dtype=torch.float64))
+    hover_ang = SN3W.CountMaps().angles_left(hover_counts).to(dev)
+    th_start, tk_start = hover_ang[:, :6], hover_ang[:, 6:]
     if SLOP:
-        def per_leg(t, f=float, nd=2):
-            return None if t is None else [round(f(x), nd) for x in t[i]]
+        # the reset's own slop draws, drawn ahead from a copy of the generator's state (the reset redraws them the same):
+        # the hover counts are the encoder pose; the physical joints carry the hidden offsets (sn3's hanging sag)
+        g_state, n_resets = slop.gen.get_state(), slop.resets
+        slop.reset(None, None)
+        pre = [None if t is None else t.clone() for t in (slop.off[0], slop.off[1], slop.dL[1])]
+        from types import SimpleNamespace  # noqa: E402
 
-        e["slop"] = {"kv": per_leg(slop.kv, nd=0), "ratio": per_leg(slop.ratio, nd=3), "toe_in": per_leg(slop.toe_in),
-                     "home_knee_counts": per_leg(slop.home_counts[1], nd=1),
-                     "sag_hip_deg": per_leg(slop.off[0], lambda x: math.degrees(float(x))),
-                     "sag_knee_deg": per_leg(slop.off[1], lambda x: math.degrees(float(x)))}
-    e.update(GATES.env_flags(e))
-    res_env.append(e)
+        enc = SimpleNamespace(_hip_rod_len=lk.hip_actuator_length(th_start),
+                              _knee_rod_len=lk.knee_actuator_length(th_start, tk_start, mount=mount), _hip_pin_dr=None)
+        th_start, tk_start = slop.physical_targets(enc, th_start, tk_start, mount)
+        slop.gen.set_state(g_state)
+        slop.resets = n_resets
+    jp = robot.data.default_joint_pos.clone()
+    jp[:, hip_ids] = th_start.float()
+    jp[:, knee_ids] = (tk_start * knee_sign).float()
+    KIT.START.update({"z_ground": sc.z_ground.clone(), "xy_off": xy_off,
+                      "q_table": sc.table_quat(col("tilt_pitch_deg").cpu(), col("tilt_roll_deg").cpu()),
+                      "top_rel": table_in * IN, "joint_pos": jp,
+                      "body_mass": body_mass0 + (mass_kg - plant_total)})
+    zero = torch.zeros((N, A), device=dev)
+    KIT.DONE["flag"] = torch.ones(N, dtype=torch.bool, device=dev)
+    uw.step(zero)                                            # the reset: sn3_start_event places table and robot
+    KIT.DONE["flag"] = torch.zeros(N, dtype=torch.bool, device=dev)
+    mass_total = robot.root_physx_view.get_masses().sum(dim=1).to(dev)
+    assert bool(((mass_total - mass_kg).abs() < 0.05).all()), "the mass draw did not land"
+    assert bool(term._rod_sync_needed.all()), "the rods synced before the pins were set"
+    pins = pin_dr.pins
+    if SLOP:
+        assert all((a is None and b is None) or torch.equal(a, b) for a, b in zip((slop.off[0], slop.off[1], slop.dL[1]), pre)), \
+            "the reset's slop draws differ from the start's"
+
+    # the controlled envs landed where asked
+    for i in ctl[:3]:
+        assert all(abs(float(duty.laws[t].p["v_max"][i, 0]) - float(duty.priors[t]["v_max"][0])) < 1e-5 or
+                   corner_of.get(i, ("",))[0] == f"law.{t}.v_max" for t in da.TYPES), i
+
+    def stall_force(p, cap):
+        d0 = p["dead_band"]
+        share = ((cap - d0) / (1.0 - d0)).clamp(0.0, 1.0)
+        return torch.minimum(share * p["f_stall"], p["k_f"] * (p["i_lim"] - p["i_idle"]))
+
+    # ---------------------------------------------------------------------------------------------- measurements
+    def rod_loads():
+        """The true rod loads (N) from what PhysX's implicit drive applied over the last substep: ``DutyActuator.
+        _drive_torques``'s read, both of its corrections (P6b PR 3), without moving its ``_w_old`` on."""
+        d = robot.data
+        torque = d.applied_torque - d.joint_stiffness * pdt * d.joint_vel
+        for typ, ids in (("hip", hip_ids), ("knee", knee_ids)):
+            dw = d.joint_vel[:, ids] - duty._w_old[typ]
+            torque[:, ids] -= d.joint_damping[:, ids] * torch.nan_to_num(dw)          # NaN: no substep since the reset
+        th = d.joint_pos[:, hip_ids]
+        tk = d.joint_pos[:, knee_ids] * knee_sign
+        f_h, f_k = da.rod_forces(lk, th, tk, torque[:, hip_ids], torque[:, knee_ids] * knee_sign, mount, hip_pins=pins)
+        return torch.nan_to_num(f_h), torch.nan_to_num(f_k)
+
+    def pivot_dz():
+        rq = robot.data.root_quat_w[:, None, :].expand(-1, 6, -1).reshape(-1, 4)
+        rel = (robot.data.body_pos_w[:, fem_ids, :] - robot.data.root_pos_w[:, None, :]).reshape(-1, 3)
+        pb = quat_apply_inverse(rq, rel)
+        return (quat_apply(rq, pb)[:, 2] - pb[:, 2]).reshape(N, 6)
+
+    def action(duty_h, duty_k):
+        a = torch.zeros((N, A), device=dev)
+        a[:, term._pitch_action_cols] = duty_h.float()
+        a[:, term._knee_action_cols] = duty_k.float()
+        return a
+
+    def contract_rods():
+        """The contract's rods (m) in the term's leg order, its stop bits (N,)."""
+        raw, bits, _ = contract.evaluate()
+        return (raw["hip_rod"][:, contract.inv_perm["hip"]], raw["knee_rod"][:, contract.inv_perm["knee"]], bits)
+
+    q_table = KIT.START["q_table"]
+    up_table = quat_apply(q_table, torch.tensor([0.0, 0.0, 1.0], device=dev).expand(N, 3))
+
+    def place_table(z_ground_now):
+        """The table's top at ``z_ground_now + table_in`` over the env's spot (sn3_kit.sn3_start_event's placement)."""
+        top_c = torch.cat([spot, (z_ground_now + table_in * IN)[:, None]], dim=1)
+        sc.table.write_root_pose_to_sim(torch.cat([top_c - 0.5 * KIT.TABLE_H * up_table, q_table], dim=-1))
+
+    t_wall = time.time()
+    for _ in range(int(round(SETTLE_S / dt))):                 # settled on the table, high over the terrain
+        uw.step(zero)
+    # P6b: the terrain under each toe's start xy (the ray probe at the toe's centre; the table only moves vertically from
+    # here, so the xy is the start's). The ground is their mean: the table top sits table_in above it.
+    toe_xy = robot.data.body_pos_w[:, sc.foot_ids, :2].clone()
+    terr_toe = terrain_probe(toe_xy.reshape(-1, 2)).reshape(N, 6)
+    z_final = terr_toe.mean(dim=1)
+    f_leg = z_final[:, None] - terr_toe                       # + = this toe's terrain lower than the mean: it reaches further
+    # the start: no toe inside the terrain (footpad centre and corners probed); the table is raised by what that needs and
+    # lowered onto the terrain below
+    _c = torch.tensor([[0.0, 0.0], [0.03, 0.03], [0.03, -0.03], [-0.03, 0.03], [-0.03, -0.03]], device=dev)
+    terr_pad = terrain_probe((toe_xy[:, :, None, :] + _c[None, None]).reshape(-1, 2)).reshape(N, 6, 5).max(dim=2).values
+    toe_at_final = sc.toe_bottom_z() - (z_first - z_final)[:, None]
+    descent = ((terr_pad - toe_at_final).max(dim=1).values + DESCENT_CLEAR_M).clamp_min(0.0)
+    z_hi = z_final + descent
+    shift = (z_first - z_hi)[:, None]
+    root = robot.data.root_link_pose_w.clone()
+    root[:, 2] -= shift[:, 0]
+    place_table(z_hi)
+    robot.write_root_pose_to_sim(root)
+    robot.write_root_velocity_to_sim(torch.zeros((N, 6), device=dev))
+    n_desc = int(math.ceil(float(descent.max()) / DESCENT_M_S / dt)) + 1
+    toe_moved = []          # the toes' xy drift from where the terrain was read: after the move, the descent, the settle
+    for k in range(n_desc):
+        uw.step(zero)
+        if k == 0:
+            toe_moved.append((robot.data.body_pos_w[:, sc.foot_ids, :2] - toe_xy).norm(dim=-1).max(dim=1).values)
+        place_table(torch.maximum(z_final, z_hi - DESCENT_M_S * (k + 1) * dt))
+    sc.z_ground = z_final.clone()
+    KIT.START["z_ground"] = z_final.clone()
+    toe_moved.append((robot.data.body_pos_w[:, sc.foot_ids, :2] - toe_xy).norm(dim=-1).max(dim=1).values)
+    for _ in range(int(round(POST_DESCENT_S / dt))):
+        uw.step(zero)
+    toe_moved.append((robot.data.body_pos_w[:, sc.foot_ids, :2] - toe_xy).norm(dim=-1).max(dim=1).values)
+    toe_moved = torch.stack(toe_moved, dim=1)
+    print(f"[CHECK] toes' xy drift (max over legs; mm) after the move / descent / settle: p50 "
+          f"{[round(1000 * float(x), 1) for x in toe_moved.median(dim=0).values]}, max "
+          f"{[round(1000 * float(x), 1) for x in toe_moved.max(dim=0).values]}", flush=True)
+    toe0 = sc.toe_bottom_z()
+    toe0_terr = terrain_probe(robot.data.body_pos_w[:, sc.foot_ids, :2].reshape(-1, 2)).reshape(N, 6)
+    i_cen = next((i for i, r in enumerate(rows) if r["kind"] == "centre"), 0)
+    print(f"[CHECK] terrain under the toes vs their mean, centre env: {[round(-float(x) / IN, 2) for x in f_leg[i_cen]]} in; "
+          f"lowered {float(descent.min()) * 1000:.0f}-{float(descent.max()) * 1000:.0f} mm "
+          f"(median {float(descent.median()) * 1000:.0f}) in {n_desc} ticks", flush=True)
+
+    if args.servo == "priv":
+        servo = ds.PrivilegedServo(lk, qmap, tick_s=dt, kp_per_s=ds.PRIV_KP_PER_S if args.kp is None else args.kp)
+        servo_cfg = {"kp_per_s": servo.kp, "force_ff": servo.force_ff}
+    else:
+        if args.rowset == "sweep":
+            cfgs = sorted({(r["gain"], r["band_mm"]) for r in rows})
+            servos = {c: ds.PostureServo(lk, qmap, gain_per_m=c[0], dead_band_m=c[1] / 1000.0) for c in cfgs}
+            cfg_mask = {c: torch.tensor([(r["gain"], r["band_mm"]) == c for r in rows], device=dev)[:, None]
+                        for c in cfgs}
+            servo_cfg = {"sweep": [list(c) for c in cfgs]}
+        else:
+            servo = ds.PostureServo(lk, qmap, gain_per_m=ds.POSTURE_GAIN_PER_M if args.gain is None else args.gain,
+                                    dead_band_m=ds.POSTURE_DEAD_BAND_M if args.band_mm is None else args.band_mm / 1000.0)
+            servo_cfg = {"gain_per_m": servo.gain, "dead_band_m": servo.band}
+    teacher = ds.TeacherRule(N, dev, rule=args.teacher_rule,
+                             **({} if args.pre_lift_cap == "on" else {"h_max_pre_lift_m": ds.TEACHER["h_max_m"]}),
+                             **({} if args.cl_gain is None else {"cl_gain": args.cl_gain}),
+                             **({} if args.cl_kp is None else {"cl_kp": args.cl_kp}))
+    # the from_start teacher (SLA08 slop PR): floor offsets net of each leg's drawn toe drop (privileged), and a height
+    # loop on the true body height, h_start plus the belly corners' mean gap gain (as G2 measures the rise)
+    toe_drop_m = slop.toe_in * IN if SLOP and slop.toe_in is not None else None
+    teacher.reset(slice(None), f_leg, toe_drop_m=toe_drop_m)
+    z0 = robot.data.root_pos_w[:, 2].clone()
+    g_start = sc.corner_gaps()
+    gaps0 = g_start.mean(dim=1)
+    lf_start = sc.load_frac(mass_total).sum(dim=1)      # the legs' load (shares) at the start, before the servo acts
+    gap_min_ph = torch.full((N, 3), float("inf"), device=dev)   # each phase's lowest belly corner (rise, hold, duty 0)
+    gap_min_t = torch.zeros(N, device=dev)
+    r0, p0 = sc.roll_pitch()
+    t_ramp = (h_cmd - h_start) / RATE_M_S
+    t_end = t_ramp + T_END_S
+    n_N = int(math.ceil(float(t_end.max()) / dt)) + 1
+    n_0 = int(round(DUTY0_S / dt))
+    active = torch.ones(N, dtype=torch.bool, device=dev)
+    unl_run = torch.zeros((N, 6), device=dev)
+    unl_max = torch.zeros((N, 6), device=dev)
+    unl_run_lo = torch.zeros((N, 6), device=dev)      # the same, counted only once the belly has left the table: G3
+    unl_max_lo = torch.zeros((N, 6), device=dev)
+    top_lf_min = torch.full((N, 6), float("inf"), device=dev)   # each leg's least load over the powered top's last 1 s
+    tilt_abs = torch.zeros(N, device=dev)
+    tilt_dev = torch.zeros(N, device=dev)
+    gap_min = torch.full((N,), float("inf"), device=dev)
+    gap_min_c = torch.full((N, 4), float("inf"), device=dev)   # each belly corner's lowest gap (G4, measured from the start)
+    gapN = torch.full((N,), float("nan"), device=dev)
+    z_end_N = torch.full((N,), float("nan"), device=dev)
+    lift_t = torch.full((N,), float("nan"), device=dev)
+    stop_ticks = torch.zeros(N, device=dev)
+    stop_bits_seen = torch.zeros(N, dtype=torch.long, device=dev)
+    ph_all = []
+    err_h_all, err_k_all = [], []
+    tr = {k: [] for k in ("t", "z", "roll", "pitch", "gap_mean", "h_lim", "duty_h", "duty_k", "rod_h", "rod_k", "tgt_h",
+                          "tgt_k", "read_h", "read_k", "f_h", "f_k", "load_frac")}
+    nan_seen = False
+    for kt in range(n_N + n_0):
+        t = kt * dt
+        lf = sc.load_frac(mass_total)
+        gaps = sc.corner_gaps()
+        lifted = (gaps > 0.1 * IN).all(dim=1)
+        lift_t = torch.where(torch.isnan(lift_t) & lifted, torch.full_like(lift_t, t), lift_t)
+        h_lim = torch.minimum(h_start + RATE_M_S * (t + dt), h_cmd)
+        h_true = h_start + (gaps.mean(dim=1) - gaps0)
+        teacher.step(t, lf, lifted, pivot_dz(), h_err=h_lim - h_true)
+        f_h, f_k = rod_loads()
+        read_h, read_k, bits = contract_rods()
+        h_lim_next = torch.minimum(h_start + RATE_M_S * (t + 2 * dt), h_cmd)
+        cap_h, cap_k = duty.duty_cap[:, 0:1], duty.duty_cap[:, 1:2]
+        h_post = teacher.heights(h_lim, t) if args.servo == "posture_floors" else h_lim
+        if args.servo == "priv":
+            out = servo.duty(teacher.heights(h_lim, t), teacher.heights(h_lim_next, t + dt), term._hip_rod_len,
+                             term._knee_rod_len, f_h, f_k, duty.laws["hip"].p, duty.laws["knee"].p, cap_h, cap_k,
+                             hip_pins=pins, mount=mount)
+            sat_h, sat_k = out["hip"]["saturated"], out["knee"]["saturated"]
+            dh_raw, dk_raw = out["hip"]["duty"], out["knee"]["duty"]
+        elif args.rowset == "sweep":
+            dh_raw = torch.zeros((N, 6), device=dev, dtype=read_h.dtype)
+            dk_raw = torch.zeros_like(dh_raw)
+            sat_h = torch.zeros((N, 6), dtype=torch.bool, device=dev)
+            sat_k = torch.zeros_like(sat_h)
+            for c, sv in servos.items():
+                o = sv.duty(h_post, read_h, read_k, cap_h, cap_k, mount=mount)
+                m = cfg_mask[c]
+                dh_raw = torch.where(m, o["hip"]["duty"], dh_raw)
+                dk_raw = torch.where(m, o["knee"]["duty"], dk_raw)
+                sat_h = torch.where(m, o["hip"]["saturated"], sat_h)
+                sat_k = torch.where(m, o["knee"]["saturated"], sat_k)
+            out = {"rod_h_tgt": o["rod_h_tgt"], "rod_k_tgt": o["rod_k_tgt"]}
+        else:
+            out = servo.duty(h_post, read_h, read_k, cap_h, cap_k, mount=mount)
+            sat_h, sat_k = out["hip"]["saturated"], out["knee"]["saturated"]
+            dh_raw, dk_raw = out["hip"]["duty"], out["knee"]["duty"]
+        ending = active & (t >= t_end)
+        if bool(ending.any()):
+            z_end_N = torch.where(ending, robot.data.root_pos_w[:, 2], z_end_N)
+            gapN = torch.where(ending, gaps.mean(dim=1), gapN)
+            active = active & ~ending
+        on = active[:, None]
+        dh = torch.where(on, dh_raw, torch.zeros_like(dh_raw))
+        dk = torch.where(on, dk_raw, torch.zeros_like(dk_raw))
+        phase = torch.where(active, torch.where(t < t_ramp, 0, 1), 2)
+        ph_all.append((phase.cpu(), f_h.abs().cpu(), f_k.abs().cpu(), (sat_h & on).cpu(), (sat_k & on).cpu()))
+        err_h_all.append(torch.where(on, read_h - term._hip_rod_len, torch.full_like(read_h, float("nan"))).float().cpu())
+        err_k_all.append(torch.where(on, read_k - term._knee_rod_len, torch.full_like(read_k, float("nan"))).float().cpu())
+        stop_ticks += (active & (bits != 0)).float()
+        stop_bits_seen |= torch.where(active, bits, torch.zeros_like(bits))
+        uw.step(action(dh, dk))
+        lf = sc.load_frac(mass_total)
+        touched = torch.isfinite(teacher.t_td)
+        unl_run = torch.where(active[:, None] & touched & (lf < UNLOADED_FRAC), unl_run + dt, torch.zeros_like(unl_run))
+        unl_max = torch.maximum(unl_max, unl_run)
+        after_lo = active[:, None] & touched & torch.isfinite(lift_t)[:, None] & (lf < UNLOADED_FRAC)
+        unl_run_lo = torch.where(after_lo, unl_run_lo + dt, torch.zeros_like(unl_run_lo))
+        unl_max_lo = torch.maximum(unl_max_lo, unl_run_lo)
+        in_top = (active & (t + dt >= t_end - TOP_WINDOW_S))[:, None]
+        top_lf_min = torch.where(in_top, torch.minimum(top_lf_min, lf), top_lf_min)
+        rr, pp = sc.roll_pitch()
+        tilt_abs = torch.maximum(tilt_abs, torch.maximum(rr.abs(), pp.abs()))
+        tilt_dev = torch.where(active, torch.maximum(tilt_dev, torch.maximum((rr - r0).abs(), (pp - p0).abs())), tilt_dev)
+        gmin = sc.corner_gaps()
+        gm1 = gmin.min(dim=1).values
+        gap_min_t = torch.where(gm1 < gap_min, torch.full_like(gap_min_t, t), gap_min_t)
+        gap_min = torch.minimum(gap_min, gm1)
+        gap_min_c = torch.minimum(gap_min_c, gmin)
+        ph_now = torch.where(active, torch.where(t < t_ramp, 0, 1), 2)
+        gap_min_ph = torch.minimum(gap_min_ph, torch.where(torch.arange(3, device=dev)[None, :] == ph_now[:, None],
+                                                           gm1[:, None], torch.full_like(gap_min_ph, float("inf"))))
+        nan_seen |= not bool(torch.isfinite(robot.data.joint_pos).all())
+        if kt % 5 == 0:
+            for key, val in (("t", torch.full((1,), t)), ("z", robot.data.root_pos_w[:, 2]), ("roll", rr), ("pitch", pp),
+                             ("gap_mean", gmin.mean(dim=1)), ("h_lim", h_lim), ("duty_h", dh), ("duty_k", dk),
+                             ("rod_h", term._hip_rod_len), ("rod_k", term._knee_rod_len), ("tgt_h", out["rod_h_tgt"]),
+                             ("tgt_k", out["rod_k_tgt"]), ("read_h", read_h), ("read_k", read_k), ("f_h", f_h),
+                             ("f_k", f_k), ("load_frac", lf)):
+                tr[key].append(val.detach().float().cpu().numpy().copy())
+    z_final = robot.data.root_pos_w[:, 2].clone()
+    wall_s = time.time() - t_wall
+    stall_h = stall_force(duty.laws["hip"].p, duty.duty_cap[:, 0:1]).cpu()
+    stall_k = stall_force(duty.laws["knee"].p, duty.duty_cap[:, 1:2]).cpu()
+
+    # ---------------------------------------------------------------------------------------------- results
+    PH = torch.stack([x[0] for x in ph_all])
+    PFH, PFK = (torch.stack([x[j] for x in ph_all]) for j in (1, 2))
+    PSH, PSK = (torch.stack([x[j] for x in ph_all]) for j in (3, 4))
+    EH, EK = torch.stack(err_h_all), torch.stack(err_k_all)
+    PHASES = ("rise", "powered_hold", "duty0")
+
+    def qs(x):
+        x = x[torch.isfinite(x)]
+        if x.numel() == 0:
+            return [None, None, None]
+        return [float(torch.quantile(x, 0.5)), float(torch.quantile(x, 0.95)), float(x.max())]
+
+    def by_phase(i):
+        out = {}
+        for k, name in enumerate(PHASES):
+            m = PH[:, i] == k
+            out[name] = {"ticks": int(m.sum()), "hip_force_n": qs(PFH[m, i].flatten()), "knee_force_n": qs(PFK[m, i].flatten()),
+                         "hip_force_over_stall": qs((PFH[m, i] / stall_h[i]).flatten()),
+                         "knee_force_over_stall": qs((PFK[m, i] / stall_k[i]).flatten()),
+                         "hip_sat_frac": float(PSH[m, i].any(-1).float().mean()) if bool(m.any()) else None,
+                         "knee_sat_frac": float(PSK[m, i].any(-1).float().mean()) if bool(m.any()) else None}
+        return out
+
+    STOP_NAMES = {v: k for k, v in co.STOP_BITS.items()}
+    res_env = []
+    for i, r in enumerate(rows):
+        rise_gap = float(gapN[i] - gaps0[i]) / IN
+        e = {**r, "env": i,
+             "pins_offsets": {k: [round(float(v), 3) for v in pin_dr.offsets[i, a:b]] for k, (a, b) in hpd.DRAW_COLS.items()},
+             "pin_refused": pin_refused.get(i),
+             "rise_gap_in": rise_gap, "rise_root_in": float(z_end_N[i] - z0[i]) / IN,
+             "rise_err_in": rise_gap - r["rise_in"],
+             "sink_duty0_mm": 1000 * float(z_end_N[i] - z_final[i]),
+             "lift_off_s": None if math.isnan(float(lift_t[i])) else float(lift_t[i]),
+             "worst_abs_roll_pitch_deg": math.degrees(float(tilt_abs[i])),
+             "tilt_change_deg": math.degrees(float(tilt_dev[i])),
+             "corner_gap_min_in": float(gap_min[i]) / IN,
+             "corner_gap_min_t_s": float(gap_min_t[i]),
+             # env_flags reads these two and top_load_frac_min: unrounded, or a value just past a bar rounds onto it
+             "corner_gap_start_in": [float(x) / IN for x in g_start[i]],
+             "corner_gap_min_per_corner_in": [float(x) / IN for x in gap_min_c[i]],
+             "corner_gap_min_by_phase_in": {n: (round(float(gap_min_ph[i, k]) / IN, 3)
+                                                if math.isfinite(float(gap_min_ph[i, k])) else None)
+                                            for k, n in enumerate(PHASES)},
+             "legs_load_start": round(float(lf_start[i]), 3),
+             "longest_unloaded_s": float(unl_max[i].max()),
+             "longest_unloaded_leg": int(unl_max[i].argmax()),
+             "longest_unloaded_after_liftoff_s": float(unl_max_lo[i].max()),
+             "longest_unloaded_after_liftoff_leg": int(unl_max_lo[i].argmax()),
+             "top_load_frac_min": [float(x) for x in top_lf_min[i]],
+             "teacher_i_h_mm": round(1000 * float(teacher.i_h[i]), 1),
+             "t_touchdown_s": [None if not math.isfinite(float(x)) else round(float(x), 3) for x in teacher.t_td[i]],
+             "f_leg_in": [round(float(x) / IN, 3) for x in f_leg[i]],
+             "terrain_under_toes_vs_mean_in": [round(-float(x) / IN, 3) for x in f_leg[i]],
+             "terrain_under_toes_spread_in": round(float(terr_toe[i].max() - terr_toe[i].min()) / IN, 3),
+             "lowered_onto_terrain_mm": round(1000 * float(descent[i]), 1),
+             "toe_xy_drift_mm_move_descent_settle": [round(1000 * float(x), 1) for x in toe_moved[i]],
+             "toe0_above_terrain_in": [round(float(x) / IN, 3) for x in (toe0[i] - toe0_terr[i])],
+             "hip_stall_n": round(float(stall_h[i].mean()), 1), "knee_stall_n": round(float(stall_k[i].mean()), 1),
+             "phases": by_phase(i),
+             "read_err_mm": {"hip": qs((EH[:, i].abs() * 1000).flatten()), "knee": qs((EK[:, i].abs() * 1000).flatten()),
+                             "hip_signed_mean": float(torch.nanmean(EH[:, i]) * 1000)},
+             "stop_tick_frac": float(stop_ticks[i]) / max(1.0, float((PH[:, i] < 2).sum())),
+             "contract_truth": {k: [round(float(x), 3) for x in contract.truth[k][i]] for k in ("pot_lo", "pot_hi", "play",
+                                                                                              "drift", "dz", "cpm")},
+             "stop_bits": sorted(STOP_NAMES[b] for b in STOP_NAMES if int(stop_bits_seen[i]) & b)}
+        if SLOP:
+            def per_leg(t, f=float, nd=2):
+                return None if t is None else [round(f(x), nd) for x in t[i]]
+
+            e["slop"] = {"kv": per_leg(slop.kv, nd=0), "ratio": per_leg(slop.ratio, nd=3), "toe_in": per_leg(slop.toe_in),
+                         "home_knee_counts": per_leg(slop.home_counts[1], nd=1),
+                         "sag_hip_deg": per_leg(slop.off[0], lambda x: math.degrees(float(x))),
+                         "sag_knee_deg": per_leg(slop.off[1], lambda x: math.degrees(float(x)))}
+        e.update(GATES.env_flags(e))
+        res_env.append(e)
+    return {"rows": res_env, "trace": tr, "servo_cfg": servo_cfg, "teacher": teacher.cfg, "ground": ground,
+            "toe_drop_netted": toe_drop_m is not None and args.teacher_rule == "from_start",
+            "lowered_mm_p50_max": [round(1000 * float(descent.median()), 1), round(1000 * float(descent.max()), 1)],
+            "wall_s": wall_s, "nan_seen": nan_seen}
 
 
-rand = [e for e in res_env if e["kind"] == "random"]
-cen = [e for e in res_env if e["kind"] == "centre"]
-res = {"what": "P6a2 PR D check: sn3's table rise on the duty robot; P6b PR 1: on SH's field terrain", "servo": args.servo, "servo_cfg": servo_cfg,
-       "set": args.rowset, "verdict": GATES.verdict(rand, res_env, cen),
-       "teacher_rule": args.teacher_rule, "repeats": args.repeats, "rows": res_env, "bands": [b[:2] + b[3:] for b in BANDS],
-       "imported": imported, "env_vars": want, "compose_notes": notes, "front": front, "ground": ground,
-       "seed": args.seed, "num_envs": N, "step_dt": dt, "physics_dt": pdt, "wall_s": wall_s, "nan_seen": nan_seen,
-       "pin_spec": pin_dr.spec, "pin_refused": pin_refused,
-       "slop": {"env": SLOP_ENV, "spec": slop.spec, "centre": {k: v[0] for k, v in SLOP_BANDS.items()}} if SLOP else None,
-       "teacher": teacher.cfg if args.servo in ("priv", "posture_floors") else None,
-       "teacher_toe_drop_netted": toe_drop_m is not None and args.teacher_rule == "from_start",
-       "scenario": {"hover": "sn3_replay.HOVER + hover_d_counts through sn3_wrapper.CountMaps", "rate_m_s": RATE_M_S, "t_end_s": T_END_S, "duty0_s": DUTY0_S,
-                    "bands": SCENARIO,
-                    "terrain": {"sh_env": str(SH_ENV.relative_to(REPO)), "sh_keys": SH_TERRAIN,
-                                "flat_columns_only": True, "coarse": want.get("KRABBY_FIELD_COARSE"),
-                                "coarse_mm_row9": args.coarse_mm, "levels": [LEVEL_LO, LEVEL_HI], "xy_half_m": XY_HALF_M,
-                                "generator": TERRAIN_CFG, "first_place_clear_m": FIRST_PLACE_CLEAR_M,
-                                "descent_clear_m": DESCENT_CLEAR_M, "descent_m_s": DESCENT_M_S,
-                                "post_descent_s": POST_DESCENT_S, "lowered_mm_p50_max": [
-                                    round(1000 * float(descent.median()), 1), round(1000 * float(descent.max()), 1)]}},
-       "pre_lift_cap": args.pre_lift_cap,
-       "pass_numbers": GATES.PASS_NUMBERS}
-(out_dir / "check.json").write_text(json.dumps(res, indent=1))
-sel = sorted(set([i for i, r in enumerate(rows) if r["kind"] != "random"] + list(range(min(32, N)))))
-np.savez_compressed(out_dir / "trace.npz", env_ids=np.array(sel),
-                    **{k: (np.stack(v)[:, 0] if k == "t" else np.stack(v)[:, sel]) for k, v in tr.items()})
-print("VERDICT", json.dumps(res["verdict"], indent=1), "wall", round(wall_s), flush=True)
-env.close()
-app.close()
+# ---------------------------------------------------------------------------------------------- the scoring run
+if __name__ == "__main__":
+    rnd = rise(args.seed)
+    rand = [e for e in rnd["rows"] if e["kind"] == "random"]
+    cen = [e for e in rnd["rows"] if e["kind"] == "centre"]
+    res = {"what": "P6a2 PR D check: sn3's table rise on the duty robot; P6b PR 1: on SH's field terrain", "servo": args.servo, "servo_cfg": rnd["servo_cfg"],
+           "set": args.rowset, "verdict": GATES.verdict(rand, rnd["rows"], cen),
+           "teacher_rule": args.teacher_rule, "repeats": args.repeats, "rows": rnd["rows"], "bands": [b[:2] + b[3:] for b in BANDS],
+           "imported": imported, "env_vars": want, "compose_notes": notes, "front": front, "ground": rnd["ground"],
+           "seed": args.seed, "num_envs": N, "step_dt": dt, "physics_dt": pdt, "wall_s": rnd["wall_s"], "nan_seen": rnd["nan_seen"],
+           "pin_spec": pin_dr.spec, "pin_refused": pin_refused,
+           "slop": {"env": SLOP_ENV, "spec": slop.spec, "centre": {k: v[0] for k, v in SLOP_BANDS.items()}} if SLOP else None,
+           "teacher": rnd["teacher"] if args.servo in ("priv", "posture_floors") else None,
+           "teacher_toe_drop_netted": rnd["toe_drop_netted"],
+           "scenario": {"hover": "sn3_replay.HOVER + hover_d_counts through sn3_wrapper.CountMaps", "rate_m_s": RATE_M_S, "t_end_s": T_END_S, "duty0_s": DUTY0_S,
+                        "bands": SCENARIO,
+                        "terrain": {"sh_env": str(SH_ENV.relative_to(REPO)), "sh_keys": SH_TERRAIN,
+                                    "flat_columns_only": True, "coarse": want.get("KRABBY_FIELD_COARSE"),
+                                    "coarse_mm_row9": args.coarse_mm, "levels": [LEVEL_LO, LEVEL_HI], "xy_half_m": XY_HALF_M,
+                                    "generator": TERRAIN_CFG, "first_place_clear_m": FIRST_PLACE_CLEAR_M,
+                                    "descent_clear_m": DESCENT_CLEAR_M, "descent_m_s": DESCENT_M_S,
+                                    "post_descent_s": POST_DESCENT_S, "lowered_mm_p50_max": rnd["lowered_mm_p50_max"]}},
+           "pre_lift_cap": args.pre_lift_cap,
+           "pass_numbers": GATES.PASS_NUMBERS}
+    (out_dir / "check.json").write_text(json.dumps(res, indent=1))
+    sel = sorted(set([i for i, r in enumerate(ROWS) if r["kind"] != "random"] + list(range(min(32, N)))))
+    np.savez_compressed(out_dir / "trace.npz", env_ids=np.array(sel),
+                        **{k: (np.stack(v)[:, 0] if k == "t" else np.stack(v)[:, sel]) for k, v in rnd["trace"].items()})
+    print("VERDICT", json.dumps(res["verdict"], indent=1), "wall", round(rnd["wall_s"]), flush=True)
+    env.close()
+    app.close()
