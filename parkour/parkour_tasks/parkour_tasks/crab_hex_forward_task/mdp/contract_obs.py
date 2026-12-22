@@ -857,9 +857,11 @@ class ContractSampler:
         push = (~fill) & (self.t > self.last_t) & ~self.last_missed
         if bool(push.any()):
             self.hist[push] = torch.cat([self.hist[push][:, 1:], self.last_frame[push][:, None, :]], 1)
+        # kept through a second observe of the start's tick (it was cleared, and a start whose tick was then missed
+        # was never filled again: the history kept a frame the robot never built)
+        self.filled_last = fill | (self.filled_last & (self.t <= self.last_t))
         self.last_frame = frame
         self.last_t = self.t.clone()
-        self.filled_last = fill.clone()
         self.need_fill[:] = False
         obs = torch.cat([frame, assemble_fields(lay["limits"], raw), assemble_fields(lay["command"][kind], raw),
                          self.hist.reshape(self.num_envs, -1)], -1)

@@ -791,6 +791,27 @@ def test_a_missed_ticks_frame_stays_out_of_the_history():
     assert torch.equal(hist, frames[-1].expand(10, fd)) and not torch.equal(frames[-1], f0)
 
 
+def test_a_second_observe_of_the_starts_tick_keeps_the_refill_for_a_missed_tick():
+    # P6c: the env's walker group and the rise loop's stand input both observe every tick. The second observe of a
+    # start's tick forgot that the tick was a start, so a start whose tick was then missed was never filled again: the
+    # history kept a frame the robot never built
+    s, term = _sampler(n=1, seed=1)
+    _quiet(s)
+    fd = co.frame_dim(C)
+
+    def observe():
+        for _ in range(2):
+            o = s.observe(torch.zeros(1, 3), dtype=torch.float64)[0]
+        return o[:fd], o[fd + 72 + 3:].reshape(10, fd)
+
+    f0, _ = observe()
+    s.miss_left[:] = 1
+    _run(s, term, 1, drive=_hip_drive(term, "FL", lambda t: 0.5 + 0.05 * t), observe=False)
+    assert bool(s.last_missed[0])
+    f1, hist = observe()
+    assert not torch.equal(f0, f1) and torch.equal(hist, f1.expand(10, fd))
+
+
 def test_the_draws_are_private_seeded_and_only_for_the_reset_envs():
     state = torch.get_rng_state()
     a, ta = _sampler(n=6, seed=21)
