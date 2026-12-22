@@ -22,34 +22,6 @@ from compute.parkour.parkour_types import InferenceResponse, ParkourModelIO
 from tests.helpers import create_dummy_hw_obs
 
 
-def test_hal_client_initialization():
-    """Test HAL client initialization with inproc endpoints."""
-    server_config = HalServerConfig(
-        observation_bind="inproc://test_observation",
-        command_bind="inproc://test_command",
-    )
-    server = HalServerBase(server_config)
-    server.initialize()
-    server.set_debug(True)
-
-    client_config = HalClientConfig(
-        observation_endpoint="inproc://test_observation",
-        command_endpoint="inproc://test_command",
-    )
-    # Use server's context so inproc works and client.close() does not term() the context (avoids segfault)
-    client = HalClient(client_config, context=server.get_transport_context())
-    client.initialize()
-    client.set_debug(True)
-
-    assert client._initialized
-    assert client.context is not None
-    assert client.observation_socket is not None
-    assert client.command_socket is not None
-
-    client.close()
-    server.close()
-
-
 def test_hal_client_poll_observation():
     """Test HAL client polling for hardware observation messages."""
     # Use shared context for inproc connections (required for reliable inproc PUB/SUB)

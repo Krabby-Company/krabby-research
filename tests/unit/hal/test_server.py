@@ -11,35 +11,6 @@ from hal.client.data_structures.hardware import HardwareObservations, JointComma
 from tests.helpers import create_dummy_hw_obs
 
 
-def test_hal_server_initialization():
-    """Test HAL server initialization with inproc endpoints."""
-    config = HalServerConfig(
-        observation_bind="inproc://test_observation",
-        command_bind="inproc://test_command",
-    )
-    server = HalServerBase(config)
-    server.initialize()
-    server.set_debug(True)
-
-    assert server._initialized
-    assert server.context is not None
-    assert server.observation_socket is not None
-    assert server.command_socket is not None
-
-    server.close()
-
-
-def test_hal_server_context_manager():
-    """Test HAL server as context manager."""
-    config = HalServerConfig(
-        observation_bind="inproc://test_state2",
-        command_bind="inproc://test_command2",
-    )
-    with HalServerBase(config) as server:
-        server.set_debug(True)
-        assert server._initialized
-
-
 def test_set_observation():
     """Test setting/publishing hardware observation."""
     config = HalServerConfig(

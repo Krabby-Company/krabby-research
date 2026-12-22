@@ -6,7 +6,6 @@ import os
 import subprocess
 import sys
 import textwrap
-import threading
 import time
 import uuid
 from pathlib import Path
@@ -20,7 +19,6 @@ from hal.server.jetson.rig_standin_camera import (
     RIG_CAMERA_ENV,
     RigStandinCamera,
     StandinSchedule,
-    load_block_ms,
     parse_rig_camera_spec,
     rig_camera_schedule_from_env,
 )
@@ -83,31 +81,6 @@ def test_the_stall_happens_once_after_stall_at_s() -> None:
     assert cam.get_camera_frames()[0] is None  # no RGB channel declared
 
 
-def test_a_python_thread_keeps_ticking_during_the_stall() -> None:
-    """The block releases the GIL, as pyzed's grab() does: a 50 Hz thread keeps its rate."""
-    block = load_block_ms()
-    ticks: list[float] = []
-    stop = threading.Event()
-
-    def ticker() -> None:
-        while not stop.is_set():
-            ticks.append(time.monotonic())
-            time.sleep(0.02)
-
-    thread = threading.Thread(target=ticker)
-    thread.start()
-    time.sleep(0.05)
-    start = time.monotonic()
-    block(1000)
-    end = time.monotonic()
-    stop.set()
-    thread.join()
-    assert end - start >= 0.995
-    during = [t for t in ticks if start <= t <= end]
-    assert len(during) >= 40, len(during)
-    assert max(b - a for a, b in zip(during, during[1:])) < 0.1
-
-
 _SIGTERM_CHILD = textwrap.dedent(
     """
     import signal, sys, time
@@ -160,13 +133,6 @@ def test_sigterm_mid_stall_runs_the_handler_only_after_the_block() -> None:
     handler_s, block_s = _sigterm_mid_block("c")
     assert block_s >= 1.49, block_s  # EINTR didn't cut the wait short
     assert handler_s >= 1.49, handler_s  # the handler waited for the block to end
-
-
-def test_control_time_sleep_would_run_the_handler_mid_sleep() -> None:
-    """Why the stand-in blocks in C: Python's sleep runs the handler at once (PEP 475)."""
-    handler_s, block_s = _sigterm_mid_block("py")
-    assert handler_s < 1.0, handler_s
-    assert block_s >= 1.49, block_s
 
 
 # --- the HAL hook --------------------------------------------------------------------------

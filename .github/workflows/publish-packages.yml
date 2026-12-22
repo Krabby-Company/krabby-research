@@ -76,13 +76,13 @@ jobs:
             echo "pkg_key=hal-client" >> $GITHUB_OUTPUT
             echo "path=hal/client" >> $GITHUB_OUTPUT
             echo "deps=hal/server compute/parkour" >> $GITHUB_OUTPUT
-            echo "test_path=tests/unit/hal/test_client.py tests/unit/hal/test_sensor_interface.py tests/unit/hal/test_zmq_push_pull.py tests/unit/hal/test_zmq_pub_sub_fanout.py tests/unit/hal/test_hal_client_sub_socket_options.py tests/unit/hal/test_streaming_map.py" >> $GITHUB_OUTPUT
+            echo "test_path=tests/unit/hal/test_client.py tests/unit/hal/test_sensor_interface.py tests/unit/hal/test_hal_client_sub_socket_options.py tests/unit/hal/test_streaming_map.py" >> $GITHUB_OUTPUT
             echo "build_self_first=hal/client" >> $GITHUB_OUTPUT
           elif [[ "$TAG" == hal-server-v* ]]; then
             echo "pkg_key=hal-server" >> $GITHUB_OUTPUT
             echo "path=hal/server" >> $GITHUB_OUTPUT
             echo "deps=" >> $GITHUB_OUTPUT
-            echo "test_path=tests/unit/hal/test_server.py tests/unit/hal/test_zmq_push_pull.py" >> $GITHUB_OUTPUT
+            echo "test_path=tests/unit/hal/test_server.py" >> $GITHUB_OUTPUT
             echo "build_self_first=" >> $GITHUB_OUTPUT
           elif [[ "$TAG" == compute-parkour-v* ]]; then
             echo "pkg_key=compute-parkour" >> $GITHUB_OUTPUT

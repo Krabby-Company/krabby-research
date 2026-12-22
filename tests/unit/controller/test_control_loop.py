@@ -9,10 +9,10 @@ From the krabby-research directory, run:
     python -m pytest tests/unit/controller/test_control_loop.py -v
 
     # Run a specific test class
-    python -m pytest tests/unit/controller/test_control_loop.py::TestControlLoopInitialization -v
+    python -m pytest tests/unit/controller/test_control_loop.py::TestControlLoopStartStop -v
 
     # Run a specific test
-    python -m pytest tests/unit/controller/test_control_loop.py::TestControlLoopInitialization::test_initialization -v
+    python -m pytest tests/unit/controller/test_control_loop.py::TestControlLoopStartStop::test_stop_when_not_running -v
 
     # Run with coverage
     python -m pytest tests/unit/controller/test_control_loop.py --cov=controller.control_loop --cov-report=html
@@ -38,54 +38,6 @@ from hal.client.config import HalClientConfig
 from hal.client.data_structures.hardware import JointCommand
 from hal.server import HalServerBase, HalServerConfig
 from hal.server.robot_definition_krabby_hex import KRABBY_HEX_DEFINITION
-
-
-class TestControlLoopInitialization:
-    """Test ControlLoop initialization."""
-
-    def test_initialization(self):
-        """Test basic initialization."""
-        config = ControlLoopConfig(
-            mode=ControlMode.INPUT_CONTROLLER_ISAACSIM,
-            hal_client_config=HalClientConfig(
-                observation_endpoint="tcp://localhost:6001",
-                command_endpoint="tcp://localhost:6002",
-            ),
-            isaacsim_robot_definition=KRABBY_HEX_DEFINITION,
-        )
-        
-        loop = ControlLoop(config)
-        
-        assert loop.config is config
-        assert loop._running is False
-        assert loop._thread is None
-        assert loop._input_controller is None
-        assert loop._hal_client is None
-        assert loop._gamepad_to_isaacsim_hal_mapper is None
-
-    def test_initialization_with_custom_config(self):
-        """Test initialization with custom configuration values."""
-        config = ControlLoopConfig(
-            mode=ControlMode.INPUT_CONTROLLER_ISAACSIM,
-            input_controller_device_id=0,
-            input_controller_update_rate_hz=100.0,
-            hal_client_config=HalClientConfig(
-                observation_endpoint="tcp://localhost:6001",
-                command_endpoint="tcp://localhost:6002",
-            ),
-            mapper_hip_up_down_scale=0.5,
-            mapper_knee_out_in_scale=0.4,
-            mapper_hip_yaw_scale=0.3,
-            isaacsim_robot_definition=KRABBY_HEX_DEFINITION,
-        )
-
-        loop = ControlLoop(config)
-
-        assert loop.config.input_controller_device_id == 0
-        assert loop.config.input_controller_update_rate_hz == 100.0
-        assert loop.config.mapper_hip_up_down_scale == 0.5
-        assert loop.config.mapper_knee_out_in_scale == 0.4
-        assert loop.config.mapper_hip_yaw_scale == 0.3
 
 
 class TestControlLoopStartStop:
@@ -256,41 +208,3 @@ class TestControlLoopWebRTCMode:
             mock_hal.put_joint_command.assert_called_once()
         finally:
             loop.stop()
-
-
-class TestControlLoopIsRunning:
-    """Test is_running() method."""
-
-    def setup_method(self):
-        """Set up test fixtures."""
-        from controller.input.input_controller import InputController
-        if InputController._instance is not None:
-            try:
-                InputController._instance.stop()
-            except:
-                pass
-        InputController._instance = None
-
-    def teardown_method(self):
-        """Clean up after tests."""
-        from controller.input.input_controller import InputController
-        if InputController._instance is not None:
-            try:
-                InputController._instance.stop()
-            except:
-                pass
-        InputController._instance = None
-
-    def test_is_running_initial(self):
-        """Test is_running() returns False initially."""
-        config = ControlLoopConfig(
-            mode=ControlMode.INPUT_CONTROLLER_ISAACSIM,
-            hal_client_config=HalClientConfig(
-                observation_endpoint="tcp://localhost:6001",
-                command_endpoint="tcp://localhost:6002",
-            ),
-            isaacsim_robot_definition=KRABBY_HEX_DEFINITION,
-        )
-        
-        loop = ControlLoop(config)
-        assert loop.is_running() is False

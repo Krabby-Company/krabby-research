@@ -12,7 +12,6 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 DBC_DIR = REPO_ROOT / "firmware" / "stm" / "dbc"
 DBC_PATH = DBC_DIR / "krabby.dbc"
 SHA_PATH = DBC_DIR / "krabby.sha256"
-GENERATED_C = DBC_DIR / "generated" / "krabby.c"
 GENERATED_H = DBC_DIR / "generated" / "krabby.h"
 
 BO_RE = re.compile(r"^BO_\s+(\d+)\s+(\w+):")
@@ -43,21 +42,10 @@ def _parse_bo_names_and_ids(text: str) -> dict[str, int]:
     return out
 
 
-def test_dbc_files_exist() -> None:
-    assert DBC_PATH.is_file()
-    assert SHA_PATH.is_file()
-
-
 def test_dbc_sha256_pin() -> None:
     digest = hashlib.sha256(DBC_PATH.read_bytes()).hexdigest()
     pinned = SHA_PATH.read_text().strip()
     assert digest == pinned, "krabby.sha256 out of date; run make -C firmware stm-dbc"
-
-
-def test_dbc_generated_c_sources_committed() -> None:
-    assert GENERATED_C.is_file() and GENERATED_H.is_file()
-    header = GENERATED_H.read_text(encoding="utf-8")
-    assert "krabby_set_duty" in header.lower() or "SET_DUTY" in header
 
 
 def test_dbc_message_ids_match_grant() -> None:

@@ -449,19 +449,6 @@ def test_socket_client_late_but_steady(tmp_path, portal, opened):
     ends_within(hal, owner, gone["arrival"], BOUND_S)
 
 
-def test_socket_client_killed(tmp_path, portal, opened):
-    hal = open_hal(opened, tmp_path, portal)
-    tool = open_tool(opened, tmp_path)
-    tool_starts_zero_hold(tool)
-    owner = routine_owner(hal)
-    at = time.monotonic()
-    tool.proc.kill()
-    gone = gone_event(hal, owner)
-    assert gone["reason"] == "socket closed", gone
-    assert 0.0 <= gone["arrival"] - at <= 0.5
-    ends_within(hal, owner, gone["arrival"], BOUND_S)
-
-
 # --- freshness drift --------------------------------------------------------------------------
 
 

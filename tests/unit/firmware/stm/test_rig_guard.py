@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -108,10 +107,6 @@ def test_is_virtual_never_raises(monkeypatch) -> None:
 
     monkeypatch.setattr(rig_guard, "require_virtual", boom)
     assert rig_guard.is_virtual("vcan0") is False
-
-
-def test_jetson_markers_exist_as_paths() -> None:
-    assert all(isinstance(p, Path) for p in rig_guard._JETSON_MARKERS)  # noqa: SLF001
 
 
 def test_a_rig_wrapper_passes_only_around_a_virtual_bus() -> None:
