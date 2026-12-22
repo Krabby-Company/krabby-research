@@ -84,6 +84,10 @@ Nick 12-18; G4's belly corners measured from the start, Nick 12-20, so each row 
 
 Writes ``check.json`` (per-env rows, the verdict per pass number) and ``trace.npz`` (a per-tick subsample).
 
+``--hold-s`` (P6c PR 1) sets the powered hold at the top (5 s; P6b's long hold is 15 s, P6c also runs 45 and 60 s).
+Each row carries P6b's two rocking measures (:func:`rocking`) and ``hold_reversals_per_s``: how often the commanded
+duties change sign over the powered hold, zeros skipped, summed over the 12 hips and knees and divided by the hold.
+
 ``--pre-lift-cap off`` (P6b) lifts the teacher's 0.05 m cap on ``I_h`` before the first lift-off (to ``h_max_m``).
 
   run under the shared GPU lock: python check_rise.py --out DIR --servo priv --headless
@@ -208,6 +212,7 @@ ap.add_argument("--levels", default=f"0:{TOP_LEVEL_DEFAULT}",
                 help="LO:HI, the rows the random envs' levels are drawn from (P6b PR 1's pilot sets the top)")
 ap.add_argument("--coarse-mm", type=float, default=COARSE_MM_DEFAULT,
                 help="the coarse ground layer's amplitude at row 9 (mm; 0 at row 0; read before Kit)")
+ap.add_argument("--hold-s", type=float, default=T_END_S, help="the powered hold at the top (s)")
 ap.add_argument("--pre-lift-cap", choices=("on", "off"), default="on",
                 help="off: the teacher's I_h may reach h_max_m before the first lift-off (P6b's cap runs)")
 from isaaclab.app import AppLauncher  # noqa: E402
@@ -418,6 +423,7 @@ mount = getattr(term, "knee_mount", lk.DEFAULT_KNEE_MOUNT)
 robot = uw.scene["robot"]
 dt = float(uw.step_dt)
 pdt = float(uw.physics_dt)
+TRACE_S = 5 * dt               # the trace's and the rocking measures' sample time
 A = uw.action_manager.total_action_dim
 qmap = ds.QMap.from_json(Q_JSON, device=dev)
 #: the teacher's servo (``--kp``): the label in every round, and ``--servo priv``'s driver
@@ -617,6 +623,26 @@ def reseed(seed: int) -> None:
 def duties(out: dict) -> tuple:
     """The hip and knee duties of a ``duty_servo`` servo's answer."""
     return out["hip"]["duty"], out["knee"]["duty"]
+
+
+def rocking(roll, pitch, gap, lift_s: float, end_s: float) -> dict:
+    """P6b's two rocking measures for a robot that lifted off at ``lift_s`` and is powered until ``end_s``, from its roll
+    and pitch (deg) and lowest belly corner's gap (in) every ``TRACE_S`` (``2026-12-20_p6b_bands/rock_trace_report.md``,
+    the words above section 1 and "Classes"): **swing**, the pitch peak to peak over the largest 4 s window from 2.5 s
+    after lift-off, and the same over the hold's last 5 s; **a corner back on the table**, the lowest corner within
+    0.15 in of the table and the tilt over 2 deg, both means over the hold's last second."""
+    first = math.ceil(min(lift_s + 2.5, end_s - 1.0) / TRACE_S - 1e-6)
+    last = min(math.ceil((end_s - 0.05) / TRACE_S - 1e-6), len(pitch))
+    window = round(4.0 / TRACE_S)
+
+    def swing(a, b):
+        return float(np.ptp(pitch[a:min(b, last)])) if min(b, last) - a > 3 else 0.0
+
+    end = slice(last - round(1.0 / TRACE_S), last)
+    tilt, corner = max(abs(float(pitch[end].mean())), abs(float(roll[end].mean()))), float(gap[end].mean())
+    return {"swing_deg": max(swing(a, a + window) for a in range(first, max(last - window, first + 1), 2)),
+            "end_swing_deg": swing(last - round(5.0 / TRACE_S), last), "end_tilt_deg": tilt, "end_corner_gap_in": corner,
+            "corner_on_table": corner < 0.15 and tilt > 2.0}
 
 
 def rise(seed: int, driver, hold_s=T_END_S, start_hold_s=0.0) -> dict:
@@ -854,6 +880,9 @@ def rise(seed: int, driver, hold_s=T_END_S, start_hold_s=0.0) -> dict:
     err_h_all, err_k_all = [], []
     tr = {k: [] for k in ("t", "z", "roll", "pitch", "gap_mean", "h_lim", "duty_h", "duty_k", "rod_h", "rod_k", "tgt_h",
                           "tgt_k", "read_h", "read_k", "f_h", "f_k", "load_frac")}
+    rock = []                                                   # roll, pitch, lowest belly corner, every TRACE_S
+    sign_last = torch.zeros((N, 12), device=dev)                # each duty's last sign in the powered hold (0: none yet)
+    reversals = torch.zeros(N, device=dev)
     nan_seen = False
     contract.restart(slice(None))       # the robot's runner starts with the rise: its first build fills the past
     for kt in range(n_N + n_0):
@@ -889,6 +918,9 @@ def rise(seed: int, driver, hold_s=T_END_S, start_hold_s=0.0) -> dict:
         on = active[:, None]
         dh = torch.where(on, dh_raw, torch.zeros_like(dh_raw))
         dk = torch.where(on, dk_raw, torch.zeros_like(dk_raw))
+        sign = torch.where(phase[:, None] == 1, torch.sign(torch.cat([dh, dk], dim=1).float()), torch.zeros_like(sign_last))
+        reversals += (sign * sign_last < 0).sum(dim=1)
+        sign_last = torch.where(sign != 0, sign, sign_last)
         ph_all.append((phase.cpu(), f_h.abs().cpu(), f_k.abs().cpu(), (sat_h & on).cpu(), (sat_k & on).cpu()))
         err_h_all.append(torch.where(on, read_h - term._hip_rod_len, torch.full_like(read_h, float("nan"))).float().cpu())
         err_k_all.append(torch.where(on, read_k - term._knee_rod_len, torch.full_like(read_k, float("nan"))).float().cpu())
@@ -917,6 +949,7 @@ def rise(seed: int, driver, hold_s=T_END_S, start_hold_s=0.0) -> dict:
                                                            gm1[:, None], torch.full_like(gap_min_ph, float("inf"))))
         nan_seen |= not bool(torch.isfinite(robot.data.joint_pos).all())
         if kt % 5 == 0:
+            rock.append(torch.stack([torch.rad2deg(rr), torch.rad2deg(pp), gm1 / IN]).cpu())
             for key, val in (("t", torch.full((1,), t)), ("z", robot.data.root_pos_w[:, 2]), ("roll", rr), ("pitch", pp),
                              ("gap_mean", gmin.mean(dim=1)), ("h_lim", h_lim), ("duty_h", dh), ("duty_k", dk),
                              ("rod_h", term._hip_rod_len), ("rod_k", term._knee_rod_len), ("tgt_h", out["rod_h_tgt"]),
@@ -934,6 +967,7 @@ def rise(seed: int, driver, hold_s=T_END_S, start_hold_s=0.0) -> dict:
     PSH, PSK = (torch.stack([x[j] for x in ph_all]) for j in (3, 4))
     EH, EK = torch.stack(err_h_all), torch.stack(err_k_all)
     PHASES = ("rise", "powered_hold", "duty0")
+    ROCK = torch.stack(rock).double().numpy()                   # (samples, 3, N)
 
     def qs(x):
         x = x[torch.isfinite(x)]
@@ -979,6 +1013,8 @@ def rise(seed: int, driver, hold_s=T_END_S, start_hold_s=0.0) -> dict:
              "longest_unloaded_after_liftoff_s": float(unl_max_lo[i].max()),
              "longest_unloaded_after_liftoff_leg": int(unl_max_lo[i].argmax()),
              "top_load_frac_min": [float(x) for x in top_lf_min[i]],
+             "hold_reversals_per_s": float(reversals[i]) / float(hold[i]),
+             "rocking": None if math.isnan(float(lift_t[i])) else rocking(*ROCK[:, :, i].T, float(lift_t[i]), float(t_end[i])),
              "teacher_i_h_mm": round(1000 * float(teacher.i_h[i]), 1),
              "t_touchdown_s": [None if not math.isfinite(float(x)) else round(float(x), 3) for x in teacher.t_td[i]],
              "f_leg_in": [round(float(x) / IN, 3) for x in f_leg[i]],
@@ -1041,7 +1077,7 @@ def scoring_driver():
 
 if __name__ == "__main__":
     drive, servo_cfg = scoring_driver()
-    rnd = rise(args.seed, drive)
+    rnd = rise(args.seed, drive, hold_s=args.hold_s)
     rand = [e for e in rnd["rows"] if e["kind"] == "random"]
     cen = [e for e in rnd["rows"] if e["kind"] == "centre"]
     res = {"what": "P6a2 PR D check: sn3's table rise on the duty robot; P6b PR 1: on SH's field terrain", "servo": args.servo, "servo_cfg": servo_cfg,
@@ -1053,7 +1089,7 @@ if __name__ == "__main__":
            "slop": {"env": SLOP_ENV, "spec": slop.spec, "centre": {k: v[0] for k, v in SLOP_BANDS.items()}} if SLOP else None,
            "teacher": rnd["teacher"] if args.servo in ("priv", "posture_floors") else None,
            "teacher_toe_drop_netted": rnd["toe_drop_netted"],
-           "scenario": {"hover": "sn3_replay.HOVER + hover_d_counts through sn3_wrapper.CountMaps", "rate_m_s": RATE_M_S, "t_end_s": T_END_S, "duty0_s": DUTY0_S,
+           "scenario": {"hover": "sn3_replay.HOVER + hover_d_counts through sn3_wrapper.CountMaps", "rate_m_s": RATE_M_S, "t_end_s": args.hold_s, "duty0_s": DUTY0_S,
                         "bands": SCENARIO,
                         "terrain": {"sh_env": str(SH_ENV.relative_to(REPO)), "sh_keys": SH_TERRAIN,
                                     "flat_columns_only": True, "coarse": want.get("KRABBY_FIELD_COARSE"),
@@ -1068,6 +1104,11 @@ if __name__ == "__main__":
     np.savez_compressed(out_dir / "trace.npz", env_ids=np.array(sel),
                         **{k: (np.stack(v)[:, 0] if k == "t" else np.stack(v)[:, sel]) for k, v in rnd["trace"].items()})
     print("VERDICT", json.dumps(res["verdict"], indent=1), "wall", round(rnd["wall_s"]), flush=True)
+    rocked = [(e["env"], e["rocking"]) for e in rand if e["rocking"]]
+    print(f"ROCKING, {len(rocked)} lifted random robots, {args.hold_s:g} s hold: largest swing "
+          f"{max((m['swing_deg'] for _, m in rocked), default=0.0):.1f} deg; over 5 deg "
+          f"{[i for i, m in rocked if m['swing_deg'] > 5.0]}; a corner back on the table "
+          f"{[i for i, m in rocked if m['corner_on_table']]}", flush=True)
     print("NICK'S BAR, this seed alone (it allows 9 falls over three seeds)", json.dumps(res["bar"]), flush=True)
     env.close()
     app.close()
