@@ -135,16 +135,6 @@ def test_isaac_pattern_never_matches_a_tp_tool(L):
 
 
 # ============================================================================== gen
-def test_gen_is_byte_stable_and_check_is_clean(P, tspec):
-    a = P.gen_files(tspec, "R18")
-    b = P.gen_files(tspec, "R18")
-    assert a == b
-    P.gen(tspec, "R18")
-    assert P.gen(tspec, "R18", check=True) == []
-    (tspec.run_dir("R18") / "envs/s1.env").write_text("KRABBY_X=1\n")
-    assert any("s1.env" in x for x in P.gen(tspec, "R18", check=True))
-
-
 def test_gen_rewrites_atomically_and_keeps_the_mode(P, tspec):
     """A running queue's jobs read the generated files: gen replaces a changed file through a same-dir temp file and
     os.replace (no partial file, no temp left behind) and keeps the file's mode; an unchanged file is not touched."""
@@ -153,6 +143,7 @@ def test_gen_rewrites_atomically_and_keeps_the_mode(P, tspec):
     f, g = rd / "envs/s1.env", rd / "envs/p2a.env"
     want = f.read_text()
     f.write_text("KRABBY_X=1\n")
+    assert any("s1.env" in x for x in P.gen(tspec, "R18", check=True))
     os.chmod(f, 0o640)
     ino_g, mt_g = g.stat().st_ino, g.stat().st_mtime_ns
     P.gen(tspec, "R18")

@@ -84,13 +84,6 @@ def _args(**kw):
 
 
 # ============================================================================== layout
-def test_layout_no_package_marker_no_bytecode_no_forbidden_names():
-    assert not list(CD.rglob("__init__.py"))
-    assert not list(CD.rglob("__pycache__")) and not list(CD.rglob("*.pyc"))
-    for bad in ("cells", "stress_read", "run_sweep", "tp_lib"):
-        assert not (SCRIPTS / f"{bad}.py").exists()
-
-
 def test_paths_resolve_to_this_worktree(mods):
     RL = mods.RL
     assert RL.W == REPO
@@ -1023,6 +1016,7 @@ def _full_stamp(L, row, root, **kw):
 # ============================================================================== names
 def test_ct_layout_no_tracked_log_or_checkpoint(gl):
     assert not list(CD.rglob("*.pt")) and not list(CD.rglob("__init__.py"))
+    assert not list(CD.rglob("__pycache__")) and not list(CD.rglob("*.pyc"))
     r = subprocess.run(["git", "-C", str(REPO), "ls-files", "--", str(CD)], capture_output=True, text=True)
     if r.returncode != 0:
         pytest.skip("no git here")

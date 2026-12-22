@@ -1048,21 +1048,6 @@ CLOSING = {"status": "match", "stale": False, "stamp_time": 200.0}
     ({}, None, True),
 ], ids=lambda v: repr(v)[:40])
 def test_the_closing_flag_is_true_unless_a_fresh_match(monkeypatch, tmp_path, closing, newest, flag):
-    fills = {}
-    if newest is not None:
-        d = _stamp_dir(tmp_path, "grid", newest)
-        fills[cid("T15", 0.1)] = S(rec(True, stamps={"suite": str(d), "field_light": str(d)}))
-    monkeypatch.setattr(SR, "nominal_refs", lambda base, es: [])
-    monkeypatch.setattr(SR, "closing_record", lambda: closing)
-    table = SR.term_table(make_reads(fills))
-    assert table["closing_flag"] is flag and table["closing"] == closing
-
-
-@pytest.mark.parametrize("closing, newest, flag", [
-    (None, None, True), (CLOSING, 100.0, False), ({**CLOSING, "status": "mismatch"}, 100.0, True),
-    ({**CLOSING, "stale": True}, 100.0, True), (CLOSING, 250.0, True),
-], ids=["no closing", "fresh match", "mismatch", "stale as recorded", "stale against the grid"])
-def test_every_row_of_the_table_carries_the_closing_flag(monkeypatch, tmp_path, closing, newest, flag):
     """CHARTER 3.5: a closing flag marks EVERY cell -- unread rows, report-only rows and ROBUST rows included."""
     fills = {}
     if newest is not None:
@@ -1072,7 +1057,7 @@ def test_every_row_of_the_table_carries_the_closing_flag(monkeypatch, tmp_path, 
     monkeypatch.setattr(SR, "nominal_refs", lambda base, es: [])
     monkeypatch.setattr(SR, "closing_record", lambda: closing)
     table = SR.term_table(make_reads(fills))
-    assert table["closing_flag"] is flag and len(table["rows"]) == 19
+    assert table["closing_flag"] is flag and table["closing"] == closing and len(table["rows"]) == 19
     assert [r["closing_flag"] for r in table["rows"]] == [flag] * 19                    # the same bool on every row
     assert {r["term"] for r in table["rows"]} == set(T)                                 # ... report-only terms included
     json.loads(json.dumps(table["rows"], default=str))                                  # and it serialises with the row

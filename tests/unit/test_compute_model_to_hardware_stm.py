@@ -18,29 +18,14 @@ def _response(action: np.ndarray | torch.Tensor) -> InferenceResponse:
 
 
 class TestModelToHardwareStm:
-    def test_stm_clamps_actions_to_unit_duty(self):
-        raw = np.array([2.0, -3.0, 0.5] + [0.0] * 15, dtype=np.float32)
-        mapper = ParkourLocomotionToHWMapper(KRABBY_HEX_DEFINITION, stm=True)
-        cmd = mapper.map(_response(raw), observation_timestamp_ns=0)
-        d = cmd.to_positions_dict()
+    @pytest.mark.parametrize("kwargs, raw, want", [
+        ({"stm": True}, [2.0, -3.0, 0.5], [1.0, -1.0, 0.5]),
+        ({"stm": False}, [2.0, -3.0, 0.5], [2.0, -3.0, 0.5]),
+        ({}, [5.0], [5.0]),
+    ], ids=["stm clamps to unit duty", "non-stm passes through", "stm defaults to off"])
+    def test_only_stm_clamps_actions_to_unit_duty(self, kwargs, raw, want):
+        action = np.array(raw + [0.0] * (18 - len(raw)), dtype=np.float32)
+        mapper = ParkourLocomotionToHWMapper(KRABBY_HEX_DEFINITION, **kwargs)
+        d = mapper.map(_response(action), observation_timestamp_ns=0).to_positions_dict()
         names = KRABBY_HEX_DEFINITION.get_joint_names()
-        assert d[names[0]] == pytest.approx(1.0)
-        assert d[names[1]] == pytest.approx(-1.0)
-        assert d[names[2]] == pytest.approx(0.5)
-
-    def test_non_stm_passes_through_unclamped(self):
-        raw = np.array([2.0, -3.0, 0.5] + [0.0] * 15, dtype=np.float32)
-        mapper = ParkourLocomotionToHWMapper(KRABBY_HEX_DEFINITION, stm=False)
-        cmd = mapper.map(_response(raw), observation_timestamp_ns=0)
-        d = cmd.to_positions_dict()
-        names = KRABBY_HEX_DEFINITION.get_joint_names()
-        assert d[names[0]] == pytest.approx(2.0)
-        assert d[names[1]] == pytest.approx(-3.0)
-        assert d[names[2]] == pytest.approx(0.5)
-
-    def test_stm_default_flag_is_false(self):
-        mapper = ParkourLocomotionToHWMapper(KRABBY_HEX_DEFINITION)
-        raw = np.array([5.0] + [0.0] * 17, dtype=np.float32)
-        cmd = mapper.map(_response(raw), observation_timestamp_ns=0)
-        first = KRABBY_HEX_DEFINITION.get_joint_names()[0]
-        assert cmd.to_positions_dict()[first] == pytest.approx(5.0)
+        assert [d[n] for n in names[: len(want)]] == pytest.approx(want)

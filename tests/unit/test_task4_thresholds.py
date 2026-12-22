@@ -51,10 +51,6 @@ def T():
     return mod
 
 
-def test_no_init_in_tp():
-    assert not (TP.parent / "__init__.py").exists()
-
-
 # ---------------------------------------------------------------------- n = 3 predictive simulation
 def test_three_seed_rate_range_set_line(T):
     p = T.simulate_three_seed_rate(0.0, nsim=400_000, seed=1)

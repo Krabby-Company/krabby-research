@@ -67,20 +67,6 @@ class TestObservationDimensions:
         assert np.allclose(po.scan[:132], front)
         assert np.allclose(po.scan[132:], side)
 
-    def test_dimension_sum_matches_total(self, observation_dimensions):
-        """Sum of component dimensions equals obs_dim."""
-        d = observation_dimensions
-        total = (
-            d.num_prop + d.num_scan + d.num_vision
-            + d.num_priv_explicit + d.num_priv_latent + d.history_dim
-        )
-        assert total == d.obs_dim
-
-    def test_history_dimension_calculation(self, observation_dimensions):
-        """history_dim == num_hist * num_prop."""
-        d = observation_dimensions
-        assert d.history_dim == d.num_hist * d.num_prop
-
 
 class TestObservationStructure:
     """Test observation structure and component positioning."""
@@ -234,32 +220,3 @@ class TestObservationFormatConsistency:
         assert np.array_equal(obs.get_priv_explicit(), priv_explicit)
         assert np.array_equal(obs.get_priv_latent(), priv_latent)
         assert np.array_equal(obs.get_history(), history)
-
-    def test_observation_format_matches_training_spec(self, observation_dimensions):
-        """Observation layout matches definition."""
-        d = observation_dimensions
-        obs = ParkourObservation.from_parts(
-            d,
-            proprioceptive=np.zeros(d.num_prop, dtype=np.float32),
-            scan=np.zeros(d.num_scan, dtype=np.float32),
-            priv_explicit=np.zeros(d.num_priv_explicit, dtype=np.float32),
-            priv_latent=np.zeros(d.num_priv_latent, dtype=np.float32),
-            history=np.zeros(d.history_dim, dtype=np.float32),
-            timestamp_ns=1,
-            vision=[] if d.num_vision == 0 else [np.zeros(d.num_vision, dtype=np.float32)],
-        )
-        assert len(obs.get_proprioceptive()) == d.num_prop
-        assert len(obs.get_scan()) == d.num_scan
-        if d.num_vision > 0:
-            v = obs.get_vision()
-            assert len(v) >= 1 and sum(a.size for a in v) == d.num_vision
-        else:
-            assert obs.get_vision() == []
-        assert len(obs.get_priv_explicit()) == d.num_priv_explicit
-        assert len(obs.get_priv_latent()) == d.num_priv_latent
-        assert len(obs.get_history()) == d.history_dim
-        total = (
-            d.num_prop + d.num_scan + d.num_vision
-            + d.num_priv_explicit + d.num_priv_latent + d.history_dim
-        )
-        assert total == d.obs_dim

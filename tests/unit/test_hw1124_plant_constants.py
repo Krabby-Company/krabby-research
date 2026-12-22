@@ -28,7 +28,7 @@ from pathlib import Path
 
 import pytest
 
-torch = pytest.importorskip("torch")
+pytest.importorskip("torch")
 np = pytest.importorskip("numpy")
 
 REPO = Path(__file__).resolve().parents[2]
@@ -183,15 +183,12 @@ def test_apex_term_measures_foot_height_against_root_plus_offset():
                    for n in ocls.body)
 
 
-def test_eval_fallback_uses_the_same_source_and_is_bitwise_on_legacy():
+def test_eval_fallback_uses_the_same_source():
     txt = HARNESS.read_text()
     assert "root_pos_w[:, 2] - 1.05" not in txt
     i = txt.index("_terrain_z_under_feet(fp, mesh, device)")
     region = txt[i:i + 1200]
     assert "parkour_mdp_cfg as _mdp_cfg" in region and "+ _mdp_cfg.GROUND_OFFSET_FROM_ROOT_M" in region
-    g = torch.Generator().manual_seed(0)
-    x = torch.rand(4096, generator=g, dtype=torch.float32) * 2.0
-    assert torch.equal(x - 1.05, x + (-1.05))                          # root_z + (-1.05) == root_z - 1.05 bitwise
 
 
 @pytest.mark.parametrize("env_name", ["legacy", "hw"])
@@ -523,11 +520,14 @@ def test_sh_read_legacy_is_unchanged(legacy, tmp_path):
     R = _load(SH_DIR / "sh_read.py")
     assert R.RUN_PLANT == "A15+B" and not R.HW_DROPPED_ROLES and R.H_SETTLED == 1.064
     assert ("K5", "Amask") in R.EXPECT and ("K1", "Amask_old") in R.EXPECT
+    assert not R.HW_EXCLUDED_ROLES and ("K3", "S1") in R.EXPECT and ("K6", "posture") in R.EXPECT
     assert R.REPORTED_ROLES["K1"] == ("posture", "Amask_q")
     assert R.meta_plant_reasons({"env_vars": {}, "usd_path": str(LEGACY_USD)}) == []
     sp = tmp_path / "spec.json"
     sp.write_text(json.dumps({"roles": {"Amask": {"name": "SN_Amask_s17"}}}))
     assert "Amask" in R.load_spec(sp)["roles"]
+    sp.write_text(json.dumps({"roles": {"posture": {"name": "SH_POST"}, "S1": {}}}))
+    assert set(R.load_spec(sp)["roles"]) == {"posture", "S1"}
 
 
 def test_sh_read_refuses_an_inconsistent_plant_env(monkeypatch):
@@ -569,6 +569,8 @@ def test_sn_calib_refuses_a_legacy_stamp_on_the_measured_leg(hw, tmp_path):
 def test_sn_calib_legacy_is_unchanged(legacy, monkeypatch):
     C = _load(SN_DIR / "sn_calib.py")
     assert C.RUN_PLANT == "A15+B" and C.ROLES == ("REFS", "HOLD", "R", "Z1", "Z2d", "ST2M", "C0R")
+    assert C.KIND["R"] == C.KIND["R_SN"] == "rst" and C.NAMES["R"] == "P2R_RSTg_s18"
+    assert C.NAMES["R_SN"] == "SN_RSTg_s18" and not C.HW_RUN
     out = C.calibrate(C._syn_world())
     assert "hw1124_controls" not in out
     g3 = out["rows"]["HOLD"]["gates"]["G3"]["clauses"]

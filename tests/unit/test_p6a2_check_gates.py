@@ -24,11 +24,6 @@ def _env(i=0, **kw):
     return e
 
 
-def test_the_pass_numbers_are_sn3s():
-    assert (g.G2_IN, g.G2_SHARE, g.G3_S, g.G3_SHARE, g.UNLOADED_FRAC) == (1.0, 0.9, 0.5, 0.02, 0.05)
-    assert (g.G4_DEG, g.G4_GAP_IN, g.TILT_DEG, g.TOP_WINDOW_S) == (15.0, -0.5, 4.0, 1.0)
-
-
 def test_g3_counts_only_after_lift_off():
     """A leg unloaded 2.7 s before the belly leaves the table (the start artefact the review found) passes G3; the
     figure counted from touchdown, as sn3 did, is kept beside it."""

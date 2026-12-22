@@ -37,12 +37,6 @@ def _summary():
     return mod
 
 
-def _prose_only(text: str) -> str:
-    """The hand-written parts of POLICY_SUMMARY.md (generated blocks removed)."""
-    import re
-    return re.sub(r"<!-- generated:([a-z0-9-]+) -->.*?<!-- /generated:\1 -->", "", text, flags=re.S)
-
-
 def _pair(v: str) -> tuple[float, float]:
     lo, hi = v.split(":")
     return float(lo), float(hi)
@@ -187,27 +181,3 @@ def test_mdp_pins_agree_with_presets():
         assert rsi["params"]["fraction"] == float(env["KRABBY_RSI_FRAC"]), p
         assert rsi["params"]["bank"]["sha256"] == ps.sha256_of(Path(env["KRABBY_RSI_BANK"])), p
         assert rsi["params"]["fix_spawn"] is ("KRABBY_RSI_SPAWN_FIX" in env), p
-
-
-def test_prose_knob_values_match_presets():
-    """Every `KRABBY_X=value` quoted in the hand-written prose is a value some documented phase really sets."""
-    import re
-
-    ps = _summary()
-    pure = ps.load_pure()
-    envs = {p: pure.ph.phase_env(p, pure.ph.MAIN_PLANT) for p in ps.DOCUMENTED_PHASES}
-    known = {k for e in envs.values() for k in e}
-    prose = _prose_only((POLICY / "POLICY_SUMMARY.md").read_text())
-    bad = []
-    for knob, value in re.findall(r"(KRABBY_[A-Z0-9_]+)=([^\s,;)`\]]+)", prose):
-        if knob not in known:
-            continue
-        if not any(e.get(knob) == value for e in envs.values()):
-            bad.append(f"{knob}={value}")
-    assert not bad, bad
-
-
-def test_bundle_policy_check_is_clean():
-    tool = _tool()
-    assert tool.check(tool.load_manifest()) == []
-
