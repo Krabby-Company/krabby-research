@@ -27,7 +27,8 @@ the log's own duty and VREF (3.3 mA/mV, as training sets it), and writes ``g1_ve
 statistic (a pulse's count change, mean reading and breakaway; a stroke's mid-stroke speed and running reading) the
 log's value, the ensemble's p5 / p50 / p95, the log's percentile and pass (inside p5..p95). A count is read as the
 board reports it, a whole number from an unknown start phase. ``--bands LABEL=PATH`` (repeatable) runs it on another
-``duty_actuator.py`` too, for a side-by-side table. Logs validate; nothing is fitted.
+``duty_actuator.py`` too, for a side-by-side table. Logs validate; nothing is fitted. The inputs can mark a leg a known
+exception (never a pass) and an entry shown but not judged (neither inside nor a failure), each with its reason.
 
 Examples (from the repo root, any Python with torch, cantools and matplotlib)::
 
@@ -535,7 +536,7 @@ def verdict_row(log: str, item: str, stat: str, unit: str, value: float, ensembl
                 exception: str | None = None) -> dict:
     """One G1 row: the log's value against the ensemble's p5 / p50 / p95 (pass: inside p5..p95), its percentile (the
     share of robots below it, ties counted half) and the shares strictly below and at or below it. ``exception``: a
-    known exception's reason, from the inputs; it never makes a row pass, it is reported beside it."""
+    known exception's reason, from the inputs: the row never passes, inside or not; it is reported beside the others."""
     import torch  # noqa: PLC0415
 
     e = torch.as_tensor(ensemble, dtype=torch.float64).reshape(-1)
@@ -544,16 +545,19 @@ def verdict_row(log: str, item: str, stat: str, unit: str, value: float, ensembl
     q = [math.inf if v >= 1e11 else round(v, 4) for v in q]
     below, ties = float((e < value).sum()), float((e == value).sum())
     share = lambda k: round(100.0 * k / e.numel(), 1)  # noqa: E731
+    inside = bool(q[0] <= value <= q[2])
     return {"log": log, "item": item, "statistic": stat, "unit": unit, "log_value": round(float(value), 4),
             "p5": q[0], "p50": q[1], "p95": q[2], "percentile": share(below + 0.5 * ties),
-            "share_below": share(below), "share_at_or_below": share(below + ties), "pass": bool(q[0] <= value <= q[2]),
+            "share_below": share(below), "share_at_or_below": share(below + ties), "inside": inside,
+            "pass": inside and exception is None,
             "robots_never": int((~torch.isfinite(e)).sum()), "note": note, "exception": exception}
 
 
 def g1_entry(da, entry: dict, n: int = G1_ROBOTS, seed: int = G1_SEED) -> list[dict]:
     """G1's rows for one log entry (``g1_inputs.json``'s shape): its pulses' count change, mean current and
     breakaway, and its stroke legs' mid-stroke speed, running current and breakaway, each against ``n`` robots drawn
-    by the training sampler for the entry's motor, driven by the log's own duty at its own VREF."""
+    by the training sampler for the entry's motor, driven by the log's own duty at its own VREF. An entry with a
+    ``not_judged`` reason has its rows shown only: ``pass`` None, neither inside nor a failure."""
     import torch  # noqa: PLC0415
 
     typ = G1_TYPE[entry["motor"]]
@@ -650,7 +654,8 @@ def g1_entry(da, entry: dict, n: int = G1_ROBOTS, seed: int = G1_SEED) -> list[d
                 model[~moved.any(dim=0)] = math.inf
                 rows.append(verdict_row(entry["name"], name, "breakaway (first count sample moved)", "s", b, model,
                                         "on the log's own count samples (20 Hz); inf: never moved"))
-    return rows
+    why = entry.get("not_judged")
+    return [dict(r, not_judged=why, **({"pass": None} if why else {})) for r in rows]
 
 
 def g1(inputs: dict, bands: dict, n: int = G1_ROBOTS, seed: int = G1_SEED) -> dict:
@@ -691,27 +696,36 @@ def g1_markdown(result: dict, labels: list, doc: dict | None = None) -> str:
             r = result[lb][i]
             tie = f" ({r['share_below']:g} below, {r['share_at_or_below']:g} at or below)" \
                 if r["share_below"] < r["share_at_or_below"] else ""
+            where = "inside" if r["inside"] else "outside"
             cells += [f"{r['p5']:g} / {r['p50']:g} / {r['p95']:g}", f"{r['percentile']:g}{tie}",
-                      "pass" if r["pass"] else ("outside: known exception" if r.get("exception") else "**FAIL**")]
+                      "shown, not judged" if r["not_judged"] else f"known exception ({where})" if r["exception"] else
+                      "pass" if r["pass"] else "**FAIL**"]
         lines.append("| " + " | ".join(cells) + " |")
     for lb in labels:
         lines.append(f"\n{lb}: {g1_summary(result[lb])}.")
     known = [r for r in first if r.get("exception")]
     if known:
-        lines += ["", "Known exceptions (outside, reported, never counted as a pass):"]
+        lines += ["", "Known exceptions (reported, never counted as a pass, inside or not):"]
         lines += [f"- {r['log']}, {r['item']}, {r['statistic']}: {r['exception']}" for r in known]
+    shown = {r["log"]: r["not_judged"] for r in first if r["not_judged"]}
+    if shown:
+        lines += ["", "Shown, not judged (counted neither inside nor outside):"]
+        lines += [f"- {log}: {why}" for log, why in shown.items()]
     return "\n".join(lines) + "\n"
 
 
 def g1_summary(rows: list) -> str:
-    """'N of M inside', then the rows outside: known exceptions apart from failures."""
-    inside = sum(r["pass"] for r in rows)
-    known = sum(1 for r in rows if not r["pass"] and r.get("exception"))
-    fails = len(rows) - inside - known
-    out = f"{inside} of {len(rows)} inside p5..p95"
+    """'N of M inside', M the judged rows; then the known exceptions (never inside), the failures and, apart from them
+    all, the rows shown but not judged."""
+    judged = [r for r in rows if not r["not_judged"]]
+    known = sum(1 for r in judged if r["exception"])
+    inside = sum(1 for r in judged if r["pass"] and not r["exception"])
+    fails = len(judged) - inside - known
+    out = f"{inside} of {len(judged)} inside p5..p95"
     if known:
         out += f", {known} known exception{'s' if known > 1 else ''}"
-    return out + (f", {fails} outside" if fails else "")
+    out += f", {fails} outside" if fails else ""
+    return out + (f"; {len(rows) - len(judged)} more shown, not judged" if len(judged) < len(rows) else "")
 
 
 # ------------------------------------------------------------------------------------------------ a synthetic log

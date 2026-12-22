@@ -81,11 +81,18 @@ def stroke_legs(name: str) -> list[dict]:
 
 
 #: G1's one known exception (Nick 12-21, "undo the knee, keep the yaw"): run 14's + leg at 200 mV stays in the verdict,
-#: outside, never counted as a pass.
+#: never counted as a pass, also now that it lands inside (Nick 12-22).
 SEEK_200MV_EXCEPTION = (
     "Nick 12-21: the stroke ran at its current limit ({peak} mA peak against 0.66 A nominal at 200 mV; P3a-RESULTS: "
     "'At 200 mV the current limit slowed it'; 261-262 counts/s at 300 and 1000 mV). The law has no current-limited "
-    "speed, and training draws knee VREFs from 1000 to 3000 mV; the YH8's speed band was not widened for it")
+    "speed, and training draws knee VREFs from 1000 to 3000 mV; the YH8's speed band was not widened for it. With the "
+    "YH8's idle current drawn up to 0.9 A (Nick 12-22) it lands inside only because some drawn knees can't move at a "
+    "0.66 A limit and count as 0 counts/s, not because the model matches the log: it stays an exception")
+#: The yaw pulses are shown, not judged (Nick 12-22).
+YAW_NOT_JUDGED = (
+    "Nick 12-22: the yaw's true current limit in the 12-17 pulses isn't known. The board read 0.62-0.99 A at a nominal "
+    "0.33 A (99.7 mV), on the pin its limiter trips on, so the replay can't be given the right limit. P3d compares the "
+    "reading with the limit at 100 mV and higher")
 
 
 def seek_legs() -> list[dict]:
@@ -179,6 +186,7 @@ def build() -> dict:
     e["pulses"] = [{"t0": t0, "t1": t1, "duty": d, "telemetry": "20 Hz"} for t0, t1, d in dr.pulses(
         [tuple(x) for x in s["duty"]])]
     e["note"] = "the count ran against the duty's sign (P3d's question); G1 compares magnitudes"
+    e["not_judged"] = YAW_NOT_JUDGED
     entries.append(e)
     # --- P3a sitting 1: the commissioning pulses (the routine's 20 Hz traces) ---------------------------------------
     for name, src, motor, feedback, joint, run, only in (
