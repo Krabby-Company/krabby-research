@@ -318,3 +318,4 @@ def test_cli_stamp_writes_json(P, tmp_path):
     assert result["summary"]["n"] == 2
     assert "steps_per_s" in result["still_clauses"]
     assert result["z2"]["n"] == 2
+    assert result["z2"]["window"] == "steady"  # a key only the z2 summary has

@@ -501,6 +501,13 @@ def test_committed_omni_manifest_parses():
         "slow__omni", "light__omni", "ring__omni", "curriculum__omni", "suite__omni",
         "side22_25__omni",
     }
+    # The only check that load_manifest reads a row's `env:` block.
+    assert by_id["light__omni"].env_vars == {
+        "KRABBY_FLAT_TERRAIN_MODE": "light",
+        "KRABBY_FLAT_TERRAIN_FLAT_FRAC": "0.0",
+        "KRABBY_FLAT_TERRAIN_GEOM": "ring",
+        "KRABBY_FLAT_TERRAIN_DIFF": "0.05:0.2",
+    }
 
     # Not in the compile snapshot: the frame, the episode length, the ellipse / turn-rate the holds are legal under, and
     # the spawn pin. curriculum__omni carries no ellipse / ang_vel_max of its own: both come from the file-level blocks.
