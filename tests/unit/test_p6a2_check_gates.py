@@ -24,6 +24,16 @@ def _env(i=0, **kw):
     return e
 
 
+def test_g2_needs_nine_random_draws_in_ten_within_an_inch_of_the_drawn_rise():
+    """Too short and too far both count, exactly 1 in is within, and a centre draw doesn't count either way."""
+    assert [_env(rise_err_in=x)["G2_ok"] for x in (-1.01, -1.0, 1.0, 1.01)] == [False, True, True, False]
+    centre = [_env(100, kind="centre", rise_err_in=-5.0)]
+    for bad, ok in ((10, True), (11, False)):
+        rand = [_env(i, rise_err_in=-1.01 if i < bad else -0.3) for i in range(100)]
+        g2 = g.verdict(rand, rand + centre, centre)["G2"]
+        assert (g2["share_within_1in"], g2["pass"]) == (1 - bad / 100, ok)
+
+
 def test_g3_counts_only_after_lift_off():
     """A leg unloaded 2.7 s before the belly leaves the table (the start artefact the review found) passes G3; the
     figure counted from touchdown, as sn3 did, is kept beside it."""
