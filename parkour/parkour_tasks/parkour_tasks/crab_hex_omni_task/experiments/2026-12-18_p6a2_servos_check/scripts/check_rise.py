@@ -60,6 +60,8 @@ read from ``ContractSampler.evaluate()``: the contract's delayed 20 Hz board fra
 privileged servo uses them). ``--teacher-rule`` picks how the teacher brings in the floor offsets
 (``duty_servo.TEACHER_RULES``: ``from_start`` by default, Nick 12-19; ``sn3``, the touchdown ramp, for the record's
 earlier runs).
+``--rods contract`` (P6c PR 1's gain test) gives the privileged servo the contract's delayed rods in place of the true
+ones, everything else the same.
 ``--repeats K`` runs the centre, the mount and every corner K times (their verdicts' noise: the contract's own draws,
 board phase and noise, differ between copies).
 
@@ -199,6 +201,8 @@ ap.add_argument("--slop-env", default=None, help="with --slop, a control run: VA
                 "band_table.SLOP_ENV (unnamed knobs off; fixed values are the controlled envs' centre)")
 ap.add_argument("--n-random", type=int, default=256)
 ap.add_argument("--kp", type=float, default=None, help="priv: kp (1/s); default duty_servo.PRIV_KP_PER_S")
+ap.add_argument("--rods", choices=("true", "contract"), default="true",
+                help="priv: the rods it reads, the true ones or the contract's (P6c PR 1's gain test)")
 ap.add_argument("--cl-gain", type=float, default=None, help="the teacher's tilt gain per goal tick, a control run's; "
                 "default the rule's own (duty_servo: from_start 0.05, sn3 0.3)")
 ap.add_argument("--cl-kp", type=float, default=None, help="the teacher's proportional tilt term (m per m), a control "
@@ -1051,7 +1055,10 @@ def rise(seed: int, driver, hold_s=T_END_S, start_hold_s=0.0) -> dict:
 def scoring_driver():
     """``--servo``'s driver for :func:`rise`, and its settings for ``check.json``."""
     if args.servo == "priv":
-        return (lambda obs, s: s["label"]), {"kp_per_s": SERVO.kp, "force_ff": SERVO.force_ff}
+        cfg = {"kp_per_s": SERVO.kp, "force_ff": SERVO.force_ff, "rods": args.rods}
+        if args.rods == "contract":
+            return (lambda obs, s: s["priv"](s["read_h"], s["read_k"])), cfg
+        return (lambda obs, s: s["label"]), cfg
 
     def posture(servo):
         return lambda obs, s: duties(servo.duty(s["heights"] if args.servo == "posture_floors" else s["h_lim"],
