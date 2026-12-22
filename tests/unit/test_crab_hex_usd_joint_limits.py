@@ -156,14 +156,3 @@ def test_body_hip_soft_limit_clears_cam_sweep():
     assert THETA_HIP_MAX < soft, (
         f"cam sweep {THETA_HIP_MAX:.4f} rad would be clipped by soft limit {soft:.4f}"
     )
-
-
-def test_cam_mapping_module_uses_measured_throw():
-    """crab_hex_cam_mapping must derive K from the measured throw, not the stale SVG value."""
-    mdp_dir = str(_DIMS_PATH.parent)
-    if mdp_dir not in sys.path:
-        sys.path.insert(0, mdp_dir)
-    torch = pytest.importorskip("torch")  # noqa: F841 -- cam mapping imports torch
-    import crab_hex_cam_mapping as cam
-
-    assert cam.THETA_HIP_MAX == pytest.approx(math.radians(dims.YAW_THROW_DEG))

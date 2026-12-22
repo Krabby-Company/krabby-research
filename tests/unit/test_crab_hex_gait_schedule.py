@@ -144,21 +144,15 @@ def test_delta_yaw_channel_compiled_when_present():
 
 
 def test_committed_v2_manifest_parses_with_plan_f_probes():
-    """The shipped scenarios_v2.yaml must load, including the PLAN F turn/speed probes
-    (turn_walk_v1 exercises the yaw-probe fields end-to-end)."""
+    """The shipped scenarios_v2.yaml must load, and its PLAN F turn probe must be a yaw probe. Its
+    holds are pinned by ``test_legacy_rows_compile_byte_identically``."""
     manifest = (
         SCRIPTS_DIR.parent / "experiments" / "eval" / "scenarios_v2.yaml"
     )
     scenarios, defaults = S.load_manifest(manifest)
     by_id = {s.id: s for s in scenarios}
-    assert {"flat_walk_forward_v2", "flat_walk_slow_v2", "turn_walk_v1",
-            "flat_walk_speed_v1"} <= set(by_id)
     turn = by_id["turn_walk_v1"]
     assert turn.yaw_mode == "delta_yaw_inject" and turn.probe == "yaw"
-    deltas = [h.delta_yaw for h in turn.schedule]
-    assert deltas == [None, 0.4, -0.4, 0.8]
-    speed = by_id["flat_walk_speed_v1"]
-    assert [h.vx for h in speed.schedule] == [0.35, 0.45, 0.55]
 
 
 def test_episode_shorter_than_schedule_is_rejected():
@@ -200,35 +194,6 @@ def test_load_manifest_rejects_bad_version(tmp_path):
     path.write_text(json.dumps({"manifest_version": 3, "scenarios": []}))
     with pytest.raises(S.ManifestError, match="manifest_version"):
         S.load_manifest(path)
-
-
-def test_committed_side_manifest_parses():
-    """The shipped scenarios_side.yaml (sideways-formation campaign) must load: slow__side holds
-    the stand-first band along the travel axis (vx), 100 episodes, no env block (frozen shape),
-    and step__side carries exactly the four light-shallow-terrain knobs."""
-    manifest = (
-        SCRIPTS_DIR.parents[1]
-        / "crab_hex_sideways_task"
-        / "experiments"
-        / "eval"
-        / "scenarios_side.yaml"
-    )
-    scenarios, defaults = S.load_manifest(manifest)
-    by_id = {s.id: s for s in scenarios}
-    assert {"slow__side", "step__side", "flat_walk_slow_side"} <= set(by_id)
-    slow = by_id["slow__side"]
-    assert slow.task == "Isaac-Crab-Hex-Side-Walk-v0"
-    assert [h.vx for h in slow.schedule] == [0.0, 0.25, 0.35]
-    assert slow.episodes == 100
-    assert slow.env_vars == {}
-    S.validate_scenario(slow)
-    step = by_id["step__side"]
-    assert set(step.env_vars) == {
-        "KRABBY_FLAT_TERRAIN_MODE",
-        "KRABBY_FLAT_TERRAIN_FLAT_FRAC",
-        "KRABBY_FLAT_TERRAIN_GEOM",
-        "KRABBY_FLAT_TERRAIN_DIFF",
-    }
 
 
 def test_load_manifest_rejects_duplicate_ids(tmp_path):
@@ -517,12 +482,12 @@ def test_world_episode_shorter_than_schedule_is_rejected():
 
 
 def test_committed_omni_manifest_parses():
-    """The shipped scenarios_omni.yaml: three world rows, 8 holds (6 x 8 s + the two turn holds
-    `turn_l90`/`turn_r90` x 12 s -- step-16 review decision, 2026-09-17), the ring env on
-    light__omni only, and every validator rule satisfied as committed. Plus the Part A6
-    curriculum-chain telemetry row `curriculum__omni` (10 holds, 2026-09-18) and the per-category
-    suites `suite__omni` (plan D1, 2026-09-21) and `side22_25__omni` (the side-speed bisection
-    campaign's gate row, side-speed-bisection.md plan step 3, 2026-09-28)."""
+    """The shipped scenarios_omni.yaml loads (``load_manifest`` runs every validator rule) and holds
+    exactly these rows: the three legacy world rows, the curriculum-chain telemetry row (Part A6,
+    2026-09-18), and the per-category suites `suite__omni` (plan D1, 2026-09-21) and
+    `side22_25__omni` (the side-speed bisection campaign's gate row, 2026-09-28). The holds of the
+    four schedule rows are pinned by ``test_legacy_rows_compile_byte_identically``; a suite row is
+    not in that snapshot, so its content is checked here."""
     manifest = (
         SCRIPTS_DIR.parents[1]
         / "crab_hex_omni_task"
@@ -537,93 +502,14 @@ def test_committed_omni_manifest_parses():
         "side22_25__omni",
     }
 
-    slow = by_id["slow__omni"]
-    assert slow.task == "Isaac-Crab-Hex-Omni-Walk-Play-v0"
-    assert slow.command_frame == "world"
-    assert slow.episodes == 100 and slow.episode_length_s == 80.0
-    assert slow.env_vars == {}  # frozen shape: no env block on the canary
-    assert slow.get_speed_ellipse() == (0.35, 0.25, 0.25)
-    assert slow.ang_vel_max == 0.3
-    assert slow.spawn_yaw == "first_face" and slow.spawn_yaw_rad() == pytest.approx(0.0)
-    assert [h.label for h in slow.schedule] == [
-        "stand", "fwd", "lat_l", "diag", "back", "turn_l90", "turn_r90", "move_turn"
-    ]
-    expected_hold_s = [8.0, 8.0, 8.0, 8.0, 8.0, 12.0, 12.0, 8.0]  # turn_l90/turn_r90 are 12 s
-    assert [h.hold_s for h in slow.schedule] == expected_hold_s
-    assert [h.speed for h in slow.schedule] == [0.0, 0.25, 0.22, 0.25, 0.22, 0.0, 0.0, 0.22]
-    dirs = [0.0, 0.0, HALF_PI, math.pi / 4, math.pi, 0.0, 0.0, 0.0]
-    faces = [0.0, 0.0, 0.0, 0.0, 0.0, HALF_PI, 0.0, HALF_PI]
-    assert [h.dir for h in slow.schedule] == pytest.approx(dirs, abs=1e-6)
-    assert [h.face for h in slow.schedule] == pytest.approx(faces, abs=1e-6)
-    # move_turn travels along world +x while facing +y == a lateral command in the body frame.
-    move_turn = slow.schedule[-1]
-    assert S.wrap_to_pi(move_turn.dir - move_turn.face) == pytest.approx(-HALF_PI, abs=1e-6)
-
-    # Every row in the manifest must validate, whatever the set of rows becomes.
-    for sc in scenarios:
-        S.validate_scenario(sc)
-    # curriculum__omni carries a different (longer) schedule, so the "every row is byte-identical
-    # to slow__omni" check applies only to the three legacy rows (frozen shape, header note above).
-    for sc in (by_id["slow__omni"], by_id["light__omni"], by_id["ring__omni"]):
-        assert [h.as_world() for h in sc.schedule] == [h.as_world() for h in slow.schedule]
-        assert [h.hold_s for h in sc.schedule] == expected_hold_s
-    assert by_id["light__omni"].env_vars == {
-        "KRABBY_FLAT_TERRAIN_MODE": "light",
-        "KRABBY_FLAT_TERRAIN_FLAT_FRAC": "0.0",
-        "KRABBY_FLAT_TERRAIN_GEOM": "ring",
-        "KRABBY_FLAT_TERRAIN_DIFF": "0.05:0.2",
-    }
-    assert by_id["ring__omni"].env_vars == {}
-    assert by_id["ring__omni"].task == "Isaac-Crab-Hex-Omni-Walk-Play-v0"
-
-    # Part A6: curriculum__omni -- the curriculum-chain telemetry canary. Prefix-ordered by
-    # enabling stage (c1 stand/fwd, c2 lat_l/lat_r/back, c3 turn_l90/turn_r90, c4
-    # move_turn/move_turn_r, c5 diag); WATCH only, scoring stays on slow__omni (decision 5).
-    curriculum = by_id["curriculum__omni"]
-    assert curriculum.task == "Isaac-Crab-Hex-Omni-Walk-Play-v0"
-    assert curriculum.role == "teacher"
-    assert curriculum.terrain_label == "flat"
-    assert curriculum.command_frame == "world"
-    assert curriculum.episodes == 100 and curriculum.episode_length_s == 92.0
-    assert curriculum.env_seed == 1
-    assert curriculum.env_vars == {}  # flat terrain, same convention as slow__omni
-    # The row carries no speed_ellipse/ang_vel_max of its own: both are inherited from the
-    # file-level blocks, and the hold speeds below are only legal under these two.
-    assert curriculum.get_speed_ellipse() == (0.35, 0.25, 0.25)
-    assert curriculum.ang_vel_max == 0.3
-    assert curriculum.spawn_yaw == "first_face" and curriculum.spawn_yaw_rad() == pytest.approx(0.0)
-    assert [h.label for h in curriculum.schedule] == [
-        "stand", "fwd", "lat_l", "lat_r", "back", "turn_l90", "turn_r90",
-        "move_turn", "move_turn_r", "diag",
-    ]
-    expected_curr_hold_s = [8.0, 8.0, 8.0, 8.0, 8.0, 12.0, 12.0, 8.0, 8.0, 8.0]
-    assert [h.hold_s for h in curriculum.schedule] == expected_curr_hold_s
-    # 8 holds x 8 s + 2 turn holds x 12 s = 88 s schedule + the 1.5 s prologue = 89.5 s.
-    assert curriculum.schedule_duration_s == pytest.approx(88.0)
-    assert curriculum.total_duration_s == pytest.approx(89.5)
-    curr_speeds = [0.0, 0.25, 0.22, 0.22, 0.22, 0.0, 0.0, 0.22, 0.22, 0.25]
-    assert [h.speed for h in curriculum.schedule] == pytest.approx(curr_speeds)
-    curr_dirs = [0.0, 0.0, HALF_PI, -HALF_PI, math.pi, 0.0, 0.0, 0.0, 0.0, math.pi / 4]
-    curr_faces = [0.0, 0.0, 0.0, 0.0, 0.0, HALF_PI, 0.0, HALF_PI, 0.0, 0.0]
-    assert [h.dir for h in curriculum.schedule] == pytest.approx(curr_dirs, abs=1e-6)
-    assert [h.face for h in curriculum.schedule] == pytest.approx(curr_faces, abs=1e-6)
-    # stand/fwd/lat_l/back/turn_l90/turn_r90/move_turn/diag are copied VERBATIM from slow__omni.
-    slow_by_label = {h.label: h for h in slow.schedule}
-    shared = {"stand": 0, "fwd": 1, "lat_l": 2, "back": 4, "turn_l90": 5, "turn_r90": 6,
-              "move_turn": 7, "diag": 9}
-    for label, curr_idx in shared.items():
-        assert curriculum.schedule[curr_idx].as_world() == pytest.approx(
-            slow_by_label[label].as_world(), abs=1e-9
-        )
-        # VERBATIM includes the duration: pinned against slow__omni's own, so the two rows
-        # cannot de-sync if slow__omni's 12-s turn holds are ever retuned.
-        assert curriculum.schedule[curr_idx].hold_s == slow_by_label[label].hold_s
-    # lat_r / move_turn_r are new holds (not present in slow__omni at all): lat_r is lat_l
-    # mirrored; move_turn_r is move_turn's RIGHT-HANDED counterpart -- it travels world +x while
-    # turning back to face 0, NOT a reflection to face -pi/2 (which would be a 180-degree swing
-    # off move_turn and would fail the 8-s turn-feasibility rule).
-    assert curriculum.schedule[3].as_world() == pytest.approx((0.22, -HALF_PI, 0.0), abs=1e-6)
-    assert curriculum.schedule[8].as_world() == pytest.approx((0.22, 0.0, 0.0), abs=1e-6)
+    # Not in the compile snapshot: the frame, the episode length, the ellipse / turn-rate the holds are legal under, and
+    # the spawn pin. curriculum__omni carries no ellipse / ang_vel_max of its own: both come from the file-level blocks.
+    for row, episode_length_s in (("slow__omni", 80.0), ("curriculum__omni", 92.0)):
+        sc = by_id[row]
+        assert sc.command_frame == "world" and sc.episode_length_s == episode_length_s, row
+        assert sc.get_speed_ellipse() == (0.35, 0.25, 0.25) and sc.ang_vel_max == 0.3, row
+        assert sc.spawn_yaw == "first_face" and sc.spawn_yaw_rad() == pytest.approx(0.0), row
+    assert by_id["curriculum__omni"].env_seed == 1
 
     # Plan D1 (2026-09-21): suite__omni -- ten waves, one category hold per wave, settle first.
     suite = by_id["suite__omni"]
@@ -654,6 +540,7 @@ def test_committed_omni_manifest_parses():
         [0.0, 0.0, HALF_PI, -HALF_PI, math.pi, math.pi / 4, 0.0, 0.0, 0.0, 0.0], abs=1e-6)
     assert [h.face for h in holds] == pytest.approx(
         [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, HALF_PI, -HALF_PI, HALF_PI, -HALF_PI], abs=1e-6)
+    slow_by_label = {h.label: h for h in by_id["slow__omni"].schedule}
     # Every hold whose command is the legacy one keeps the legacy label AND command; turn_r90 and
     # move_turn_r are the two new meanings (a right turn from face 0 / the mirror of move_turn).
     for h in holds:

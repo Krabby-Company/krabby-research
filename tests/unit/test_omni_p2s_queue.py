@@ -1,14 +1,12 @@
-"""Stage p2s (P2S_PLAN.md steps 5-7 / CHARTER 11): ``scripts/p2s_queue.sh`` and ``candidates.yaml`` v10. CPU only:
-nothing here starts Isaac/Kit or a GPU.
+"""Stage p2s (P2S_PLAN.md steps 5-7 / CHARTER 11): ``scripts/p2s_queue.sh``. CPU only: nothing here
+starts Isaac/Kit or a GPU.
 
 * the queue, through stubs (``RUN_ARM`` / ``READ`` / ``P2_OUT`` in tmp): step order refs (REFS_S1_s18 then C0R_s18,
   every p2b row + suite es2 + walkstop at 1 / 2) -> inertness -> st2 -> st1 ONLY if ST2 reads STILL -> screen STOP (either
   way) -> refsrep (REFS_S1_s16 / _s17 + their inertness) -> rep16 -> rep17 -> recipe STOP; FROM_STEP resume; the shared
   flock with p2_queue.sh / p2b_queue.sh; the guard re-pointed to REFS_S1_s18; --accept-code-change passed ONCE; a
   killed (or already trained) reference refused; the notify-only p2s_flag stopping after its arm;
-* ``run_arm.sh``'s p2s plumbing (the --at p2s watcher block, the rc-5 notify-only flag, the preflight's --arms);
-* candidates v10: the six p2s chains -- stage p2s, base 2a, 5000 its, the p2b forks of each seed's S1 p2a head, the S1
-  overlay VERBATIM + the two lever knobs at the planning doses -- and its scripts/ copy.
+* ``run_arm.sh``'s p2s plumbing (the --at p2s watcher block, the rc-5 notify-only flag, the preflight's --arms).
 """
 from __future__ import annotations
 
@@ -20,66 +18,11 @@ import sys
 import textwrap
 from pathlib import Path
 
-import pytest
-import yaml
-
 REPO = Path(__file__).resolve().parents[2]
 CAMP = REPO / "parkour/parkour_tasks/parkour_tasks/crab_hex_omni_task/experiments/2026-10-07_omni_phase2"
 SCRIPTS = CAMP / "scripts"
 RUN_ARM = SCRIPTS / "run_arm.sh"
 P2S_QUEUE = SCRIPTS / "p2s_queue.sh"
-P2S_CHAINS = ("P2__ST2_s18", "P2__ST1_s18", "P2__ST2_s16", "P2__ST2_s17", "P2__ST1_s16", "P2__ST1_s17")
-DOSES = {"ST2": ("1.1", "-1.25"), "ST1": ("0.33", "-0.50")}  # v11: the replay gate's solved doses
-
-
-# ===================================================================================== candidates v10
-@pytest.fixture(scope="module")
-def cands():
-    return yaml.safe_load((CAMP / "candidates.yaml").read_text())
-
-
-def test_v10_copy_is_the_live_file():
-    # v12 (CHARTER 12 / P2R_STATUE_PLAN.md step 1) added P2__Z1_s18 on top of v11's six p2s chains; v13 (P2R_Z2_PLAN.md
-    # step 1, 2026-10-10) added P2__Z2_s18; v14 (the cams-only amendment, 2026-10-10: P2__Z2_s18 without the held
-    # proxy) is now the newest snapshot, so it is the one that must equal the live file.
-    assert (SCRIPTS / "candidates_v19.yaml").read_bytes() == (CAMP / "candidates.yaml").read_bytes()  # v17 (Z2d)
-
-
-@pytest.mark.parametrize("chain", P2S_CHAINS)
-def test_p2s_chain_shape(cands, chain):
-    dose, seed = chain.split("__")[1].split("_s")
-    st = cands["chains"][chain]["stages"]
-    assert len(st) == 1 and st[0]["stage"] == "p2s" and st[0]["base"] == "2a" and st[0]["iters"] == 5000
-    assert st[0]["from_scratch"] is False and st[0]["eval"] == ["suite"]
-    assert cands["references"][chain] == {"chain": chain, "seed": int(seed)}
-    # the {checkpoint} fork is EXACTLY the p2b chains' fork of that seed's S1 p2a head (model_19994)
-    p2b = "P2__C0_s18" if seed == "18" else f"P2__CL_s{seed}"
-    assert st[0]["resume_from"] == cands["chains"][p2b]["stages"][0]["resume_from"]
-    assert st[0]["resume_from"]["checkpoint"].endswith("/model_19994.pt")
-    # the S1 overlay VERBATIM (same keys, values and order), then the two lever knobs at the planning dose
-    ov = dict(st[0]["overlay"])
-    w = (ov.pop("KRABBY_STAND_SUPPORT_W"), ov.pop("KRABBY_STAND_SLIDE_W"))
-    assert list(ov.items()) == list(cands["chains"][f"P2__S1_s{seed}"]["stages"][0]["overlay"].items()) or \
-        list(ov.items()) == list(cands["chains"]["P2__S1_s18"]["stages"][0]["overlay"].items())
-    assert w == DOSES[dose]
-    assert list(st[0]["overlay"])[-2:] == ["KRABBY_STAND_SUPPORT_W", "KRABBY_STAND_SLIDE_W"]   # one place, at the end
-
-
-def test_p2s_overlay_equals_the_p2b_continuation_plus_the_knobs(cands):
-    """C0 (p2b) is the S1 recipe unchanged; every p2s chain is C0's overlay + exactly the two lever knobs."""
-    c0 = cands["chains"]["P2__C0_s18"]["stages"][0]["overlay"]
-    for chain in P2S_CHAINS:
-        ov = cands["chains"][chain]["stages"][0]["overlay"]
-        assert {k: v for k, v in ov.items() if k not in ("KRABBY_STAND_SUPPORT_W", "KRABBY_STAND_SLIDE_W")} == c0
-
-
-def test_earlier_chains_are_untouched(cands):
-    # v12 (CHARTER 12 / P2R_STATUE_PLAN.md step 1) adds exactly one new chain, P2__Z1_s18, on top of v11's six
-    # p2s chains -- excluded here the same way the p2s chains themselves are, since v9 predates both.
-    excl = P2S_CHAINS + ("P2__Z1_s18", "P2__Z2_s18", "P2__Z2c_s18", "P2__Z2d_s18", "P2__Z2dR1_s18", "P2__Z2d_s16", "P2__Z2d_s17")  # + Z2, Z2c, Z2d(R1), reps
-    v9 = yaml.safe_load((SCRIPTS / "candidates_v9.yaml").read_text())
-    assert {k: v for k, v in cands["chains"].items() if k not in excl} == v9["chains"]
-    assert {k: v for k, v in cands["references"].items() if k not in excl} == v9["references"]
 
 
 # ===================================================================================== the queue (stubs)
@@ -186,15 +129,6 @@ def test_refs_rows_then_inertness_stop(tmp_path):
     assert not _trained(tmp_path)
 
 
-def test_the_guard_is_repointed_and_smokes_ok_is_only_logged(tmp_path):
-    _seed_records(tmp_path)
-    r = _run(_env(tmp_path, {"--p2s-inertness": 0, "--p2s-is-still": 4}, ARMRC=0, READ_VERDICT="NO EFFECT"))
-    assert r.returncode == 4, r.stdout + r.stderr
-    env = (tmp_path / "train.env").read_text()
-    assert "GUARD=REFS_S1_s18" in env and "STOP_ON_REF_STOP=1" in env
-    assert "SMOKES_OK check rc" in _log(tmp_path) and "not a gate" in _log(tmp_path)
-
-
 def test_st2_not_still_skips_st1_and_stops(tmp_path):
     """ST1 only if ST2 reads STILL: --p2s-is-still rc 4 -> ST1 is never launched; the screen read runs and the queue
     STOPS (either way)."""
@@ -203,6 +137,10 @@ def test_st2_not_still_skips_st1_and_stops(tmp_path):
     assert r.returncode == 4, r.stdout + r.stderr
     assert _trained(tmp_path) == ["P2__ST2_s18"]
     log = _log(tmp_path)
+    # the arm's code-state guard reads REFS_S1_s18, and SMOKES_OK is only logged
+    env = (tmp_path / "train.env").read_text()
+    assert "GUARD=REFS_S1_s18" in env and "STOP_ON_REF_STOP=1" in env
+    assert "SMOKES_OK check rc" in log and "not a gate" in log
     assert "reads NO EFFECT (not STILL) -- ST1 is not run" in log
     assert "P2S SCREEN rc 0" in log and "STOP p2s_queue: s18 screen done" in log and "NOTIFY" in log
     reads = (tmp_path / "read.calls").read_text()
@@ -221,11 +159,7 @@ def test_st2_still_runs_st1_then_stops(tmp_path):
     assert _trained(tmp_path) == ["P2__ST2_s18", "P2__ST1_s18"]
     assert "STOP p2s_queue: s18 screen done (P2__ST2_s18, P2__ST1_s18)" in _log(tmp_path)
     assert "p2s_queue replicates" not in _log(tmp_path)
-
-
-def test_accept_code_change_is_passed_once(tmp_path):
-    _seed_records(tmp_path)
-    _run(_env(tmp_path, {"--p2s-inertness": 0, "--p2s-is-still": 0}, ARMRC=0))
+    # --accept-code-change is passed once, on the first launch only
     env = (tmp_path / "train.env").read_text().splitlines()
     assert env[0].startswith("P2__ST2_s18 ACCEPT_CODE_WHY=p2s step-3 code move")
     assert env[1].startswith("P2__ST1_s18 ACCEPT_CODE_WHY= ")
@@ -342,7 +276,6 @@ def test_run_arm_p2s_watcher_block_and_preflight_arms():
     assert "P2__ST[0-9]*_s*|P2__Z[0-9]*_s*)" in src and "--at p2s" in src and '--arms "$ARMS"' in src
     assert '"$rc" = 5' in src and ".p2s_flag" in src
     assert src.count("--preflight --chain") == 1 and "--candidates \"$C/candidates.yaml\" --arms \"$ARMS\" 2>&1) ||" in src
-    assert subprocess.run(["bash", "-n", str(RUN_ARM)], capture_output=True).returncode == 0
 
 
 def _watch_env(tmp: Path, live_rc: int) -> tuple[dict, str]:

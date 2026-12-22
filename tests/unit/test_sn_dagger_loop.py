@@ -447,7 +447,7 @@ def test_entry_import_is_torch_free():
         import importlib.util, sys
         s = importlib.util.spec_from_file_location("_x", {str(ENTRY)!r})
         m = importlib.util.module_from_spec(s); sys.dont_write_bytecode = True; s.loader.exec_module(m)
-        bad = [k for k in ("torch", "numpy", "yaml", "isaaclab", "_sn_dagger_core") if k in sys.modules]
+        bad = [k for k in ("torch", "numpy", "yaml", "isaaclab", "_sn_dagger_core", "_sn_restance") if k in sys.modules]
         print("BAD", bad); sys.exit(1 if bad else 0)
         """)
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120,

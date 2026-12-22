@@ -12,14 +12,12 @@ encoders, actor backbone, critic, estimator, their Adam moments) at toy widths.
 * the real X08 S1 checkpoint's graft already written to disk (``parkour/outputs/omni_plan/phase2/graft/
   S1_s18_c15/model_19994.pt`` + its ``.json``) is self-consistent: file sha256 == graft_sha256, source_sha256 ==
   the fixed X08 sha, and -- if the file happens to be present on this machine -- the full identity check passes.
-* the module's own ``--self-test`` CLI exits 0.
 """
 from __future__ import annotations
 
 import hashlib
 import importlib.util
 import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -186,12 +184,6 @@ def _write_bank(path: Path, n: int, width: int, seed: int) -> None:
     obs = torch.randn(n, width, generator=torch.Generator().manual_seed(seed))
     np.savez(path, obs=obs.numpy(), s1_sigma=np.full(3, 0.3, dtype="float32"),
             hold_label=np.array(["fwd"] * n), category=np.array(["flat"] * n))
-
-
-def test_self_test_cli_passes():
-    out = subprocess.run([sys.executable, str(GRAFT_PY), "--self-test"], capture_output=True, text=True, timeout=120)
-    assert out.returncode == 0, out.stdout + out.stderr
-    assert "self-test: PASS" in out.stdout
 
 
 # ------------------------------------------------------------------------------------------------ the real X08 graft

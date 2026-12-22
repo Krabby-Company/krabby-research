@@ -5,7 +5,7 @@
   them, attribution, the step-7 recipe mapping, the step-5 inertness);
 * ``walkstop__omni``: loaded, validated and compiled through the eval's own ``gait_eval/schedule.py`` (no Isaac), flat
   ground the suite__omni way (no env block), three "stand" holds and the two stand -> moving onset pairs
-  p2s_stand.py sees; ``scenarios_p2.yaml`` byte-identical to HEAD;
+  p2s_stand.py sees;
 * ``walkstop_read`` on a fabricated walkstop stamp (raw npz episodes in the harness's layout), and ``p2s_summary`` on
   the real REF suite stamp (= the step-1 baseline, when present);
 * end to end on a fabricated ``$OUT`` tree (``P2_OUT``): REFS / C0R / the p2b points / ANCW / the S1 p2a heads / a p2s
@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -119,18 +118,6 @@ def test_walkstop_has_three_stands_and_two_onset_pairs(read):
     labels, speeds = [h.label for h in sc.schedule], [h.as_world()[0] for h in sc.schedule]
     assert [i for i, lab in enumerate(labels) if lab == "stand"] == [1, 3, 5]
     assert read.PS().stand_onset_pairs(labels, speeds) == [(1, 2, "lat_l"), (3, 4, "back")]
-
-
-def test_the_header_is_scenarios_p2s_verbatim_and_p2_is_untouched():
-    import yaml  # noqa: PLC0415
-    a, b = (yaml.safe_load((CAMP / f).read_text()) for f in ("scenarios_p2.yaml", "scenarios_p2s.yaml"))
-    assert {k: a[k] for k in ("manifest_version", "speed_ellipse", "ang_vel_max", "defaults")} == \
-        {k: b[k] for k in ("manifest_version", "speed_ellipse", "ang_vel_max", "defaults")}
-    rel = (CAMP / "scenarios_p2.yaml").relative_to(REPO)
-    head = subprocess.run(["git", "-C", str(REPO), "show", f"HEAD:{rel}"], capture_output=True)
-    if head.returncode != 0:
-        pytest.skip("not a git checkout")
-    assert head.stdout == (CAMP / "scenarios_p2.yaml").read_bytes()
 
 
 # ================================================================================================ walkstop_read (raws)

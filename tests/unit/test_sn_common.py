@@ -2,7 +2,8 @@
 
 Pinned here:
 
-* the module is torch-free at import (map risk L6), R is loaded by path only on first use;
+* R is loaded by path only on first use (that importing the module loads neither torch nor R is checked through the
+  trainer's entry, ``test_sn_dagger_loop.py::test_entry_import_is_torch_free``);
 * R's D3 constants: the exact string round-trips, differ from ``RestanceParams()`` / ``"default"`` (map T4), and
   ``r_label`` is ``restance_target`` with them, bitwise, on raw / own-estimate / masked obs alike;
 * the run_meta field names equal ``sn_calib``'s head-validity contract, ENV4 / the env var names equal ``p2_read``'s;
@@ -21,8 +22,6 @@ import copy
 import importlib
 import importlib.util
 import json
-import os
-import subprocess
 import sys
 import types
 from pathlib import Path
@@ -130,17 +129,6 @@ def harness_obs(obs: torch.Tensor, est) -> torch.Tensor:
 
 
 # ===================================================================================== import hygiene (L6)
-def test_import_is_torch_free():
-    code = (f"import importlib.util, sys\n"
-            f"s = importlib.util.spec_from_file_location('_x', {str(COMMON)!r})\n"
-            f"m = importlib.util.module_from_spec(s); sys.dont_write_bytecode = True; s.loader.exec_module(m)\n"
-            f"assert m.RESTANCE_D3\n"
-            f"bad = [k for k in ('torch', 'numpy', '_sn_restance', 'isaaclab') if k in sys.modules]\n"
-            f"print('BAD', bad)\n"
-            f"sys.exit(1 if bad else 0)\n")
-    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120,
-                       env={**os.environ, "CUDA_VISIBLE_DEVICES": ""})
-    assert r.returncode == 0, r.stdout + r.stderr
 
 
 def test_paths_and_restance_module_is_the_launchers(SN):

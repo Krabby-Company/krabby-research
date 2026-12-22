@@ -176,55 +176,33 @@ def test_classify_fall_travel_frame_swaps_axis_label(M):
     assert rec["cls"] == "roll"
 
 
-def test_classify_fall_category_pit_tip(M):
-    ep = _episode(THETA_RAMP, terrain_z_tip=-0.5)  # far below the flat (0.0) neighbours
-    rec = M.classify_fall(ep, HOLD_LABELS)
-    assert rec["cat"] == "pit (tip-side foot)"
-    assert rec["pit_tip"] is True
-
-
-def test_classify_fall_category_block_tip(M):
-    ep = _episode(THETA_RAMP, terrain_z_tip=+0.5)
-    rec = M.classify_fall(ep, HOLD_LABELS)
-    assert rec["cat"] == "tip-side foot on/at block"
-    assert rec["blk_tip"] is True
-
-
-def test_classify_fall_category_leg_strike(M):
-    ep = _episode(THETA_RAMP, leg_force_hot=(0, 300.0))  # column 0 = FL_Femur, well over the 200 N floor
-    rec = M.classify_fall(ep, HOLD_LABELS)
-    assert rec["cat"] == "leg strike (femur/tibia>200N)"
-    assert rec["leg_max_n"] == pytest.approx(300.0)
-
-
-def test_classify_fall_category_leg_strike_ignores_hip_links(M):
+@pytest.mark.parametrize("kw, cat, fields", [
+    # the tip-side foot far below / above the flat (0.0) neighbours
+    pytest.param({"terrain_z_tip": -0.5}, "pit (tip-side foot)", {"pit_tip": True}, id="pit_tip"),
+    pytest.param({"terrain_z_tip": +0.5}, "tip-side foot on/at block", {"blk_tip": True}, id="block_tip"),
+    # column 0 = FL_Femur, well over the 200 N floor
+    pytest.param({"leg_force_hot": (0, 300.0)}, "leg strike (femur/tibia>200N)", {"leg_max_n": pytest.approx(300.0)},
+                 id="leg_strike"),
     # a Hip link (index 1 = FL_Hip) spiking past 200 N must NOT trigger leg strike
-    ep = _episode(THETA_RAMP, leg_force_hot=(1, 300.0))
-    rec = M.classify_fall(ep, HOLD_LABELS)
-    assert rec["cat"] == "no feature (all feet flat 1.5s)"
-
-
-def test_classify_fall_category_trailing_feature(M):
-    ep = _episode(THETA_RAMP, terrain_z_other=0.15)  # a block under ONE trailing foot, not the tip
-    rec = M.classify_fall(ep, HOLD_LABELS)
-    assert rec["cat"] == "feature under trailing feet"
-    assert rec["pit_tip"] is False and rec["blk_tip"] is False
-    assert rec["blk_any"] is True
-
-
-def test_classify_fall_category_no_feature(M):
-    rec = M.classify_fall(_episode(THETA_RAMP), HOLD_LABELS)
-    assert rec["cat"] == "no feature (all feet flat 1.5s)"
+    pytest.param({"leg_force_hot": (1, 300.0)}, "no feature (all feet flat 1.5s)", {}, id="hip_link_is_no_strike"),
+    # a block under ONE trailing foot, not the tip
+    pytest.param({"terrain_z_other": 0.15}, "feature under trailing feet",
+                 {"pit_tip": False, "blk_tip": False, "blk_any": True}, id="trailing_feature"),
+    pytest.param({}, "no feature (all feet flat 1.5s)", {}, id="no_feature"),
+])
+def test_classify_fall_category(M, kw, cat, fields):
+    rec = M.classify_fall(_episode(THETA_RAMP, **kw), HOLD_LABELS)
+    assert rec["cat"] == cat
+    for key, want in fields.items():
+        assert (rec[key] is want) if isinstance(want, bool) else (rec[key] == want), key
 
 
 def test_classify_fall_leg_link_names_reorders_the_mask(M):
     """Passing a leg_link_names whose column 0 is a Hip link (instead of the default's Femur) must change which
-    column the leg-strike check reads."""
+    column the leg-strike check reads (the default order is ``test_classify_fall_category[leg_strike]``)."""
     reordered = ["FL_Hip"] + M.DEFAULT_LEG_LINK_NAMES[1:]
     ep = _episode(THETA_RAMP, leg_force_hot=(0, 300.0))
-    rec_default = M.classify_fall(ep, HOLD_LABELS)
     rec_reordered = M.classify_fall(ep, HOLD_LABELS, leg_link_names=reordered)
-    assert rec_default["cat"] == "leg strike (femur/tibia>200N)"
     assert rec_reordered["cat"] == "no feature (all feet flat 1.5s)"
 
 

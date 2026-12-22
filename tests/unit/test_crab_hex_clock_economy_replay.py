@@ -345,13 +345,18 @@ def _fake_scored(category: str, hold_idx: int, p: dict) -> dict:
     return {"env_index": 0, "category": category, "hold": category, "hold_idx": hold_idx, "p": p}
 
 
+def _econ(**weights) -> "m.Economy":
+    """Clock held at (1, 1) and every other weight 0 except ``weights``."""
+    zero = dict.fromkeys(("track_lin_w", "track_ang_w", "l1_w", "progress_w", "yaw_progress_w", "facing_w",
+                          "facing_turn_w", "air_w", "cross_w", "action_rate_w", "orient_w", "lin_vel_z_w",
+                          "foot_idle_w", "excess_feet_w", "delta_torque_w"), 0.0)
+    return m.Economy(**{**zero, "clock": (1.0, 1.0), "combine": "sum", **weights})
+
+
 def test_rg1_reports_instead_of_dividing_when_a_degenerate_total_is_not_positive():
     """Audit item 11: RG1's ratio is undefined (reported, not divided) when a degenerate's total
     is <= 0."""
-    econ = m.Economy(track_lin_w=1.0, track_ang_w=0.0, l1_w=-1.0, clock=(1.0, 1.0), combine="sum",
-                     progress_w=0, yaw_progress_w=0, facing_w=0, facing_turn_w=0, air_w=0,
-                     cross_w=0, action_rate_w=0, orient_w=0, lin_vel_z_w=0, foot_idle_w=0,
-                     excess_feet_w=0, delta_torque_w=0)
+    econ = _econ(track_lin_w=1.0, l1_w=-1.0)
     T = 20
     # healthy: lin ~= 1 (err_xy_sq=0), no L1 -> net = +1.0
     healthy = {"E1": [_fake_scored("fwd", 1, _fake_primitives(T, 1, err_xy_sq=0.0, err_l1=0.0))]}
@@ -367,10 +372,7 @@ def test_rg1_reports_instead_of_dividing_when_a_degenerate_total_is_not_positive
 
 
 def test_rg1_computes_a_ratio_and_floor_when_the_degenerate_total_is_positive():
-    econ = m.Economy(track_lin_w=1.0, track_ang_w=0.0, l1_w=0.0, clock=(1.0, 1.0), combine="sum",
-                     progress_w=0, yaw_progress_w=0, facing_w=0, facing_turn_w=0, air_w=0,
-                     cross_w=0, action_rate_w=0, orient_w=0, lin_vel_z_w=0, foot_idle_w=0,
-                     excess_feet_w=0, delta_torque_w=0)
+    econ = _econ(track_lin_w=1.0)
     T = 20
     healthy = {"E1": [_fake_scored("fwd", 1, _fake_primitives(T, 1, err_xy_sq=0.0))]}       # lin = 1.0
     degenerate = {"E6": [_fake_scored("fwd", 1, _fake_primitives(T, 1, err_xy_sq=1.386294))]}  # lin = 0.5^(1/std^2*...)
@@ -384,10 +386,7 @@ def test_rg1_computes_a_ratio_and_floor_when_the_degenerate_total_is_positive():
 
 def test_rg2_reports_the_pooled_zero_income_fraction_and_its_rise():
     T = 100
-    econ = m.Economy(track_lin_w=0.0, track_ang_w=0.0, l1_w=-1.0, clock=(1.0, 1.0), combine="sum",
-                     progress_w=0, yaw_progress_w=0, facing_w=0, facing_turn_w=0, air_w=0,
-                     cross_w=0, action_rate_w=0, orient_w=0, lin_vel_z_w=0, foot_idle_w=0,
-                     excess_feet_w=0, delta_torque_w=0)
+    econ = _econ(l1_w=-1.0)
     # constant -0.1 penalty every step; clock_sum alternates 0.5/0.0 so exactly half the steps
     # are net-positive under CLOCK-HELD (weight 1.0: 0.5 - 0.1 = +0.4) and none under CLOCK-FREE
     # (weight 0.001: 0.0005 - 0.1 < 0)
@@ -404,10 +403,7 @@ def test_rg2_reports_the_pooled_zero_income_fraction_and_its_rise():
 
 def test_rg2_passes_within_the_rise_and_share_caps():
     T = 100
-    econ = m.Economy(track_lin_w=1.0, track_ang_w=0.0, l1_w=0.0, clock=(1.0, 1.0), combine="sum",
-                     progress_w=0, yaw_progress_w=0, facing_w=0, facing_turn_w=0, air_w=0,
-                     cross_w=0, action_rate_w=0, orient_w=0, lin_vel_z_w=0, foot_idle_w=0,
-                     excess_feet_w=0, delta_torque_w=0)
+    econ = _econ(track_lin_w=1.0)
     p = _fake_primitives(T, 1, err_xy_sq=0.0)       # lin ~= 1.0 every step, always positive
     healthy = {"E1": [_fake_scored("fwd", 1, p)]}
     econ_free = econ.with_clock(m.CLOCK_FREE)
@@ -418,10 +414,7 @@ def test_rg2_passes_within_the_rise_and_share_caps():
 
 def test_rg3_flags_the_stand_hold_at_the_30_percent_threshold_but_not_other_categories():
     T = 50
-    econ = m.Economy(track_lin_w=1.0, track_ang_w=0.0, l1_w=0.0, clock=(1.0, 1.0), combine="sum",
-                     progress_w=0, yaw_progress_w=0, facing_w=0, facing_turn_w=0, air_w=0,
-                     cross_w=0, action_rate_w=0, orient_w=0, lin_vel_z_w=0, foot_idle_w=0,
-                     excess_feet_w=0, delta_torque_w=0)
+    econ = _econ(track_lin_w=1.0)
     # pos_held = 1.0 (lin) + 1.0 (clock @ 1.0) = 2.0; pos_free = 1.0 + 0.001 = 1.001
     # share = (2.0 - 1.001) / 2.0 = 0.4995 >= 0.30
     p_stand = _fake_primitives(T, 0, err_xy_sq=0.0, clock_sum=1.0)
@@ -437,10 +430,7 @@ def test_rg3_flags_the_stand_hold_at_the_30_percent_threshold_but_not_other_cate
 
 def test_rg3_reports_instead_of_dividing_when_held_positive_income_is_not_positive():
     T = 30
-    econ = m.Economy(track_lin_w=0.0, track_ang_w=0.0, l1_w=-1.0, clock=(1.0, 1.0), combine="sum",
-                     progress_w=0, yaw_progress_w=0, facing_w=0, facing_turn_w=0, air_w=0,
-                     cross_w=0, action_rate_w=0, orient_w=0, lin_vel_z_w=0, foot_idle_w=0,
-                     excess_feet_w=0, delta_torque_w=0)
+    econ = _econ(l1_w=-1.0)
     p = _fake_primitives(T, 0, err_l1=1.0)          # every term <= 0 -> pos_held == 0
     healthy = {"E1": [_fake_scored("stand", 0, p)]}
     econ_free = econ.with_clock(m.CLOCK_FREE)
@@ -520,18 +510,11 @@ def test_episode_primitives_idle_reset_matches_of_across_the_segment_remap():
     np.testing.assert_array_equal(ours["turn_hold"], of_direct["turn_hold"])
 
 
-def _progress_econ() -> "m.Economy":
-    return m.Economy(track_lin_w=0.0, track_ang_w=0.0, l1_w=0.0, clock=(1.0, 1.0), combine="sum",
-                     progress_w=1.0, yaw_progress_w=0, facing_w=0, facing_turn_w=0, air_w=0,
-                     cross_w=0, action_rate_w=0, orient_w=0, lin_vel_z_w=0, foot_idle_w=0,
-                     excess_feet_w=0, delta_torque_w=0)
-
-
 def test_rg1_judges_only_triples_whose_clock_held_ordering_holds():
     """Step-6 fix 2: a triple already reversed under clock-held is reported as 'no clock-held
     ordering: not an RG1 criterion' and does not fail RG1."""
     T = 20
-    econ = _progress_econ()
+    econ = _econ(progress_w=1.0)
     healthy = {"E3": [_fake_scored("fwd", 2, _fake_primitives(T, 2, progress=1.0)),
                       _fake_scored("diag", 6, _fake_primitives(T, 6, progress=0.2))]}
     degenerate = {"E7": [_fake_scored("fwd", 2, _fake_primitives(T, 2, progress=0.5)),
@@ -548,7 +531,7 @@ def test_rg1_judges_only_triples_whose_clock_held_ordering_holds():
 def test_rg1_and_rg3_pool_both_hands_of_a_category():
     """Step-6 fix 3: side = lat_l (idx 3) + lat_r (idx 4); both hands contribute to RG1 and RG3."""
     T = 20
-    econ = _progress_econ()
+    econ = _econ(progress_w=1.0)
     econ_free = econ.with_clock(m.CLOCK_FREE)
     healthy = {"E1": [_fake_scored("side", 3, _fake_primitives(T, 3, progress=1.0)),
                       _fake_scored("side", 4, _fake_primitives(T, 4, progress=3.0))]}
