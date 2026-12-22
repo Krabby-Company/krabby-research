@@ -1,0 +1,41 @@
+1. G1 at other ensemble seeds, final bands, 256 robots each: rows outside, the known exception, and judged rows within 3 points of an edge
+seed 4243: 53 of 54 inside p5..p95, 1 known exception; 6 more shown, not judged
+  shown, outside: yaw_m1_2026_12_17 pulse 1 (-0.15, 0.50 s) mean current reading: log 841.857, p5/p50/p95 287.75/329/353.75, pct 100
+  shown, outside: yaw_m1_2026_12_17 pulse 2 (+0.15, 0.50 s) mean current reading: log 749.5, p5/p50/p95 287.75/329/353.75, pct 100
+  shown, outside: yaw_m1_2026_12_17 pulse 2 (+0.15, 0.50 s) breakaway (first count sample moved): log 0.1155, p5/p50/p95 0.1656/inf/inf, pct 2.1
+  edge: p3a_s1_commission_yh8_y12b pulse 1 (+0.30, 0.40 s) mean current reading: log 732.167, p5/p50/p95 229.208/432.167/746.75, pct 92.6
+  known exception (inside): p3a_s1_run14_yh8_seek_200mv + leg (+0.50, -2151 -> -1) mid-stroke speed (10-90 % of travel): log 188.2, p5/p50/p95 0/231.837/268.54, pct 14.5
+seed 4244: 53 of 54 inside p5..p95, 1 known exception; 6 more shown, not judged
+  shown, outside: yaw_m1_2026_12_17 pulse 1 (-0.15, 0.50 s) mean current reading: log 841.857, p5/p50/p95 279/324/356, pct 100
+  shown, outside: yaw_m1_2026_12_17 pulse 2 (+0.15, 0.50 s) mean current reading: log 749.5, p5/p50/p95 279/324/356, pct 100
+  edge: p3a_s1_commission_yh8_y12b pulse 1 (+0.30, 0.40 s) mean current reading: log 732.167, p5/p50/p95 229.625/436.75/770.25, pct 92.6
+  edge: p3a_s1_run9_yh8_y15 + leg (+0.30, -2148 -> -1068) mid-stroke speed (10-90 % of travel): log 151.6, p5/p50/p95 101.969/130.426/153.369, pct 93.4
+  known exception (inside): p3a_s1_run14_yh8_seek_200mv + leg (+0.50, -2151 -> -1) mid-stroke speed (10-90 % of travel): log 188.2, p5/p50/p95 0/231.245/264.01, pct 11.7
+  edge: p3a_s1_run14_yh8_seek_300mv - leg (-0.50, -1 -> -2152) mid-stroke speed (10-90 % of travel): log 262.3, p5/p50/p95 205.316/234.378/264.012, pct 93.8
+seed 1: 52 of 54 inside p5..p95, 1 known exception, 1 outside; 6 more shown, not judged
+  shown, outside: yaw_m1_2026_12_17 pulse 1 (-0.15, 0.50 s) mean current reading: log 841.857, p5/p50/p95 271/326/353, pct 100
+  shown, outside: yaw_m1_2026_12_17 pulse 2 (+0.15, 0.50 s) mean current reading: log 749.5, p5/p50/p95 271/326/353, pct 100
+  OUTSIDE: p3a_s1_commission_yh8_y12b pulse 1 (+0.30, 0.40 s) mean current reading: log 732.167, p5/p50/p95 247.958/463.667/730, pct 94.9
+  known exception (inside): p3a_s1_run14_yh8_seek_200mv + leg (+0.50, -2151 -> -1) mid-stroke speed (10-90 % of travel): log 188.2, p5/p50/p95 0/230.873/265.432, pct 12.1
+seed 2: 53 of 54 inside p5..p95, 1 known exception; 6 more shown, not judged
+  shown, outside: yaw_m1_2026_12_17 pulse 1 (-0.15, 0.50 s) mean current reading: log 841.857, p5/p50/p95 269/324/353, pct 100
+  shown, outside: yaw_m1_2026_12_17 pulse 2 (+0.15, 0.50 s) mean current reading: log 749.5, p5/p50/p95 269/324/353, pct 100
+  edge: p3a_s1_commission_yh8_y12b pulse 1 (+0.30, 0.40 s) mean current reading: log 732.167, p5/p50/p95 217/455.5/766.25, pct 92.6
+  edge: p3a_s1_run9_yh8_y15 + leg (+0.30, -2148 -> -1068) mid-stroke speed (10-90 % of travel): log 151.6, p5/p50/p95 103.261/130.268/152.63, pct 93.8
+  known exception (inside): p3a_s1_run14_yh8_seek_200mv + leg (+0.50, -2151 -> -1) mid-stroke speed (10-90 % of travel): log 188.2, p5/p50/p95 0/229.379/265.874, pct 11.7
+seed 3: 53 of 54 inside p5..p95, 1 known exception; 6 more shown, not judged
+  shown, outside: yaw_m1_2026_12_17 pulse 1 (-0.15, 0.50 s) mean current reading: log 841.857, p5/p50/p95 256.5/325/356, pct 100
+  shown, outside: yaw_m1_2026_12_17 pulse 2 (+0.15, 0.50 s) mean current reading: log 749.5, p5/p50/p95 256.5/325/356, pct 100
+  edge: p3a_s1_commission_yh8_y12b pulse 1 (+0.30, 0.40 s) mean current reading: log 732.167, p5/p50/p95 232.958/443/736.5, pct 94.1
+  edge: p3a_s1_run9_yh8_y15 + leg (+0.30, -2148 -> -1068) mid-stroke speed (10-90 % of travel): log 151.6, p5/p50/p95 98.6414/129.895/154.458, pct 92.2
+  edge: p3a_s1_run13_yh8_y23a + leg (+0.50, -2150 -> 3) mid-stroke speed (10-90 % of travel): log 261, p5/p50/p95 208.795/235.14/269.409, pct 92.2
+  known exception (inside): p3a_s1_run14_yh8_seek_200mv + leg (+0.50, -2151 -> -1) mid-stroke speed (10-90 % of travel): log 188.2, p5/p50/p95 0/232.228/268.939, pct 13.3
+  edge: p3a_s1_run14_yh8_seek_300mv - leg (-0.50, -1 -> -2152) mid-stroke speed (10-90 % of travel): log 262.3, p5/p50/p95 208.778/235.13/269.422, pct 92.2
+  edge: p3a_s1_run14_yh8_seek_300mv + leg (+0.50, -2152 -> 3) mid-stroke speed (10-90 % of travel): log 261.2, p5/p50/p95 208.786/235.15/269.417, pct 92.2
+
+2. The judged rows at seeds 1-40, 256 robots each: every one that ever lands outside
+  11 of 40: p3a_s1_commission_yh8_y12b pulse 1 (+0.30, 0.40 s) mean current reading: log 732.167, pct 90.6-96.1, seeds [1, 8, 20, 22, 27, 29, 32, 35, 36, 37, 40]
+  the other 52 of 53 never do (the exception apart)
+  all 53 inside at 29 of 40 seeds
+  p3a_s1_commission_yh8_y12b pulse 1 (+0.30, 0.40 s) mean current reading, 256 robots at seed 4242: inside, log 732.167 mA, p95 752.167, pct 93
+  p3a_s1_commission_yh8_y12b pulse 1 (+0.30, 0.40 s) mean current reading, 20000 robots at seed 4242: inside, log 732.167 mA, p95 757.008, pct 93.2

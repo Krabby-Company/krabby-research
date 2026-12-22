@@ -181,3 +181,48 @@ def test_the_sign_is_never_taken_from_the_log(synthetic, monkeypatch):
     for p in s["pulses"]:
         assert p["sign_agrees"] is False and "AGAINST the model's sign" in p["counts_sits"]
         assert p["model_counts_centre"] == pytest.approx(-p["logged_counts"], abs=1.0)
+
+
+def test_g1_passes_a_log_the_bands_produce_and_fails_one_they_cannot(synthetic):
+    """P6b PR 4, G1: a log's own duty and VREF through 256 robots drawn by the training sampler; a row passes when the
+    log sits inside the ensemble's p5..p95. The law's centre robot's log (the synthetic YH8 knee) sits inside on every
+    count and current row; the same log with its counts tripled, a speed no drawn robot reaches, fails each count row,
+    and a row marked a known exception is still not a pass, even inside. A log marked not judged has its rows shown and
+    counted neither inside nor outside. The robots' counts are the board's whole numbers from an unknown start phase,
+    not a fraction from 0."""
+    root, log, _ = synthetic
+    dr = _tool()
+    s = dr.joint_series(dr.read_rows(None, str(log)), 1, 3, "hall")
+    da = dr._load("duty_actuator__replay", dr.DUTY_PY)
+    code = max(set(s["dac"]), key=s["dac"].count)
+    entry = {"name": "law_knee", "motor": "yh8", "vref_mv": da.vref_mv_from_dac(code), "counts_per_unit": 5330.0,
+             "still_counts": 1, "duty": s["duty"], "count": s["count"], "current": s["current"],
+             "pulses": [{"t0": t0, "t1": t1, "duty": d, "telemetry": "20 Hz"} for t0, t1, d in dr.pulses(s["duty"])]}
+    tripled = dict(entry, name="tripled", count=[(t, 3 * c) for t, c in s["count"]])
+    shown = dict(tripled, name="shown", not_judged="its current limit isn't known")
+    rows = dr.g1({"entries": [entry, tripled, shown]}, {"final": str(dr.DUTY_PY)})["final"]
+    by = lambda name, stat: [r for r in rows if r["log"] == name and r["statistic"].startswith(stat)]  # noqa: E731
+    assert len(by("law_knee", "count change")) == 2 and len(by("law_knee", "mean current")) == 2
+    for r in by("law_knee", "count change") + by("law_knee", "mean current"):
+        assert r["pass"] and 5.0 <= r["percentile"] <= 95.0 and r["p5"] < r["p50"] < r["p95"], r
+    for r in by("tripled", "count change"):
+        assert not r["pass"] and r["log_value"] > r["p95"] and r["percentile"] == 100.0, r
+    # a known exception (Nick 12-21: run 14's 200 mV stroke) stays outside: reported apart, never counted as a pass
+    out = by("tripled", "count change")
+    assert dr.g1_summary([dict(out[0], exception="at its current limit"), out[1]]) == \
+        "0 of 2 inside p5..p95, 1 known exception, 1 outside"
+    inside = by("law_knee", "count change")
+    assert dr.g1_summary([dict(inside[0], exception="at its current limit"), inside[1]]) == \
+        "1 of 2 inside p5..p95, 1 known exception"
+    # the same rows, not judged (Nick 12-22: the yaw pulses): shown with their values, no pass and no failure
+    unjudged = by("shown", "")
+    assert all(r["pass"] is None and r["percentile"] is not None for r in unjudged)
+    assert dr.g1_summary(inside + unjudged) == f"2 of 2 inside p5..p95; {len(unjudged)} more shown, not judged"
+    # breakaway needs a change of 2 whole counts: at 20 counts/m every robot travels 1.1 to 1.7 of them in the first
+    # pulse, so the board's counter shows 2 for some start phases only
+    pulse = entry["pulses"][0]
+    coarse = dict(entry, name="coarse", counts_per_unit=20.0, pulses=[pulse],
+                  count=[(t, 2 if t > pulse["t1"] else 0) for t, _ in s["count"]])
+    (b,) = [r for r in dr.g1({"entries": [coarse]}, {"final": str(dr.DUTY_PY)})["final"]
+            if r["statistic"].startswith("breakaway")]
+    assert 0 < b["robots_never"] < dr.G1_ROBOTS, b

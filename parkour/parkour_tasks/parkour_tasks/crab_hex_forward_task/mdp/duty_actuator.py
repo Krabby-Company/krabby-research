@@ -209,8 +209,9 @@ def _yh8() -> dict:
                                          "datasheet's ratio), 1.0-1.4x"),
         "f_stall": (f_stall, f_lo, f_hi, f"{src}; {f_src}"),
         "k_f": (k_f, 0.8 * k_f, 1.35 * k_f, f"{src}; 500 N / (80 W / 24 V - I_idle)"),
-        "i_idle": (i_idle, 0.15, 0.6, f"{src}; no-load current not on the label: 0.3 A, the desk rig's yh8 preset "
-                                      "(P3a A9)"),
+        "i_idle": (i_idle, 0.15, 0.9, f"{src}; no-load current not on the label: 0.3 A, the desk rig's yh8 preset "
+                                      "(P3a A9). Top 0.9 A (P6b PR 4's G1, Nick 12-22; was 0.6 A): the bench YH8 ran "
+                                      "unloaded at 0.61-0.73 A (P1's G4, P3a sitting 1), a widening for those logs"),
         "i_lim": tuple(VREF_MA_PER_MV * mv / 1000.0 for mv in VREF_BAND_MV["yh8"][:3])
                  + (f"{src}; the VREF current limit at {VREF_MA_PER_MV} mA/mV (nominal, unverified) of the VREF band: "
                     f"{VREF_BAND_MV['yh8'][3]}",),
@@ -237,9 +238,11 @@ def _z5d120() -> dict:
         "k_f": (k_f, 0.8 * k_f, 1.35 * k_f, f"{src}; 20 N.m at the cam / (7 A - I_idle)"),
         "i_idle": (i_idle, 0.15, 1.0, f"{src}; no-load current not on the label: 0.5 A stand-in. Low end 0.15 A (P6b "
                                       "PR 3; was 0.25 A): on 12-17 the yaw M1 moved 8 and 10 counts on +/-0.15 duty "
-                                      "pulses under VREF 99.7 mV (0.33 A nominal; robot-tests/2026-12-17-yaw-m1-"
-                                      "pulses), so its idle current sits under that limit; at 0.25 A only 4% of draws "
-                                      "moved and the log sat above the draws' p95"),
+                                      "pulses under VREF 99.7 mV (robot-tests/2026-12-17-yaw-m1-pulses); at that "
+                                      "VREF's nominal limit, 0.33 A, and 0.25 A only 4% of draws moved and the log sat "
+                                      "above the draws' p95. The board read 0.62-0.99 A in those pulses, so the true "
+                                      "limit there isn't known, and the log doesn't show that this motor idles under "
+                                      "0.33 A (PR 4)"),
         "i_lim": (i_cont, 0.8 * i_cont, 1.2 * i_cont, f"{src}; 7.0 A continuous, the VREF limit's centre"),
         "f_hold": (NO_CREEP_HOLD, NO_CREEP_HOLD, NO_CREEP_HOLD, f"{src}; no load reaches it in sim: never creeps"),
         "creep": (0.0, 0.0, 0.0, "never creeps"),
@@ -285,7 +288,14 @@ COMMON_PRIORS = {
     "dead_band": (None, 0.0, 0.15, "centre d0 = k_f I_idle / (F_stall + k_f I_idle), a DC motor's own dead band "
                                    "(I_idle R / V); the band reaches 0.15: the yaw test's ~20 counts/s at 0.15 needs "
                                    "d0 ~ 0.12 at the centre speed (DESIGN data point, not fitted)"),
-    "read_scale": (2.0, 1.0, 3.0, "nominal 1 (3.3 mA/mV); the yaw read 2-3x high (DESIGN)"),
+    "read_scale": (1.0, 0.88, 1.12, "nominal, 3.3 mA/mV, within the DRV8262's current-mirror error: +-12 % at 10-20 % "
+                                    "of rated current (+-7 % at 20-40 %, +-4 % above; unspecified below 10 %). The "
+                                    "limiter compares VREF with the IPROPI pin and the ADC reads that same pin "
+                                    "(datasheet 6.5.2; board_pins_stm32.c, stm32_read_current_ma), so a mirror or "
+                                    "resistor error moves the limit and the reading together and can't make the "
+                                    "reading 2-3x the limit. Backed by, not fitted to: the SLA08 stalled at 500 mV "
+                                    "read 1.57-1.75 A against 1.65 nominal; the YH8 at 200 mV peaked at 659 and 874 mA "
+                                    "against 660. P6b PR 4, Nick 12-22; was 2.0 (1-3), on the 12-17 yaw's reading"),
 }
 
 #: Per-env priors: ``(centre, lo, hi, source)``.

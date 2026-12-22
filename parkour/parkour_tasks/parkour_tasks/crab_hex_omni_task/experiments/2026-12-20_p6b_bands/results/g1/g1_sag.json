@@ -1,0 +1,400 @@
+{
+ "what": "P6b PR 4, G1's legs' give: the slop bands' standing sag at 128-159.3 kg against the old-board lowerings (CPU).",
+ "n": 20000,
+ "seed": 4242,
+ "slop_env": {
+  "KRABBY_DR_SLOP_KV": "2300:25000:1.5",
+  "KRABBY_DR_SLOP_RATIO": "0.3333333333333333:3:1.5",
+  "KRABBY_DR_SLOP_ZETA": "0.03:1",
+  "KRABBY_DR_SLOP_PLAY": "0:7:2",
+  "KRABBY_DR_SLOP_YAW": "15:40",
+  "KRABBY_DR_SLOP_HOME_KNEE": "0:20",
+  "KRABBY_DR_SLOP_TOE": "0:3:1.5"
+ },
+ "mass_kg": [
+  128.0,
+  159.3
+ ],
+ "sag_in_p5_p50_p95": [
+  0.999,
+  2.108,
+  3.743
+ ],
+ "springs_only_in_p5_p50_p95": [
+  0.538,
+  1.331,
+  2.866
+ ],
+ "pooled": {
+  "lowerings": 9,
+  "mean_in": 1.519,
+  "pooled_1p5_in_percentile": 20.2,
+  "pass": true,
+  "rule": "the pooled 1.5 in per leg inside the ensemble's p5-p95"
+ },
+ "lowerings": [
+  {
+   "lowering": "20261130-140421",
+   "per_leg_give_in": {
+    "FL": 0.5,
+    "ML": 0.0,
+    "RL": 0.0,
+    "FR": 0.0,
+    "MR": 0.0,
+    "RR": 0.0
+   },
+   "mean_in": 0.08,
+   "belly_at_the_abort_line": false,
+   "interval_in": {
+    "+-0.5": [
+     -0.42,
+     0.58
+    ],
+    "+-1": [
+     -0.92,
+     1.08
+    ]
+   },
+   "percentile_of_mean": 0.0,
+   "percentile_of_interval": {
+    "+-0.5": [
+     0.0,
+     0.2
+    ],
+    "+-1": [
+     0.0,
+     6.8
+    ]
+   },
+   "left_out": "run 7: the belly freed 0-0.5 in under its pins (left out by the plan)"
+  },
+  {
+   "lowering": "20261130-143045",
+   "per_leg_give_in": {
+    "FL": 3.0,
+    "FR": 2.0,
+    "ML": 1.5,
+    "RL": 1.5,
+    "MR": 1.5,
+    "RR": 1.5
+   },
+   "mean_in": 1.83,
+   "belly_at_the_abort_line": true,
+   "interval_in": {
+    "+-0.5": [
+     1.33,
+     2.33
+    ],
+    "+-1": [
+     0.83,
+     2.83
+    ]
+   },
+   "percentile_of_mean": 35.6,
+   "percentile_of_interval": {
+    "+-0.5": [
+     14.0,
+     60.6
+    ],
+    "+-1": [
+     2.1,
+     79.3
+    ]
+   },
+   "left_out": null
+  },
+  {
+   "lowering": "20261130-213713",
+   "per_leg_give_in": {
+    "FL": 2.25,
+    "FR": 1.75,
+    "RR": 1.5,
+    "ML": 0.25,
+    "RL": 0.25,
+    "MR": 0.25
+   },
+   "mean_in": 1.04,
+   "belly_at_the_abort_line": false,
+   "interval_in": {
+    "+-0.5": [
+     0.54,
+     1.54
+    ],
+    "+-1": [
+     0.04,
+     2.04
+    ]
+   },
+   "percentile_of_mean": 5.8,
+   "percentile_of_interval": {
+    "+-0.5": [
+     0.1,
+     21.9
+    ],
+    "+-1": [
+     0.0,
+     46.8
+    ]
+   },
+   "left_out": null
+  },
+  {
+   "lowering": "20261130-220807",
+   "per_leg_give_in": {
+    "FL": 2.0,
+    "FR": 2.0,
+    "ML": 0.5,
+    "RL": 0.5,
+    "MR": 0.5,
+    "RR": 0.5
+   },
+   "mean_in": 1.0,
+   "belly_at_the_abort_line": false,
+   "interval_in": {
+    "+-0.5": [
+     0.5,
+     1.5
+    ],
+    "+-1": [
+     0.0,
+     2.0
+    ]
+   },
+   "percentile_of_mean": 5.0,
+   "percentile_of_interval": {
+    "+-0.5": [
+     0.0,
+     20.2
+    ],
+    "+-1": [
+     0.0,
+     44.5
+    ]
+   },
+   "left_out": null
+  },
+  {
+   "lowering": "20261202-134828",
+   "per_leg_give_in": {
+    "ML": 3.0,
+    "FL": 2.5,
+    "RL": 2.25,
+    "FR": 2.25,
+    "RR": 2.25,
+    "MR": 1.5
+   },
+   "mean_in": 2.29,
+   "belly_at_the_abort_line": true,
+   "interval_in": {
+    "+-0.5": [
+     1.79,
+     2.79
+    ],
+    "+-1": [
+     1.29,
+     3.29
+    ]
+   },
+   "percentile_of_mean": 58.8,
+   "percentile_of_interval": {
+    "+-0.5": [
+     33.5,
+     78.2
+    ],
+    "+-1": [
+     12.8,
+     89.5
+    ]
+   },
+   "left_out": null
+  },
+  {
+   "lowering": "20261202-171451",
+   "per_leg_give_in": {
+    "FL": 1.5,
+    "ML": 1.5,
+    "RL": 1.5,
+    "FR": 1.5,
+    "MR": 1.5,
+    "RR": 1.5
+   },
+   "mean_in": 1.5,
+   "belly_at_the_abort_line": true,
+   "interval_in": {
+    "+-0.5": [
+     1.0,
+     2.0
+    ],
+    "+-1": [
+     0.5,
+     2.5
+    ]
+   },
+   "percentile_of_mean": 20.2,
+   "percentile_of_interval": {
+    "+-0.5": [
+     5.0,
+     44.5
+    ],
+    "+-1": [
+     0.0,
+     68.0
+    ]
+   },
+   "left_out": null
+  },
+  {
+   "lowering": "20261205-115607",
+   "per_leg_give_in": {
+    "FL": 1.5,
+    "ML": 1.5,
+    "RL": 1.5,
+    "FR": 1.5,
+    "MR": 1.5,
+    "RR": 1.5
+   },
+   "mean_in": 1.5,
+   "belly_at_the_abort_line": true,
+   "interval_in": {
+    "+-0.5": [
+     1.0,
+     2.0
+    ],
+    "+-1": [
+     0.5,
+     2.5
+    ]
+   },
+   "percentile_of_mean": 20.2,
+   "percentile_of_interval": {
+    "+-0.5": [
+     5.0,
+     44.5
+    ],
+    "+-1": [
+     0.0,
+     68.0
+    ]
+   },
+   "left_out": null
+  },
+  {
+   "lowering": "20261205-121836",
+   "per_leg_give_in": {
+    "FL": 1.5,
+    "ML": 1.5,
+    "RL": 1.5,
+    "FR": 1.5,
+    "MR": 1.5,
+    "RR": 1.5
+   },
+   "mean_in": 1.5,
+   "belly_at_the_abort_line": true,
+   "interval_in": {
+    "+-0.5": [
+     1.0,
+     2.0
+    ],
+    "+-1": [
+     0.5,
+     2.5
+    ]
+   },
+   "percentile_of_mean": 20.2,
+   "percentile_of_interval": {
+    "+-0.5": [
+     5.0,
+     44.5
+    ],
+    "+-1": [
+     0.0,
+     68.0
+    ]
+   },
+   "left_out": null
+  },
+  {
+   "lowering": "20261206-145752",
+   "per_leg_give_in": {
+    "FL": 1.5,
+    "ML": 1.5,
+    "RL": 1.5,
+    "FR": 1.5,
+    "MR": 1.5,
+    "RR": 1.5
+   },
+   "mean_in": 1.5,
+   "belly_at_the_abort_line": true,
+   "interval_in": {
+    "+-0.5": [
+     1.0,
+     2.0
+    ],
+    "+-1": [
+     0.5,
+     2.5
+    ]
+   },
+   "percentile_of_mean": 20.2,
+   "percentile_of_interval": {
+    "+-0.5": [
+     5.0,
+     44.5
+    ],
+    "+-1": [
+     0.0,
+     68.0
+    ]
+   },
+   "left_out": null
+  },
+  {
+   "lowering": "20261207-095008",
+   "per_leg_give_in": {
+    "FL": 1.5,
+    "ML": 1.5,
+    "RL": 1.5,
+    "FR": 1.5,
+    "MR": 1.5,
+    "RR": 1.5
+   },
+   "mean_in": 1.5,
+   "belly_at_the_abort_line": true,
+   "interval_in": {
+    "+-0.5": [
+     1.0,
+     2.0
+    ],
+    "+-1": [
+     0.5,
+     2.5
+    ]
+   },
+   "percentile_of_mean": 20.2,
+   "percentile_of_interval": {
+    "+-0.5": [
+     5.0,
+     44.5
+    ],
+    "+-1": [
+     0.0,
+     68.0
+    ]
+   },
+   "left_out": null
+  }
+ ],
+ "sources": {
+  "20261130-140421": "matches",
+  "20261130-143045": "matches",
+  "20261130-213713": "matches",
+  "20261130-220807": "matches",
+  "20261202-134828": "matches",
+  "20261202-171451": "matches",
+  "20261205-115607": "matches",
+  "20261205-121836": "matches",
+  "20261206-145752": "matches",
+  "20261207-095008": "matches"
+ },
+ "belly_limit_in": 1.5
+}
