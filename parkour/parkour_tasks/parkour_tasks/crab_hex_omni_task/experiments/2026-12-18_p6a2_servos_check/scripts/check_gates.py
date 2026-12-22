@@ -10,8 +10,8 @@ sn3's numbers (Nick 12-18: kept), with G3 as Nick set it on 12-18 after PR #52's
   the leg's touchdown; on this scenario a toe that starts on its pad latches touchdown at the start and the count
   then measured the start (PR #52's review), so that version is kept only as a figure (``g3_from_touchdown``).
 * **Six loaded at the top** (beside G3, Nick 12-18): every leg at or above ``UNLOADED_FRAC`` of its share on every
-  tick of the powered hold's last ``TOP_WINDOW_S``. G3 cannot see a leg that never touches; this does. Nick set no
-  bar of its own: the verdict reports the share that fails and holds it to G3's ``G3_SHARE``.
+  tick of the powered hold's last ``TOP_WINDOW_S``. It sees a leg that never touches (G3 does too since P6c). Nick set
+  no bar of its own: the verdict reports the share that fails and holds it to G3's ``G3_SHARE``.
 * **G4**: no env past ``G4_DEG`` of roll or pitch, nor a belly corner that drops more than ``-G4_GAP_IN`` below where
   it started (its gap to the table plane at the rise's first sample, after the start placement has settled) and is
   then more than ``-G4_GAP_IN`` into the table plane. Measured from the start (Nick 12-20, P6b PR 1): on the
@@ -21,6 +21,11 @@ sn3's numbers (Nick 12-18: kept), with G3 as Nick set it on 12-18 after PR #52's
   starts above it, past ``G4_GAP_IN`` as before, so the rule never counts a fall the plane rule would not. P6c scores
   with this gate too.
 * **Tilt**: the roll or pitch change from the rise's start at most ``TILT_DEG`` on every centre draw.
+
+P6c PR 1 (Nick 12-22): a robot whose belly never leaves the table (``never_lifted``) misses G2 whatever its height
+reads, and is not counted as an unloaded leg; among those that lift, a leg that never touches down (``never_touched``)
+is an unloaded leg, so G3 sees it too. :func:`bar` is **Nick's bar**, which decides P6c; it is looser than the verdict
+above on falls and unloaded legs, and the verdict stays as it was.
 """
 from __future__ import annotations
 
@@ -30,6 +35,8 @@ UNLOADED_FRAC = 0.05
 TOP_WINDOW_S = 1.0
 G4_DEG, G4_GAP_IN = 15.0, -0.5
 TILT_DEG = 4.0
+#: Nick's bar (12-22): falls over all the seeds' envs together; the rest in each seed, over its random draws
+BAR_FALLS, BAR_LIFTED_SHARE, BAR_UNLOADED = 9, 0.9, 9
 PASS_NUMBERS = {"G2_in": G2_IN, "G2_share": G2_SHARE, "G3_s": G3_S, "G3_share": G3_SHARE, "unloaded_frac": UNLOADED_FRAC,
                 "six_loaded_top_window_s": TOP_WINDOW_S, "G4_deg": G4_DEG, "G4_gap_in": G4_GAP_IN,
                 "tilt_change_deg": TILT_DEG, "G3_counts": "after lift-off (Nick 12-18)",
@@ -45,8 +52,11 @@ def g4_corner_fell(e: dict) -> bool:
 
 def env_flags(e: dict) -> dict:
     """Per-env pass flags from one env's measurements (``check_rise.py``'s row)."""
-    return {"G2_ok": abs(e["rise_err_in"]) <= G2_IN,
-            "G3_unloaded": e["longest_unloaded_after_liftoff_s"] >= G3_S,
+    lifted = e["lift_off_s"] is not None
+    never_touched = lifted and None in e["t_touchdown_s"]
+    return {"never_lifted": not lifted, "never_touched": never_touched,
+            "G2_ok": lifted and abs(e["rise_err_in"]) <= G2_IN,
+            "G3_unloaded": never_touched or e["longest_unloaded_after_liftoff_s"] >= G3_S,
             "G3_unloaded_from_touchdown": e["longest_unloaded_s"] >= G3_S,
             "six_loaded_top": min(e["top_load_frac_min"]) >= UNLOADED_FRAC,
             "G4_fell": e["worst_abs_roll_pitch_deg"] > G4_DEG or g4_corner_fell(e),
@@ -65,10 +75,31 @@ def verdict(es_rand: list, es_all: list, es_centre: list) -> dict | None:
     six = sum(not e["six_loaded_top"] for e in es_rand) / n
     falls = [e["env"] for e in es_all if e["G4_fell"]]
     tilt = [e["tilt_change_deg"] for e in es_centre]
-    return {"G2": {"share_within_1in": g2, "pass": g2 >= G2_SHARE, "n": n},
+    return {"G2": {"share_within_1in": g2, "pass": g2 >= G2_SHARE, "n": n,
+                   "never_lifted": sum(e["never_lifted"] for e in es_rand)},
             "G3": {"share_unloaded_ge_0p5s_after_liftoff": g3, "pass": g3 <= G3_SHARE, "n": n,
+                   "never_touched": sum(e["never_touched"] for e in es_rand),
                    "not_a_gate_share_from_touchdown": g3_td},
             "six_loaded_top": {"share_not_six_loaded": six, "pass": six <= G3_SHARE, "n": n,
                                "bar": "G3's 2 % (Nick set no bar of its own)"},
             "G4": {"falls": len(falls), "fall_envs": falls, "pass": not falls, "n": len(es_all)},
             "tilt_centre": {"tilt_change_deg": tilt, "pass": bool(tilt) and all(x <= TILT_DEG for x in tilt)}}
+
+
+def bar(seeds: dict[int, list]) -> dict:
+    """Nick's bar (12-22) over ``{seed: its rows}``: at most ``BAR_FALLS`` falls in all and none past ``G4_DEG``; in each
+    seed at least ``BAR_LIFTED_SHARE`` of the random robots lifted and within ``G2_IN``, and at most ``BAR_UNLOADED`` of
+    them with an unloaded leg. The falls also by kind of robot: a corner row repeats ``--repeats`` times."""
+    falls = [(seed, e) for seed, es in seeds.items() for e in es if e["G4_fell"]]
+    past = [(seed, e) for seed, e in falls if e["worst_abs_roll_pitch_deg"] > G4_DEG]
+    per_seed = {}
+    for seed, es in seeds.items():
+        rand = [e for e in es if e["kind"] == "random"]
+        good, unloaded = sum(e["G2_ok"] for e in rand), sum(e["G3_unloaded"] for e in rand)
+        per_seed[seed] = {"n": len(rand), "lifted_within_1in": good, "never_lifted": sum(e["never_lifted"] for e in rand),
+                          "unloaded": unloaded, "never_touched": sum(e["never_touched"] for e in rand),
+                          "pass": good >= BAR_LIFTED_SHARE * len(rand) and unloaded <= BAR_UNLOADED}
+    return {"falls": len(falls), "falls_by_kind": {k: sum(e["kind"] == k for _, e in falls)
+                                                   for k in ("random", "corner", "centre", "mount")},
+            "past_15deg": len(past), "fell": [[seed, e["env"], e["kind"]] for seed, e in falls], "seeds": per_seed,
+            "pass": len(falls) <= BAR_FALLS and not past and all(v["pass"] for v in per_seed.values())}

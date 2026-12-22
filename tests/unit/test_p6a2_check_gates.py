@@ -1,6 +1,6 @@
 """P6a2 PR D: the table-rise check's pass numbers (``experiments/2026-12-18_p6a2_servos_check/scripts/check_gates.py``):
 sn3's numbers, with G3 counted after lift-off plus six legs loaded at the top (Nick 12-18, after PR #52's review), and
-G4's belly corners measured from the start (Nick 12-20, P6b PR 1)."""
+G4's belly corners measured from the start (Nick 12-20, P6b PR 1). P6c PR 1: the robots that never lift, and Nick's bar."""
 from __future__ import annotations
 
 import importlib.util
@@ -18,7 +18,7 @@ def _env(i=0, **kw):
     e = {"env": i, "kind": "random", "rise_err_in": -0.3, "longest_unloaded_s": 0.0,
          "longest_unloaded_after_liftoff_s": 0.0, "top_load_frac_min": [0.9] * 6, "worst_abs_roll_pitch_deg": 3.0,
          "corner_gap_min_in": -0.1, "corner_gap_start_in": [0.0] * 4, "corner_gap_min_per_corner_in": [-0.1] * 4,
-         "tilt_change_deg": 2.0}
+         "tilt_change_deg": 2.0, "lift_off_s": 1.5, "t_touchdown_s": [0.0, 0.0, 0.2, 0.0, 0.4, 0.0]}
     e.update(kw)
     e.update(g.env_flags(e))
     return e
@@ -37,8 +37,24 @@ def test_g3_counts_only_after_lift_off():
     assert _env(longest_unloaded_after_liftoff_s=0.5)["G3_unloaded"]
 
 
+def test_a_robot_that_never_lifts_cant_pass_and_isnt_an_unloaded_leg():
+    """P6c PR 1 (Nick 12-22): a robot whose belly never leaves the table misses the height check whatever its height
+    reads, and is not an unloaded leg too; a leg that never touches down on a robot that lifted is one."""
+    down = _env(lift_off_s=None, rise_err_in=0.0, t_touchdown_s=[None] * 6)
+    assert down["never_lifted"] and not down["G2_ok"] and not down["G3_unloaded"] and not down["never_touched"]
+    up = _env(t_touchdown_s=[0.0] * 5 + [None])
+    assert up["G2_ok"] and up["never_touched"] and up["G3_unloaded"] and not up["never_lifted"]
+    v = g.verdict([_env(), down, up], [], [])
+    assert v["G2"]["never_lifted"] == 1 and v["G3"]["never_touched"] == 1
+    # in Nick's bar: 25 on the table of 256 pass (231 >= 230.4), 26 fail; none of them is an unloaded leg
+    rows = lambda n: [down] * n + [_env()] * (256 - n)  # noqa: E731
+    assert g.bar({1: rows(25)})["pass"] and not g.bar({1: rows(25), 2: rows(26)})["pass"]
+    assert g.bar({1: rows(25)})["seeds"][1] == {"n": 256, "lifted_within_1in": 231, "never_lifted": 25, "unloaded": 0,
+                                                "never_touched": 0, "pass": True}
+
+
 def test_six_loaded_at_the_top_sees_a_leg_that_never_touched():
-    """G3 can't see a leg that never touches down; six-loaded can: any leg under 5 % of its share in the last 1 s."""
+    """Any leg under 5 % of its share in the last 1 s, whatever G3 counted."""
     e = _env(top_load_frac_min=[0.9, 0.9, 0.9, 0.0, 0.9, 0.9])
     assert not e["six_loaded_top"] and not e["G3_unloaded"]
     assert _env(top_load_frac_min=[0.05] * 6)["six_loaded_top"]
