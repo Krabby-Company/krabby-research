@@ -25,8 +25,9 @@ desk-rig``).
 through 256 robots drawn by the training sampler (``DutyActuator.redraw``: every band, the current-limit cap), each at
 the log's own duty and VREF (3.3 mA/mV, as training sets it), and writes ``g1_verdict.json`` / ``.md``: per log and
 statistic (a pulse's count change, mean reading and breakaway; a stroke's mid-stroke speed and running reading) the
-log's value, the ensemble's p5 / p50 / p95, the log's percentile and pass (inside p5..p95). ``--bands LABEL=PATH``
-(repeatable) runs it on another ``duty_actuator.py`` too, for a side-by-side table. Logs validate; nothing is fitted.
+log's value, the ensemble's p5 / p50 / p95, the log's percentile and pass (inside p5..p95). A count is read as the
+board reports it, a whole number from an unknown start phase. ``--bands LABEL=PATH`` (repeatable) runs it on another
+``duty_actuator.py`` too, for a side-by-side table. Logs validate; nothing is fitted.
 
 Examples (from the repo root, any Python with torch, cantools and matplotlib)::
 
@@ -484,6 +485,14 @@ def _at_times(times, series, at: list):
     return series[idx.clamp(0, len(times) - 1)]
 
 
+def _whole_counts(prog, phase):
+    """The count change the board would report for each robot's real progress ``prog`` (counts): its counter is a whole
+    number, and where the start sits between two steps (``phase``, per robot, uniform in [0, 1)) isn't in the logs."""
+    import torch  # noqa: PLC0415
+
+    return torch.floor(prog.abs().double() + phase)
+
+
 def _crossing(times, prog, level: float):
     """Each robot's first time its progress reaches ``level`` (inf if never)."""
     import torch  # noqa: PLC0415
@@ -524,9 +533,9 @@ def breakaway(samples: list, t0: float, still: int) -> float | None:
 
 def verdict_row(log: str, item: str, stat: str, unit: str, value: float, ensemble, note: str | None = None,
                 exception: str | None = None) -> dict:
-    """One G1 row: the log's value against the ensemble's p5 / p50 / p95 (pass: inside p5..p95) and its percentile
-    (the share of robots below it, ties counted half). ``exception``: a known exception's reason, from the inputs; it
-    never makes a row pass, it is reported beside it."""
+    """One G1 row: the log's value against the ensemble's p5 / p50 / p95 (pass: inside p5..p95), its percentile (the
+    share of robots below it, ties counted half) and the shares strictly below and at or below it. ``exception``: a
+    known exception's reason, from the inputs; it never makes a row pass, it is reported beside it."""
     import torch  # noqa: PLC0415
 
     e = torch.as_tensor(ensemble, dtype=torch.float64).reshape(-1)
@@ -534,9 +543,10 @@ def verdict_row(log: str, item: str, stat: str, unit: str, value: float, ensembl
     q = torch.quantile(finite, torch.tensor([0.05, 0.5, 0.95], dtype=torch.float64)).tolist()
     q = [math.inf if v >= 1e11 else round(v, 4) for v in q]
     below, ties = float((e < value).sum()), float((e == value).sum())
-    pct = round(100.0 * (below + 0.5 * ties) / e.numel(), 1)
+    share = lambda k: round(100.0 * k / e.numel(), 1)  # noqa: E731
     return {"log": log, "item": item, "statistic": stat, "unit": unit, "log_value": round(float(value), 4),
-            "p5": q[0], "p50": q[1], "p95": q[2], "percentile": pct, "pass": bool(q[0] <= value <= q[2]),
+            "p5": q[0], "p50": q[1], "p95": q[2], "percentile": share(below + 0.5 * ties),
+            "share_below": share(below), "share_at_or_below": share(below + ties), "pass": bool(q[0] <= value <= q[2]),
             "robots_never": int((~torch.isfinite(e)).sum()), "note": note, "exception": exception}
 
 
@@ -551,6 +561,7 @@ def g1_entry(da, entry: dict, n: int = G1_ROBOTS, seed: int = G1_SEED) -> list[d
     i_lim = min(da.VREF_MA_PER_MV * float(entry["vref_mv"]) / 1000.0, getattr(da, "I_LIM_MAX_A", math.inf))
     upc = 1.0 / float(entry["counts_per_unit"])
     still = int(entry["still_counts"])
+    phase = torch.rand(n, generator=torch.Generator().manual_seed(seed), dtype=torch.float64)  # the count's, per robot
     duty = [tuple(x) for x in entry["duty"]]
     count = [tuple(x) for x in entry["count"]]
     current = [tuple(x) for x in entry["current"]]
@@ -563,7 +574,7 @@ def g1_entry(da, entry: dict, n: int = G1_ROBOTS, seed: int = G1_SEED) -> list[d
         times, prog, read = _drive(da, params, i_lim, stream, t0 - 0.02, t1 + SETTLE_S + 0.02, upc, s)
         logged = _at(count, t1 + SETTLE_S) - _at(count, t0, count[0][1])  # from the newest count before the drive
         rows.append(verdict_row(entry["name"], name, "count change (magnitude)", "counts", abs(logged),
-                                _at_times(times, prog, [t1 + SETTLE_S])[0].abs(),
+                                _whole_counts(_at_times(times, prog, [t1 + SETTLE_S])[0], phase),
                                 None if logged * s >= 0 else "the logged count ran against the duty's sign"))
         st = [t for t, _ in current if t0 + CURRENT_SKIP_S <= t <= t1]
         if st:
@@ -573,7 +584,7 @@ def g1_entry(da, entry: dict, n: int = G1_ROBOTS, seed: int = G1_SEED) -> list[d
         b = breakaway(count, t0, still)
         if b is not None:
             at = [t for t, _ in count if t0 < t <= t1 + SETTLE_S]
-            moved = _at_times(times, prog, at).abs() > still
+            moved = _whole_counts(_at_times(times, prog, at), phase) > still
             first = torch.argmax(moved.to(torch.int8), dim=0)
             model = torch.round((torch.tensor(at, dtype=torch.float64)[first] - t0) * 1e4) / 1e4  # as the log's
             model[~moved.any(dim=0)] = math.inf
@@ -604,7 +615,8 @@ def g1_entry(da, entry: dict, n: int = G1_ROBOTS, seed: int = G1_SEED) -> list[d
         speed = torch.where(torch.isfinite(t_hi), 0.8 * abs(travel) / (t_hi - t_lo).clamp_min(1e-9),
                             torch.where(torch.isfinite(t_lo) & (t_lo < last),
                                         (p_last - lo) / (last - t_lo).clamp_min(1e-9), torch.zeros_like(t_lo)))
-        # the logged speed: the tool's (on the run log's 20 Hz TELEMETRY), else the tool's rule on the trace on file
+        # the logged speed: the tool's (sampled each 20 ms tick, holding the newest 50 ms TELEMETRY frame), else the
+        # tool's rule on the trace on file
         seg = [(t, c) for t, c in count if t0 - 0.05 <= t <= lg.get("t_read", t1 + 0.3)]
         v_log, c_lo, c_hi = mid_stroke(seg) if seg else (None, None, None)
         if lg.get("speed_cps") is not None:
@@ -632,7 +644,7 @@ def g1_entry(da, entry: dict, n: int = G1_ROBOTS, seed: int = G1_SEED) -> list[d
             b = breakaway(count, t0, still)
             if b is not None and _at(count, t0) not in (None, 0):
                 at = [t for t, _ in count if t0 < t <= t1]
-                moved = _at_times(times, prog, at).abs() > still
+                moved = _whole_counts(_at_times(times, prog, at), phase) > still
                 first = torch.argmax(moved.to(torch.int8), dim=0)
                 model = torch.round((torch.tensor(at, dtype=torch.float64)[first] - t0) * 1e4) / 1e4
                 model[~moved.any(dim=0)] = math.inf
@@ -666,8 +678,10 @@ def g1_markdown(result: dict, labels: list, doc: dict | None = None) -> str:
         lines += [f"- {lb}: `{b['path']}` (sha256 {b['sha256'][:12]})" for lb, b in doc["bands"].items()]
         lines += ["", "No log here loads a joint: the stall force, k_f, the hold and the creep are not exercised (the "
                   "SLA08's stall force stays provisional, 700-3000 N). The yaw's count ran against its duty sign on "
-                  "12-17; G1 compares magnitudes (the sign is P3d's). Percentiles count ties as half; a robot that "
-                  "never moves has an infinite breakaway.", ""]
+                  "12-17; G1 compares magnitudes (the sign is P3d's). Counts are read whole, as the board counts, from "
+                  "a random start phase per robot. Percentiles count ties as half; a row on a tie also shows the shares "
+                  "of robots strictly below and at or below the log. A robot that never moves has an infinite "
+                  "breakaway.", ""]
     head = "| log | item | statistic | log value | " + " | ".join(
         f"{lb}: p5 / p50 / p95 | {lb}: pct | {lb}" for lb in labels) + " |"
     lines += [head, "|" + "---|" * (4 + 3 * len(labels))]
@@ -675,7 +689,9 @@ def g1_markdown(result: dict, labels: list, doc: dict | None = None) -> str:
         cells = [row["log"], row["item"], f"{row['statistic']} [{row['unit']}]", f"{row['log_value']:g}"]
         for lb in labels:
             r = result[lb][i]
-            cells += [f"{r['p5']:g} / {r['p50']:g} / {r['p95']:g}", f"{r['percentile']:g}",
+            tie = f" ({r['share_below']:g} below, {r['share_at_or_below']:g} at or below)" \
+                if r["share_below"] < r["share_at_or_below"] else ""
+            cells += [f"{r['p5']:g} / {r['p50']:g} / {r['p95']:g}", f"{r['percentile']:g}{tie}",
                       "pass" if r["pass"] else ("outside: known exception" if r.get("exception") else "**FAIL**")]
         lines.append("| " + " | ".join(cells) + " |")
     for lb in labels:

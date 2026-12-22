@@ -237,11 +237,12 @@ def _z5d120() -> dict:
         "k_f": (k_f, 0.8 * k_f, 1.35 * k_f, f"{src}; 20 N.m at the cam / (7 A - I_idle)"),
         "i_idle": (i_idle, 0.10, 1.0, f"{src}; no-load current not on the label: 0.5 A stand-in. Low end 0.10 A (P6b "
                                       "PR 4's G1; PR 3 had 0.15 A, was 0.25 A): on 12-17 the yaw M1 moved 8 and 10 "
-                                      "counts on +/-0.15 duty pulses under VREF 99.7 mV (0.33 A nominal; robot-tests/"
-                                      "2026-12-17-yaw-m1-pulses), so its idle current sits under that limit; at 0.25 A "
-                                      "only 4% of draws moved and the log sat above the draws' p95; at 0.15 A the + "
-                                      "pulse's breakaway (0.116 s) sat under the p5 of G1's 256 draws at its verdict "
-                                      "seed (a marginal miss: 0.15 A held it at most ensemble seeds)"),
+                                      "counts on +/-0.15 duty pulses under VREF 99.7 mV (robot-tests/2026-12-17-yaw-m1-"
+                                      "pulses). At that VREF's nominal limit, 0.33 A, only 4% of draws moved at 0.25 A "
+                                      "and the log sat above the draws' p95; 0.10 A is margin over 0.15 A for the + "
+                                      "pulse's breakaway (0.116 s). But the board read 0.62-0.99 A in those pulses, so "
+                                      "the true limit there isn't known, and the log doesn't show that this motor "
+                                      "idles under 0.33 A"),
         "i_lim": (i_cont, 0.8 * i_cont, 1.2 * i_cont, f"{src}; 7.0 A continuous, the VREF limit's centre"),
         "f_hold": (NO_CREEP_HOLD, NO_CREEP_HOLD, NO_CREEP_HOLD, f"{src}; no load reaches it in sim: never creeps"),
         "creep": (0.0, 0.0, 0.0, "never creeps"),

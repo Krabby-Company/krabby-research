@@ -187,7 +187,8 @@ def test_g1_passes_a_log_the_bands_produce_and_fails_one_they_cannot(synthetic):
     """P6b PR 4, G1: a log's own duty and VREF through 256 robots drawn by the training sampler; a row passes when the
     log sits inside the ensemble's p5..p95. The law's centre robot's log (the synthetic YH8 knee) sits inside on every
     count and current row; the same log with its counts tripled, a speed no drawn robot reaches, fails each count row,
-    and a row marked a known exception is still not a pass."""
+    and a row marked a known exception is still not a pass. The robots' counts are the board's whole numbers from an
+    unknown start phase, not a fraction from 0."""
     root, log, _ = synthetic
     dr = _tool()
     s = dr.joint_series(dr.read_rows(None, str(log)), 1, 3, "hall")
@@ -208,3 +209,11 @@ def test_g1_passes_a_log_the_bands_produce_and_fails_one_they_cannot(synthetic):
     out = by("tripled", "count change")
     assert dr.g1_summary([dict(out[0], exception="at its current limit"), out[1]]) == \
         "0 of 2 inside p5..p95, 1 known exception, 1 outside"
+    # breakaway needs a change of 2 whole counts: at 20 counts/m every robot travels 1.1 to 1.7 of them in the first
+    # pulse, so the board's counter shows 2 for some start phases only
+    pulse = entry["pulses"][0]
+    coarse = dict(entry, name="coarse", counts_per_unit=20.0, pulses=[pulse],
+                  count=[(t, 2 if t > pulse["t1"] else 0) for t, _ in s["count"]])
+    (b,) = [r for r in dr.g1({"entries": [coarse]}, {"final": str(dr.DUTY_PY)})["final"]
+            if r["statistic"].startswith("breakaway")]
+    assert 0 < b["robots_never"] < dr.G1_ROBOTS, b

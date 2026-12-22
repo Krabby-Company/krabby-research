@@ -134,11 +134,12 @@ TODAY = {
     ("yh8", "i_lim"): "set by the VREF: 500-1000 mV on record (P3a), no VREF of record",
     ("yh8", "f_hold"): "held its load (at least 1 kN shown, construction check)",
     ("z5d120", "v_max"): f"{G1}: 8 and 10 counts on +-0.15 pulses at 100 mV, pct 88-89",
-    ("z5d120", "i_idle"): f"{G1}: moved at 100 mV (0.33 A nominal), so it idles under that; breakaway 0.116-0.138 s, "
-                          "pct 2.7-5.9 (most robots don't move at 100 mV)",
+    ("z5d120", "i_idle"): f"{G1}: not known: it moved at VREF 100 mV, but the board read 0.62-0.99 A there against a "
+                          "nominal 0.33 A limit. At the nominal limit: breakaway 0.138 s, pct 4.5, and 0.116 s, pct 2 "
+                          "(+ pulse, outside, Nick's call pending); most robots don't move",
     ("z5d120", "i_lim"): "set by the VREF; not measured",
-    ("hip", "t_brk"): f"{G1}: 0.24-0.30 s on the 500 mV commissioning pulses, pct 59-79; 0.13 s on a stick jog, pct 16",
-    ("knee", "t_brk"): f"{G1}: 0.08-0.10 s on the commissioning pulses (20 Hz samples), pct 28-45",
+    ("hip", "t_brk"): f"{G1}: 0.24-0.30 s on the 500 mV commissioning pulses, pct 58-79; 0.13 s on a stick jog, pct 14",
+    ("knee", "t_brk"): f"{G1}: 0.08-0.10 s on the commissioning pulses (20 Hz samples), pct 23-41",
     ("yaw", "t_brk"): f"{G1}: see i_idle", ("yaw", "tau_coast"): "the 12-17 capture coasted under 1 count",
     ("all", "read_scale"): f"{G1}: the SLA08's readings sit at pct 9-24, the YH8's at 43-60, the yaw's at 70-88",
     ("all", "dead_band"): f"{G1}: the yaw's 8-10 counts at duty 0.15",

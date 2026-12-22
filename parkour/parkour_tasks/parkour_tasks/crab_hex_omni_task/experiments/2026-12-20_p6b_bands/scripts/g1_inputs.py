@@ -12,9 +12,9 @@ speed, running current, breakaway). The sources, by how close they are to the bo
 * **P3a sitting 1's desk extracts** (``~/krabby/desk-e2e/p3a-s1-bench-20261218/``), because its run logs
   (``000007-6dbfcfacd4dd``, ``000008-6dbfcfacd4dd``) stay on the bench Orin (plan step 0 is Nick's; not copied):
   the stroke tool's own leg summaries (window, duty, start and end counts, and its mid-stroke speed, computed on the
-  Orin from the run log's full 20 Hz TELEMETRY), the commissioning routine's 20 Hz traces, and the traces the sitting
-  printed (2 Hz for run 7, 4 Hz for run 11, ~3 Hz for run 12, 20 Hz for parts of run 3 and the stick jogs). A
-  stroke's duty is the routine's constant duty over its leg window at 50 Hz.
+  Orin once per 20 ms tick from the newest 20 Hz TELEMETRY), the commissioning routine's 20 Hz traces, and the traces
+  the sitting printed (2 Hz for run 7, 4 Hz for run 11, ~3 Hz for run 12, 20 Hz for parts of run 3 and the stick
+  jogs). A stroke's duty is the routine's constant duty over its leg window at 50 Hz.
 
 Left out, with why, in ``excluded``. Run: ``python g1_inputs.py [--out results/g1/g1_inputs.json]``.
 """
@@ -217,8 +217,8 @@ def build() -> dict:
     excluded.append({"log": "P3a Y11 (commission 1.1, first attempt)", "why": "motor power off (Nick, 11:19): no "
                      "current, every sensor 0"})
     # --- P3a sitting 1: the strokes (the stroke tool's legs; traces where printed) ----------------------------------
-    tool = "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz " \
-           "TELEMETRY, on the Orin)"
+    tool = "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel, sampled once per 20 ms " \
+           "tick holding the newest 50 ms TELEMETRY frame, on the Orin)"
     # YH8, 1.2, hall
     yh8 = [("p3a_s1_run8_yh8_y14", "y14-stroke.txt", 1000.0), ("p3a_s1_run9_yh8_y15", "y15-stroke.txt", 1000.0),
            ("p3a_s1_run10_yh8_y16", "y16-stroke.txt", 1000.0), ("p3a_s1_run13_yh8_y23a", "y23a-stroke.txt", 1000.0)]
@@ -311,20 +311,20 @@ def build() -> dict:
                           "stream of one value), STATUS current and pot changes at 20 Hz"},
                  "sla08", "hip", "pot", "1.1", 500.0, "the commissioning VREF the sticks use (DAC 627)",
                  SLA08_CPM * 1000.0, SCALE_SRC["sla08"])
-        pots, curs = {}, {}
+        pots, curs = {}, {}  # curs by the ms: PS2's two extracts overlap, one stamped to 6 decimals, one to 3
         for f in files:
             txt = (EVID / f).read_text()
             for m in re.finditer(r"^([0-9.]+) J1 current (\d+) mA", txt, flags=re.M):
-                curs[float(m.group(1))] = float(m.group(2))
+                curs.setdefault(round(float(m.group(1)), 3), (float(m.group(1)), float(m.group(2))))
             for m in re.finditer(r"^([0-9.]+) cur (\d+)\s+pot (-?\d+)", txt, flags=re.M):
-                curs[float(m.group(1))] = float(m.group(2))
+                curs.setdefault(round(float(m.group(1)), 3), (float(m.group(1)), float(m.group(2))))
                 pots[float(m.group(1))] = int(m.group(3))
             lst = re.search(r"J1 pot changes \(t, pot, cur\): (\[.*\])", txt)
             if lst:
                 for t, p, _c in ast.literal_eval(lst.group(1)):
                     pots[float(t)] = int(p)
         e["count"] = sorted([t, p] for t, p in pots.items())
-        e["current"] = sorted([t, c] for t, c in curs.items() if t0 - 0.5 <= t <= t1 + 0.5)
+        e["current"] = sorted([t, c] for t, c in curs.values() if t0 - 0.5 <= t <= t1 + 0.5)
         lg = {"t0": t0, "t1": t1, "duty": d}
         lg["start"] = [p for t, p in e["count"] if t <= t0][-1]
         lg["end"] = [p for t, p in e["count"] if t <= t1 + 0.5][-1]
