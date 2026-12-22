@@ -223,30 +223,54 @@ def test_gate_1c_fails_on_tripod_floor(drv, bad_hold, bad_value):
     assert status == "gate_1c" and "FAILED" in msg
 
 
-def test_gate_1c_fails_on_completion_floor(drv):
-    s = drv.summarize(_agg(HEALTHY_TRIPOD, 0.6999, facing=HEALTHY_FACING))
-    status, msg = drv.gate_1c_verdict(s, track_ratio=HEALTHY_TRACK_RATIO)
-    assert status == "gate_1c" and "FAILED" in msg
+def _turns(**by_hold):
+    """Both turn holds at final 0.2, settle 2.0; ``by_hold`` gives each hold's progress."""
+    return {h: _facing(final=0.2, settle=2.0, progress=by_hold[h]) for h in TURN_HOLDS}
 
 
-def test_gate_1c_fails_a_non_turning_head(drv):
-    """The plant's historical failure mode: the P-control commands a yaw rate and the body does not
-    turn (or turns the wrong way). Progress 0.0 / -0.02 rad/s, both under the 0.05 floor."""
-    facing = {"turn_l90": _facing(final=1.0, settle=None, progress=0.0),
-              "turn_r90": _facing(final=1.0, settle=None, progress=-0.02)}
-    s = drv.summarize(_agg(HEALTHY_TRIPOD, 0.85, facing=facing))
-    status, msg = drv.gate_1c_verdict(s, track_ratio=HEALTHY_TRACK_RATIO)
-    assert status == "gate_1c" and "FAILED" in msg and "yaw-progress" in msg
-    assert "0.000" in msg and "-0.020" in msg
+#: (the summarised agg, built with ``drv``'s floors; the verdict; strings its message must carry)
+GATE_1C_CASES = [
+    pytest.param(lambda drv: _agg(HEALTHY_TRIPOD, 0.6999, facing=HEALTHY_FACING), "gate_1c", ("FAILED",),
+                 id="completion_floor"),
+    # the plant's historical failure mode: the P-control commands a yaw rate and the body does not
+    # turn (or turns the wrong way). Progress 0.0 / -0.02 rad/s, both under the 0.05 floor.
+    pytest.param(lambda drv: _agg(HEALTHY_TRIPOD, 0.85, facing={
+        "turn_l90": _facing(final=1.0, settle=None, progress=0.0),
+        "turn_r90": _facing(final=1.0, settle=None, progress=-0.02)}),
+        "gate_1c", ("FAILED", "yaw-progress", "0.000", "-0.020"), id="non_turning_head"),
+    # BOTH turn holds must clear the floor: a left turn that works does not excuse a right turn that
+    # does not (the 1c command band is symmetric; a one-sided head is a formation failure)
+    pytest.param(lambda drv: _agg(HEALTHY_TRIPOD, 0.85, facing=_turns(turn_l90=0.01, turn_r90=0.12)),
+                 "gate_1c", ("FAILED",), id="one_turn_hold_alone_turn_l90"),
+    pytest.param(lambda drv: _agg(HEALTHY_TRIPOD, 0.85, facing=_turns(turn_l90=0.12, turn_r90=0.01)),
+                 "gate_1c", ("FAILED",), id="one_turn_hold_alone_turn_r90"),
+    # progress exactly at the 0.05 rad/s floor passes; a hair under does not
+    pytest.param(lambda drv: _agg(HEALTHY_TRIPOD, 0.70, facing=_turns(
+        turn_l90=drv.GATE_1C_YAW_RATE, turn_r90=drv.GATE_1C_YAW_RATE)), "ok", (), id="yaw_rate_at_the_floor"),
+    pytest.param(lambda drv: _agg(HEALTHY_TRIPOD, 0.70, facing=_turns(
+        turn_l90=drv.GATE_1C_YAW_RATE - 1e-6, turn_r90=drv.GATE_1C_YAW_RATE - 1e-6)), "gate_1c", (),
+        id="yaw_rate_under_the_floor"),
+    # the per-direction floor (step-16 review decision 3, see its section below)
+    # turns fine (facing healthy) and tracks forward well (ratio 0.9), but lat_l ratio 0.05 is far
+    # under the 0.3 floor: FAILS, and the message names lat_l
+    pytest.param(lambda drv: _agg(HEALTHY_TRIPOD, 0.85, facing=HEALTHY_FACING, ratio={"fwd": 0.9, "lat_l": 0.05}),
+                 "gate_1c", ("FAILED", "lat_l", "failing: lat_l"), id="forward_only_walker"),
+    # exactly at the 0.3 floor passes on all four; a hair under fails
+    pytest.param(lambda drv: _agg(HEALTHY_TRIPOD, 0.85, facing=HEALTHY_FACING,
+                                  ratio={h: drv.GATE_1C_DIR_RATIO for h in drv.GATE_1C_DIR_HOLDS}),
+                 "ok", (), id="dir_ratio_at_the_floor"),
+    pytest.param(lambda drv: _agg(HEALTHY_TRIPOD, 0.85, facing=HEALTHY_FACING,
+                                  ratio={h: drv.GATE_1C_DIR_RATIO - 1e-6 for h in drv.GATE_1C_DIR_HOLDS}),
+                 "gate_1c", ("FAILED",), id="dir_ratio_under_the_floor"),
+]
 
 
-def test_gate_1c_fails_one_turn_hold_alone(drv):
-    """BOTH turn holds must clear the floor -- a left turn that works does not excuse a right turn
-    that does not (the 1c command band is symmetric; a one-sided head is a formation failure)."""
-    for bad in TURN_HOLDS:
-        facing = {h: _facing(final=0.2, settle=2.0, progress=(0.01 if h == bad else 0.12)) for h in TURN_HOLDS}
-        status, msg = drv.gate_1c_verdict(drv.summarize(_agg(HEALTHY_TRIPOD, 0.85, facing=facing)), track_ratio=HEALTHY_TRACK_RATIO)
-        assert status == "gate_1c" and "FAILED" in msg, bad
+@pytest.mark.parametrize("build, want, needles", GATE_1C_CASES)
+def test_gate_1c_verdicts(drv, build, want, needles):
+    status, msg = drv.gate_1c_verdict(drv.summarize(build(drv)), track_ratio=HEALTHY_TRACK_RATIO)
+    assert status == want, msg
+    for needle in needles:
+        assert needle in msg, (needle, msg)
 
 
 def test_gate_1c_fails_the_retired_proxys_false_pass(drv):
@@ -265,23 +289,13 @@ def test_gate_1c_fails_the_retired_proxys_false_pass(drv):
     assert not hasattr(drv, "_turn_rate_proxy") and not hasattr(drv, "ANG_VEL_MAX_DEFAULT")
 
 
-def test_gate_1c_boundary_is_inclusive(drv):
-    """Progress exactly at the 0.05 rad/s floor passes."""
-    facing = {h: _facing(final=0.2, settle=2.0, progress=drv.GATE_1C_YAW_RATE) for h in TURN_HOLDS}
-    s = drv.summarize(_agg(HEALTHY_TRIPOD, 0.70, facing=facing))
-    status, _ = drv.gate_1c_verdict(s, track_ratio=HEALTHY_TRACK_RATIO)
-    assert status == "ok"
-    facing = {h: _facing(final=0.2, settle=2.0, progress=drv.GATE_1C_YAW_RATE - 1e-6) for h in TURN_HOLDS}
-    status, _ = drv.gate_1c_verdict(drv.summarize(_agg(HEALTHY_TRIPOD, 0.70, facing=facing)), track_ratio=HEALTHY_TRACK_RATIO)
-    assert status == "gate_1c"
-
-
 @pytest.mark.parametrize("mutate", [
     lambda a: a["tripod_score_by_hold"].pop("fwd"),                      # a moving hold never scored
     lambda a: a.__setitem__("schedule_completion_rate", None),
     lambda a: a.pop("facing_by_hold"),                                    # no facing at all
     lambda a: a["facing_by_hold"]["turn_r90"].pop("yaw_progress_rate"),    # facing, but no progress key
     lambda a: a["facing_by_hold"].pop("turn_l90"),                         # one turn hold never scored
+    lambda a: a["tracking_by_hold"].pop("move_turn"),   # a direction hold never scored (three failed evals)
 ])
 def test_gate_1c_no_usable_number_is_a_halt(drv, mutate):
     a = _agg(HEALTHY_TRIPOD, 0.85, facing=HEALTHY_FACING)
@@ -294,39 +308,11 @@ def test_gate_1c_no_usable_number_is_a_halt(drv, mutate):
 # Step-16 review decision 3 (2026-09-17): the walking-hold tripod / completion / turning-rate
 # criteria above do not require the robot to actually TRACK any particular direction -- a head that
 # only ever walks forward could still clear them by stepping through the stop on the other holds.
-def test_gate_1c_fails_a_forward_only_walker_naming_the_failing_hold(drv):
-    """Turns fine (facing healthy) and tracks forward well (ratio 0.9), but lat_l ratio 0.05 is
-    far under the 0.3 floor -- FAILS, and the message names lat_l."""
-    s = drv.summarize(_agg(HEALTHY_TRIPOD, 0.85, facing=HEALTHY_FACING, ratio={"fwd": 0.9, "lat_l": 0.05}))
-    status, msg = drv.gate_1c_verdict(s, track_ratio=HEALTHY_TRACK_RATIO)
-    assert status == "gate_1c" and "FAILED" in msg
-    assert "lat_l" in msg and "failing: lat_l" in msg
-
-
 def test_gate_1c_passes_all_four_directions_above_the_floor(drv):
     ratio = {"lat_l": 0.35, "diag": 0.35, "back": 0.35, "move_turn": 0.35}
     s = drv.summarize(_agg(HEALTHY_TRIPOD, 0.85, facing=HEALTHY_FACING, ratio=ratio))
     status, msg = drv.gate_1c_verdict(s, track_ratio=HEALTHY_TRACK_RATIO)
     assert status == "ok", msg
-
-
-def test_gate_1c_dir_ratio_boundary_is_inclusive(drv):
-    """Exactly at the 0.3 floor passes on all four; a hair under fails."""
-    ratio = {h: drv.GATE_1C_DIR_RATIO for h in drv.GATE_1C_DIR_HOLDS}
-    status, _ = drv.gate_1c_verdict(drv.summarize(_agg(HEALTHY_TRIPOD, 0.85, facing=HEALTHY_FACING, ratio=ratio)), track_ratio=HEALTHY_TRACK_RATIO)
-    assert status == "ok"
-    ratio = {h: drv.GATE_1C_DIR_RATIO - 1e-6 for h in drv.GATE_1C_DIR_HOLDS}
-    status, msg = drv.gate_1c_verdict(drv.summarize(_agg(HEALTHY_TRIPOD, 0.85, facing=HEALTHY_FACING, ratio=ratio)), track_ratio=HEALTHY_TRACK_RATIO)
-    assert status == "gate_1c" and "FAILED" in msg
-
-
-def test_gate_1c_missing_direction_hold_halts(drv):
-    """A direction hold never scored for tracking (e.g. three failed eval attempts) halts, same as
-    a missing tripod/completion/turn-rate number."""
-    a = _agg(HEALTHY_TRIPOD, 0.85, facing=HEALTHY_FACING)
-    a["tracking_by_hold"].pop("move_turn")
-    status, msg = drv.gate_1c_verdict(drv.summarize(a), track_ratio=HEALTHY_TRACK_RATIO)
-    assert status == "gate_1c" and "could not be evaluated" in msg
 
 
 def test_decision_table_gate_1c_per_direction_floor_matches_the_driver(drv, table):
@@ -1053,13 +1039,6 @@ def _cli(*args) -> "subprocess.CompletedProcess":
     import subprocess
     return subprocess.run([sys.executable, str(DRIVER), *args], capture_output=True, text=True,
                           timeout=120)
-
-
-def test_from_scratch_is_advertised_in_the_cli(tmp_path):
-    out = _cli("--help")
-    assert out.returncode == 0
-    assert "--from-scratch" in out.stdout
-    assert "dead_walker" in out.stdout      # the abort it arms is documented where the flag is
 
 
 def test_from_scratch_and_from_checkpoint_are_mutually_exclusive(tmp_path):

@@ -9,7 +9,8 @@
   doses over the chain's eps): ``compose_recipe`` records no conflict for them; the recipe id is
   unchanged.
 
-Both are byte-identical when absent (asserted here on the fixture, and by dry-run identity on the
+Both are byte-identical when absent (the fixture, which uses neither, still validates in
+``test_crab_hex_omni_candidates.py::test_the_shipped_campaign_spec_validates``; and dry-run identity on the
 clock campaign's two yamls when the options landed). Pure Python, no Isaac.
 """
 
@@ -25,7 +26,6 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 OMNI = REPO / "parkour/parkour_tasks/parkour_tasks/crab_hex_omni_task"
 TOOLS = OMNI / "experiments/tools"
-FIXTURE_YAML = REPO / "tests/unit/fixtures/candidates_v2_2026-09-22.yaml"
 SCREEN_YAML = OMNI / "experiments/2026-09-26_stroke_posture/candidates.yaml"
 
 
@@ -68,12 +68,6 @@ def _rec(surv: dict, n: int = 100):
 # ================================================================== the screen yaml itself
 def test_the_screen_yaml_validates_clean(rc, screen):
     verdicts = rc.validate_candidates(copy.deepcopy(screen), strict=False, check_replay=False)
-    assert all(v["ok"] for v in verdicts), [(v["id"], v["reasons"]) for v in verdicts if not v["ok"]]
-
-
-def test_the_fixture_still_validates(rc):
-    doc = rc.load_candidates(FIXTURE_YAML)
-    verdicts = rc.validate_candidates(doc, strict=False, check_replay=False)
     assert all(v["ok"] for v in verdicts), [(v["id"], v["reasons"]) for v in verdicts if not v["ok"]]
 
 

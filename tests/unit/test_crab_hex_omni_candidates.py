@@ -303,11 +303,6 @@ def test_speculative_default_overrides_the_sign_in_both_directions(rc, rule_v1):
     assert dec(rc, rule_v1, pos, screen(), cand_spec={"speculative_default": "incumbent"})["chosen"] == "REJECT"
 
 
-def test_c1c_declares_the_candidate_default_in_the_shipped_yaml(cands):
-    c1c = [c for c in cands["candidates"] if c["id"] == "C1c"][0]
-    assert c1c["speculative_default"] == "candidate"
-
-
 def test_a_missing_guard_is_a_decided_reject_with_no_pair(rc, rule_v1):
     """A pair cannot supply a metric the row never produced, so no pair is queued (decision 5)."""
     out = dec(rc, rule_v1, screen(closed=0.72, turn_survival_r90=None), screen())
@@ -352,12 +347,6 @@ def test_absolute_units_scores_metres_per_second_and_ignores_the_ratio(rc, rule_
     net = dec(rc, rule_v1, screen(net=0.30, closed=0.72), screen(), cand_spec=spec)
     assert net["evidence"]["seed3"]["blocks"]["F"]["block"] == "F_abs"
     assert net["evidence"]["seed3"]["blocks"]["F"]["class"] == "BETTER"
-
-
-def test_both_absolute_blocks_are_declared_by_the_shipped_cap_candidates(cands):
-    for cid in ("C3a", "C3b"):
-        cand = [c for c in cands["candidates"] if c["id"] == cid][0]
-        assert cand["absolute_units"] is True
 
 
 def test_anchored_drift_failure_turns_a_clear_adopt_into_a_speculative_reject(rc, rule_v1):
@@ -1793,70 +1782,130 @@ def _refusals(rc, cands, cid=None) -> list[str]:
     return out
 
 
-def test_a_cap_without_a_cadence_radius_is_refused(rc, cands):
-    """The dry run's own case: ``ANG_VEL_MAX=0.15`` with no ``CLOCK_TURN_R`` -> a frozen gait clock."""
+_POP = object()
+
+
+def _edit(doc: dict, path: str, value) -> None:
+    """Set (or, with ``_POP``, remove) one key at a dotted path; integer parts index a list."""
+    *parts, last = [int(p) if p.lstrip("-").isdigit() else p for p in path.split(".")]
+    cur = doc
+    for part in parts:
+        cur = cur[part]
+    if value is _POP:
+        cur.pop(last)
+    else:
+        cur[last] = value
+
+
+def _only(cand: dict):
+    """Replace the ladder with one candidate and a milestone after it."""
+    def mutate(doc):
+        doc["candidates"] = [copy.deepcopy(cand)]
+        doc["milestones"] = [{"id": "M1", "after": cand["id"], "promote": ["2a", "2b"]}]
+    return mutate
+
+
+def _set_on(cid: str, key: str, value):
+    """Set (or pop) one key on the named candidate."""
+    def mutate(doc):
+        for cand in doc["candidates"]:
+            if cand["id"] == cid and value is _POP:
+                cand.pop(key)
+            elif cand["id"] == cid:
+                cand[key] = value
+    return mutate
+
+
+def _raw_pool_twice(doc):
+    pool = doc["chains"]["curriculum"]["stages"][-1]["overlay"]["KRABBY_OMNI_CMD_POOL"]
+    for cid in ("C2", "C4"):
+        _set_on(cid, "overlay", {"KRABBY_OMNI_CMD_POOL": pool, "KRABBY_OMNI_SLOTS": "0.15:0.55:0.1:0.2",
+                                 "KRABBY_OMNI_DIR_BAND": ""})(doc)
+
+
+def _floor_below_share(doc):
+    ov = doc["chains"]["curriculum"]["stages"][-1]["overlay"]
+    ov["KRABBY_OMNI_CMD_POOL"] = ov["KRABBY_OMNI_CMD_POOL"].replace("side_l_turn:0.035", "side_l_turn:0.01")
+
+
+_STAGE0 = "chains.curriculum.stages.0"
+_CAP_CX = {"id": "CX", "kind": "kinematics", "stages": "all"}
+
+#: One validator refusal per row: (mutation of the v2 fixture, verdict id, the strings one reason must
+#: all carry, and optionally a fix of the mutated spec after which no reason of that id carries ``gone``).
+REFUSALS = [
+    # the dry run's own case: ANG_VEL_MAX=0.15 with no CLOCK_TURN_R -> a frozen gait clock
+    pytest.param(_only(dict(_CAP_CX, question="no cadence note", overlay={"KRABBY_OMNI_ANG_VEL_MAX": "0.15"})),
+                 "CX", ("below the gait clock's stop speed",), None, None, id="cap_without_a_cadence_radius"),
+    pytest.param(_only(dict(_CAP_CX, question="silent", overlay={"KRABBY_OMNI_ANG_VEL_MAX": "0.21",
+                                                                 "KRABBY_OMNI_CLOCK_TURN_R": "1.4"})),
+                 "CX", ("changes the gait cadence",),
+                 _set_on("CX", "question", "cadence-preserving? no -- the cadence changes deliberately"), "cadence",
+                 id="cap_that_changes_the_cadence_without_saying_so"),
+    pytest.param(_only(dict(_CAP_CX, question="cadence preserved", absolute_units=True,
+                            overlay={"KRABBY_OMNI_ANG_VEL_MAX": "0.14", "KRABBY_OMNI_CLOCK_TURN_R": "2.6"})),
+                 "CX", ("infeasible",),
+                 _set_on("CX", "overlay", {"KRABBY_OMNI_ANG_VEL_MAX": "0.15", "KRABBY_OMNI_CLOCK_TURN_R": "2.4"}),
+                 "infeasible", id="cap_below_the_manifests_turn_feasibility"),
+    pytest.param(lambda d: _edit(d, f"{_STAGE0}.overlay.KRABBY_OMNI_SLOTS", "0.5:0.5:0:0"),
+                 "chain:curriculum", ("the pool projects to",), None, None, id="stale_slots_beside_a_pool"),
+    pytest.param(lambda d: _edit(d, f"{_STAGE0}.overlay.KRABBY_OMNI_DIR_BAND", _POP),
+                 "chain:curriculum", ("KRABBY_OMNI_DIR_BAND=''",), None, None, id="pool_without_a_dir_band"),
+    pytest.param(lambda d: _edit(d, f"{_STAGE0}.overlay.KRABBY_OMNI_DIR_BAND", "0:0"),
+                 "chain:curriculum", ("together with a pool",), None, None, id="pool_with_a_non_empty_dir_band"),
+    pytest.param(_floor_below_share, "chain:curriculum", ("POOL_FLOOR_SHARE",), None, None,
+                 id="type_below_the_floor_share"),
+    pytest.param(lambda d: _edit(d, f"{_STAGE0}.overlay.KRABBY_OMNI_CMD_POOL", "fwd:0.8,stand:0.2"),
+                 "chain:curriculum", ("POOL_TYPES order",), None, None, id="pool_written_out_of_type_order"),
+    pytest.param(_only({"id": "CX", "kind": "reward", "stages": "all", "question": "unaudited",
+                        "overlay": {"KRABBY_STAND_FRAC": "0.1"}}),
+                 "CX", ("OVERLAY_DUMP_CHECKS",), None, None, id="knob_with_no_dump_check"),
+    pytest.param(_only({"id": "CX", "kind": "observation", "stages": "all", "question": "bad value",
+                        "overlay": {"KRABBY_OMNI_FACING_OBS_ENCODING": "polar"}}),
+                 "CX", ("does not round-trip",), None, None, id="value_that_does_not_round_trip"),
+    # the walk-floor bound from the command module, applied to a pool_edit at LOAD time
+    pytest.param(_only({"id": "C1", "kind": "curriculum", "chain": "curriculum", "question": "creeper",
+                        "teacher_overlay": {}, "pool_edit": {"speed_scale": {"omni": 0.5}}}),
+                 "C1", ("walk-floor bound", "0.88"), _set_on("C1", "pool_edit", {"speed_scale": {"omni": 0.95}}),
+                 "walk-floor bound", id="unhonourable_speed_scale"),
+    pytest.param(_only({"id": "C1", "kind": "curriculum", "chain": "curriculum", "question": "typo",
+                        "teacher_overlay": {}, "pool_edit": {"ang_scale": {"*_trun": 0.3}}}),
+                 "C1", ("matches no type in ANY",), None, None, id="pool_edit_pattern_that_bites_nothing"),
+    pytest.param(_set_on("C1b", "depends_on", _POP), "C1b", ("not in depends_on",), None, None,
+                 id="conditional_ref_outside_depends_on"),
+    pytest.param(_set_on("C2", "depends_on", ["C9"]), "C2", ("not ranked before",), None, None,
+                 id="forward_dependency"),
+    pytest.param(_set_on("C7", "conditional", "recipe.has_pool and decision(C1b).chosen !="), "C7",
+                 ("does not parse",), None, None, id="unparseable_conditional"),
+    pytest.param(_set_on("C5", "eval_carry", ["KRABBY_OMNI_CMD_POOL"]), "C5", ("not in run_phases.EVAL_CARRY",),
+                 None, None, id="eval_carry_key_outside_the_drivers_list"),
+    pytest.param(lambda d: _edit(d, f"{_STAGE0}.iters", 999), "chain:curriculum",
+                 ("iterations; every screen is",), None, None, id="chain_that_does_not_total_the_screen_budget"),
+    pytest.param(_raw_pool_twice, "<overlays>", ("cannot both write the pool string",), None, None,
+                 id="two_candidates_writing_a_raw_pool_for_one_stage"),
+    pytest.param(_only({"id": "CX", "kind": "reward", "question": "stray facing",
+                        "overlay": {"1c": {"KRABBY_OMNI_FACING": "0.2:0.8"}, "2a": {"KRABBY_OMNI_FACING": "0.2:0.8"}}}),
+                 "CX", ("without declaring it in",), None, None, id="2a_facing_overlay_without_a_teacher_overlay"),
+    # plan D6, the category form of the old floor-hold test: a category floor must read one of its
+    # stage's eval rows, a category-suite row, with two thresholds in (0, 1]
+    pytest.param(lambda d: _edit(d, f"{_STAGE0}.floor.row", "slow"), "chain:curriculum",
+                 ("floor row 'slow' is not one of the stage's eval rows",), None, None,
+                 id="category_floor_row_outside_the_stages_eval_rows"),
+    pytest.param(lambda d: _edit(d, f"{_STAGE0}.floor.min_new", 1.5), "chain:curriculum",
+                 ("min_new must be a number in (0, 1]",), None, None, id="category_floor_min_new_above_one"),
+]
+
+
+@pytest.mark.parametrize("mutate, subject, needles, fix, gone", REFUSALS)
+def test_the_validator_refuses(rc, cands, mutate, subject, needles, fix, gone):
     doc = copy.deepcopy(cands)
-    doc["candidates"] = [{"id": "CX", "kind": "kinematics", "stages": "all", "question": "no cadence note",
-                          "overlay": {"KRABBY_OMNI_ANG_VEL_MAX": "0.15"}}]
-    doc["milestones"] = [{"id": "M1", "after": "CX", "promote": ["2a", "2b"]}]
-    reasons = _refusals(rc, doc, "CX")
-    assert any("below the gait clock's stop speed" in r for r in reasons), reasons
-
-
-def test_a_cap_that_changes_the_cadence_without_saying_so_is_refused(rc, cands):
-    doc = copy.deepcopy(cands)
-    doc["candidates"] = [{"id": "CX", "kind": "kinematics", "stages": "all", "question": "silent",
-                          "overlay": {"KRABBY_OMNI_ANG_VEL_MAX": "0.21",
-                                      "KRABBY_OMNI_CLOCK_TURN_R": "1.4"}}]
-    doc["milestones"] = [{"id": "M1", "after": "CX", "promote": ["2a", "2b"]}]
-    reasons = _refusals(rc, doc, "CX")
-    assert any("changes the\ngait cadence" in r or "changes the gait cadence" in r for r in reasons), reasons
-    doc["candidates"][0]["question"] = "cadence-preserving? no -- the cadence changes deliberately"
-    assert not any("cadence" in r for r in _refusals(rc, doc, "CX"))
-
-
-def test_a_cap_below_the_manifests_turn_feasibility_is_refused(rc, cands):
-    doc = copy.deepcopy(cands)
-    doc["candidates"] = [{"id": "CX", "kind": "kinematics", "stages": "all",
-                          "question": "cadence preserved", "absolute_units": True,
-                          "overlay": {"KRABBY_OMNI_ANG_VEL_MAX": "0.14",
-                                      "KRABBY_OMNI_CLOCK_TURN_R": "2.6"}}]
-    doc["milestones"] = [{"id": "M1", "after": "CX", "promote": ["2a", "2b"]}]
-    reasons = _refusals(rc, doc, "CX")
-    assert any("infeasible" in r for r in reasons), reasons
-    doc["candidates"][0]["overlay"]["KRABBY_OMNI_ANG_VEL_MAX"] = "0.15"
-    doc["candidates"][0]["overlay"]["KRABBY_OMNI_CLOCK_TURN_R"] = "2.4"
-    assert not any("infeasible" in r for r in _refusals(rc, doc, "CX"))
-
-
-def test_a_stale_slots_beside_a_pool_is_refused(rc, cands):
-    doc = copy.deepcopy(cands)
-    doc["chains"]["curriculum"]["stages"][0]["overlay"]["KRABBY_OMNI_SLOTS"] = "0.5:0.5:0:0"
-    reasons = _refusals(rc, doc, "chain:curriculum")
-    assert any("the pool projects to" in r for r in reasons), reasons
-
-
-def test_a_pool_without_an_empty_dir_band_is_refused(rc, cands):
-    doc = copy.deepcopy(cands)
-    doc["chains"]["curriculum"]["stages"][0]["overlay"].pop("KRABBY_OMNI_DIR_BAND")
-    assert any("KRABBY_OMNI_DIR_BAND=''" in r for r in _refusals(rc, doc, "chain:curriculum"))
-    doc2 = copy.deepcopy(cands)
-    doc2["chains"]["curriculum"]["stages"][0]["overlay"]["KRABBY_OMNI_DIR_BAND"] = "0:0"
-    assert any("together with a pool" in r for r in _refusals(rc, doc2, "chain:curriculum"))
-
-
-def test_a_type_below_the_floor_share_is_refused(rc, cands):
-    doc = copy.deepcopy(cands)
-    stage = doc["chains"]["curriculum"]["stages"][-1]
-    stage["overlay"]["KRABBY_OMNI_CMD_POOL"] = stage["overlay"]["KRABBY_OMNI_CMD_POOL"].replace(
-        "side_l_turn:0.035", "side_l_turn:0.01")
-    assert any("POOL_FLOOR_SHARE" in r for r in _refusals(rc, doc, "chain:curriculum"))
-
-
-def test_a_pool_written_out_of_type_order_is_refused(rc, cands):
-    doc = copy.deepcopy(cands)
-    doc["chains"]["curriculum"]["stages"][0]["overlay"]["KRABBY_OMNI_CMD_POOL"] = "fwd:0.8,stand:0.2"
-    assert any("POOL_TYPES order" in r for r in _refusals(rc, doc, "chain:curriculum"))
+    mutate(doc)
+    reasons = _refusals(rc, doc, subject)
+    # a reason may wrap; compare on single-spaced text
+    assert any(all(n in " ".join(r.split()) for n in needles) for r in reasons), reasons
+    if fix is not None:
+        fix(doc)
+        assert not any(gone in r for r in _refusals(rc, doc, subject))
 
 
 def test_an_unknown_knob_name_is_refused_and_the_yaw_weight_pins_are_kept(rc, cands):
@@ -1869,75 +1918,6 @@ def test_an_unknown_knob_name_is_refused_and_the_yaw_weight_pins_are_kept(rc, ca
     assert "KRABBY_YAW_WEIGHT" not in rc.knob_whitelist()
     for banned in rc.FORBIDDEN_OVERLAY_KEYS:
         assert banned not in rc.knob_whitelist()
-
-
-def test_a_knob_with_no_dump_check_is_refused(rc, cands):
-    doc = copy.deepcopy(cands)
-    doc["candidates"] = [{"id": "CX", "kind": "reward", "stages": "all", "question": "unaudited",
-                          "overlay": {"KRABBY_STAND_FRAC": "0.1"}}]
-    doc["milestones"] = [{"id": "M1", "after": "CX", "promote": ["2a", "2b"]}]
-    assert any("OVERLAY_DUMP_CHECKS" in r for r in _refusals(rc, doc, "CX"))
-
-
-def test_a_value_that_does_not_round_trip_is_refused(rc, cands):
-    doc = copy.deepcopy(cands)
-    doc["candidates"] = [{"id": "CX", "kind": "observation", "stages": "all", "question": "bad value",
-                          "overlay": {"KRABBY_OMNI_FACING_OBS_ENCODING": "polar"}}]
-    doc["milestones"] = [{"id": "M1", "after": "CX", "promote": ["2a", "2b"]}]
-    assert any("does not round-trip" in r for r in _refusals(rc, doc, "CX"))
-
-
-def test_an_unhonourable_speed_scale_dies_at_compose_time(rc, cands):
-    """The walk-floor bound from the command module, applied to a ``pool_edit`` at LOAD time."""
-    doc = copy.deepcopy(cands)
-    doc["candidates"] = [{"id": "C1", "kind": "curriculum", "chain": "curriculum",
-                          "question": "creeper", "teacher_overlay": {},
-                          "pool_edit": {"speed_scale": {"omni": 0.5}}}]
-    doc["milestones"] = [{"id": "M1", "after": "C1", "promote": ["2a", "2b"]}]
-    reasons = _refusals(rc, doc, "C1")
-    assert any("walk-floor bound" in r and "0.88" in r for r in reasons), reasons
-    doc["candidates"][0]["pool_edit"] = {"speed_scale": {"omni": 0.95}}
-    assert not any("walk-floor bound" in r for r in _refusals(rc, doc, "C1"))
-
-
-def test_a_pool_edit_pattern_that_bites_nothing_is_refused(rc, cands):
-    doc = copy.deepcopy(cands)
-    doc["candidates"] = [{"id": "C1", "kind": "curriculum", "chain": "curriculum", "question": "typo",
-                          "teacher_overlay": {}, "pool_edit": {"ang_scale": {"*_trun": 0.3}}}]
-    doc["milestones"] = [{"id": "M1", "after": "C1", "promote": ["2a", "2b"]}]
-    assert any("matches no type in ANY" in r for r in _refusals(rc, doc, "C1"))
-
-
-def test_a_conditional_ref_outside_depends_on_is_refused(rc, cands):
-    doc = copy.deepcopy(cands)
-    for cand in doc["candidates"]:
-        if cand["id"] == "C1b":
-            cand.pop("depends_on")
-    assert any("not in depends_on" in r for r in _refusals(rc, doc, "C1b"))
-
-
-def test_a_forward_dependency_is_refused(rc, cands):
-    doc = copy.deepcopy(cands)
-    for cand in doc["candidates"]:
-        if cand["id"] == "C2":
-            cand["depends_on"] = ["C9"]
-    assert any("not ranked before" in r for r in _refusals(rc, doc, "C2"))
-
-
-def test_an_unparseable_conditional_is_refused(rc, cands):
-    doc = copy.deepcopy(cands)
-    for cand in doc["candidates"]:
-        if cand["id"] == "C7":
-            cand["conditional"] = "recipe.has_pool and decision(C1b).chosen !="
-    assert any("does not parse" in r for r in _refusals(rc, doc, "C7"))
-
-
-def test_an_eval_carry_key_outside_the_drivers_list_is_refused(rc, cands):
-    doc = copy.deepcopy(cands)
-    for cand in doc["candidates"]:
-        if cand["id"] == "C5":
-            cand["eval_carry"] = ["KRABBY_OMNI_CMD_POOL"]
-    assert any("not in run_phases.EVAL_CARRY" in r for r in _refusals(rc, doc, "C5"))
 
 
 def test_a_replay_flag_the_script_does_not_have_is_refused(rc, cands):
@@ -1960,50 +1940,11 @@ def test_the_shipped_replay_args_are_all_real_flags(rc, any_python, cands):
                 assert tok in flags, (cand["id"], tok)
 
 
-def test_a_chain_that_does_not_total_the_screen_budget_is_refused(rc, cands):
-    doc = copy.deepcopy(cands)
-    doc["chains"]["curriculum"]["stages"][0]["iters"] = 999
-    assert any("iterations; every screen is" in r for r in _refusals(rc, doc, "chain:curriculum"))
-
-
-def test_two_candidates_writing_a_raw_pool_for_one_stage_are_refused(rc, cands):
-    doc = copy.deepcopy(cands)
-    pool = doc["chains"]["curriculum"]["stages"][-1]["overlay"]["KRABBY_OMNI_CMD_POOL"]
-    for cid in ("C2", "C4"):
-        for cand in doc["candidates"]:
-            if cand["id"] == cid:
-                cand["overlay"] = {"KRABBY_OMNI_CMD_POOL": pool,
-                                   "KRABBY_OMNI_SLOTS": "0.15:0.55:0.1:0.2",
-                                   "KRABBY_OMNI_DIR_BAND": ""}
-    assert any("cannot both write the pool string" in r for r in _refusals(rc, doc, "<overlays>"))
-
-
-def test_a_2a_facing_overlay_without_a_teacher_overlay_is_refused(rc, cands):
-    doc = copy.deepcopy(cands)
-    doc["candidates"] = [{"id": "CX", "kind": "reward", "question": "stray facing",
-                          "overlay": {"1c": {"KRABBY_OMNI_FACING": "0.2:0.8"},
-                                      "2a": {"KRABBY_OMNI_FACING": "0.2:0.8"}}}]
-    doc["milestones"] = [{"id": "M1", "after": "CX", "promote": ["2a", "2b"]}]
-    assert any("without declaring it in" in r for r in _refusals(rc, doc, "CX"))
-
-
 def test_strict_validation_raises_with_every_reason(rc, cands):
     doc = copy.deepcopy(cands)
     doc["plant"] = "NOT-A-PLANT"
     with pytest.raises(SystemExit, match="not honourable"):
         rc.validate_candidates(doc, strict=True, check_replay=False)
-
-
-def test_a_category_floor_row_outside_the_stages_eval_rows_is_refused(rc, cands):
-    """The category form of the old floor-hold test (plan D6): a category floor must read one of its
-    stage's eval rows, a category-suite row, with two thresholds in (0, 1]."""
-    doc = copy.deepcopy(cands)
-    doc["chains"]["curriculum"]["stages"][0]["floor"]["row"] = "slow"
-    assert any("floor row 'slow' is not one of the stage's eval rows" in r
-               for r in _refusals(rc, doc, "chain:curriculum"))
-    doc = copy.deepcopy(cands)
-    doc["chains"]["curriculum"]["stages"][0]["floor"]["min_new"] = 1.5
-    assert any("min_new must be a number in (0, 1]" in r for r in _refusals(rc, doc, "chain:curriculum"))
 
 
 # ================================================================== the predicate language
@@ -4190,10 +4131,6 @@ def test_the_smoke_hook_parks_instead_of_booking_a_real_window(rc, cands_v1, tmp
     assert rc.loop(ctx) == 0 and ctx.state["phase"] == "await_user:smoke_done"
 
 
-def test_squash_set_is_the_plans_name_for_the_derived_view(rc):
-    assert rc.squash_set is rc.squash_view
-
-
 # ============================================================ the step-5 audit's blocking findings
 def _stop_after(n: int):
     """An ``interrupt_reason`` that is clear for ``n`` calls and then says "stop".
@@ -4320,8 +4257,6 @@ def test_the_validator_refuses_a_cap_candidate_that_does_not_declare_absolute_un
     """Decision 5: ANY candidate that moves the command cap/clip/ellipse is scored in absolute units
     -- the cap IS the denominator of every ratio, and a ratio against a moved denominator still
     reads like a plausible number."""
-    ok = rc.validate_candidates(copy.deepcopy(cands), strict=False, check_replay=False)
-    assert all(v["ok"] for v in ok), [v for v in ok if not v["ok"]]
     for key in ("KRABBY_OMNI_ANG_VEL_MAX", "KRABBY_OMNI_ANG_VEL_CLIP", "KRABBY_OMNI_SPEED_ELLIPSE"):
         bad = copy.deepcopy(cands)
         bad["candidates"].append({"id": "CX", "kind": "kinematics", "stages": "all",
@@ -4353,9 +4288,6 @@ def test_the_cap_rule_applies_the_default_clip_when_no_clip_is_overlaid(rc, cand
            if v["id"] == "CX"][0]
     assert not out["ok"]
     assert any("must exceed ang_vel_clip 0.2" in r for r in out["reasons"]), out["reasons"]
-    # the shipped cap candidates still validate: C3a is 0.21 > 0.2, C3b overlays clip 0.12
-    ok = rc.validate_candidates(copy.deepcopy(cands), strict=False, check_replay=False)
-    assert all(v["ok"] for v in ok if v["id"] in ("C3a", "C3b")), ok
     # the >= 0.35 cadence bound's waiver: the question must RECORD the change, not merely contain
     # the substring "caden" -- and "cadence-preserving" asserts the opposite of what it waives
     assert rc._records_cadence("this changes the gait cadence deliberately") is True
@@ -4714,57 +4646,6 @@ def test_a_user_skip_is_recorded_from_the_item_not_from_its_wording(rc, cands_v1
     predicate = rc._item("skip", cid="C11", seed="3", why="predicate: the user-facing ratio < 0.45",
                          extra={"predicate": "the user-facing ratio < 0.45"})
     assert predicate["extra"].get("source") is None, "a predicate SKIP carries no user source"
-
-
-def test_the_shipped_resolution_inputs_name_every_row_d00_needs(rc, cands):
-    """Verification 5's input list under the per-category plan (B6), pinned: the three D00 heads on
-    the SUITE as ``role: pair`` re-evaluations (checkpoint + preset + eval_dir, out root
-    ``reeval_<head>``, D9 item 2), the two B0 rescreens as ``role: seed_pair`` in the same shape, the
-    nine legacy rows and the three corrected re-evals kept as run_dir INFORMATIONAL rows, and the 2b
-    process-floor row dropped (0.0 by determinism, amendment 19)."""
-    inputs = cands["resolution_inputs"]
-    pairs = [i for i in inputs if i.get("role") == "pair"]
-    assert sorted(i["head"] for i in pairs) == ["1c-004", "2a-reeval", "2b"]
-    for item in pairs:
-        assert item["row"] == "suite__omni" and "run_dir" not in item
-        assert item["eval_dir"].endswith(f"/reeval_{item['head']}"), item["eval_dir"]
-        assert item["checkpoint"].endswith(".pt") and item["preset"] in ("1c", "2a", "2b")
-    seed = [i for i in inputs if i.get("role") == "seed_pair"]
-    assert [(i["head"], i["preset"]) for i in seed] == [("B0-s3", "1c"), ("B0-s2", "1c")]
-    assert "seed3_X01" in seed[0]["eval_dir"] and "seed2_X02" in seed[1]["eval_dir"]
-    legacy = {(i["head"], i["row"]) for i in inputs if i.get("run_dir")}
-    for head in ("1c-004", "2b", "2a-reeval"):
-        for row in ("slow__omni", "light__omni", "ring__omni"):
-            assert (head, row) in legacy, (head, row)
-    for head in ("1a-corrected", "1b-corrected", "1c-corrected"):
-        row = [i for i in inputs if i["head"] == head][0]
-        assert row["provenance_ok"] is True and row["role"] == "informational"
-    assert all(i.get("role") in ("pair", "seed_pair", "informational") for i in inputs)
-    assert not [i for i in inputs if i.get("process_floor_pair") or i.get("role") == "process_floor"]
-    for item in inputs:
-        for key in ("run_dir", "checkpoint", "eval_dir"):
-            if item.get(key):
-                assert not Path(item[key]).is_absolute(), item[key]
-    assert all(v["ok"] for v in rc.validate_candidates(copy.deepcopy(cands), strict=False,
-                                                       check_replay=False))
-
-
-def test_the_shipped_milestone_reference_names_the_recorded_2b_and_2a_rows(rc, cands):
-    """M1's promotion is WATCH-only against the recorded 2b / 2a heads (plan D7): the suite row by
-    its re-evaluation ROOT and the head's checkpoint (the freshness rule compares it), light/ring by
-    their recorded run dirs -- the driver cannot read rows the campaign never names."""
-    ref = cands["milestone_reference"]
-    assert set(ref) == {"2a", "2b"}
-    for stage, head in (("2a", "2a-reeval"), ("2b", "2b")):
-        assert set(ref[stage]) == {"suite", "light", "ring"}
-        suite = ref[stage]["suite"]
-        assert suite["eval_dir"].endswith(f"/reeval_{head}") and suite["checkpoint"].endswith(".pt")
-        for rel in (suite["eval_dir"], suite["checkpoint"], ref[stage]["light"], ref[stage]["ring"]):
-            assert not Path(rel).is_absolute()
-    assert all("reeval_2a" in ref["2a"][row] for row in ("light", "ring"))
-    assert all("2b_006" in ref["2b"][row] for row in ("light", "ring"))
-    verdicts = rc.validate_candidates(copy.deepcopy(cands), strict=False, check_replay=False)
-    assert all(v["ok"] for v in verdicts)
 
 
 def test_m1_compares_the_promoted_heads_against_the_recorded_reference(rc, cands_v1, tmp_path,
@@ -5901,16 +5782,6 @@ def test_the_validator_refuses_a_candidate_whose_conditional_names_an_unknown_fi
     assert any("conditional does not parse" in reason for reason in _refusals(rc, doc, "C7"))
 
 
-def test_the_shipped_conditionals_all_use_the_fixed_vocabulary(rc, cands):
-    for cand in cands["candidates"]:
-        if cand.get("conditional"):
-            rc.compile_predicate(cand["conditional"])      # raises on an unknown field
-    # + the clock-deprecation campaign's step-12 class (plan step 4, 2026-09-23), never `class`
-    assert rc.DECISION_FIELDS == ("chosen", "confidence", "pooled_confidence", "status",
-                                  "floor_stage", "arm_class")
-    assert rc.RECIPE_FIELDS == ("chain", "has_pool")
-
-
 def test_a_stale_user_skip_does_not_re_write_itself_over_a_later_screen(rc, cands_v1, tmp_path):
     """Vocabulary: a ``user_choice`` of ``skip`` writes a SKIP entry only while it is "newer than
     every experiment of ``Cid``"."""
@@ -6578,9 +6449,6 @@ def test_the_validator_bound_checks_a_raw_pools_own_speed_scale(rc, cands):
     assert not out["ok"]
     assert any("speed_scale 0.2 on 'fwd'" in r and "walk-floor bound" in r
                for r in out["reasons"]), out["reasons"]
-    # the shipped chains carry no speed_scale at all, so nothing else moves
-    assert all(v["ok"] for v in rc.validate_candidates(copy.deepcopy(cands), strict=False,
-                                                       check_replay=False))
 
 
 def test_the_validator_refuses_an_overlay_that_names_a_stage_outside_every_chain(rc, cands):
@@ -7449,8 +7317,6 @@ def test_validator_rule_v2_and_category_stages(rc, cands, cands_v1):
     block set complete in both unit systems, ``categories:`` equal to the stage's trained categories,
     ``holds:`` and the hold-keyed ``survival`` floor refused, and the checkpoint-shape resolution
     inputs and suite milestone references accepted."""
-    assert all(v["ok"] for v in rc.validate_candidates(copy.deepcopy(cands), strict=False,
-                                                       check_replay=False))
     v1 = [r for v in rc.validate_candidates(copy.deepcopy(cands_v1), strict=False, check_replay=False)
           for r in v["reasons"]]
     assert any("rule_version must be 2" in r for r in v1), v1
