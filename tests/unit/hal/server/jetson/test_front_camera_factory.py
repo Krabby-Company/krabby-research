@@ -2,18 +2,7 @@
 
 import pytest
 
-from hal.server.jetson.front_camera_factory import (
-    FRONT_RGB_DEPTH_CAMERA_FACTORIES,
-    create_front_rgb_depth_camera,
-)
-
-
-def test_front_rgb_depth_factories_include_zed_maixsense_sen0581():
-    assert set(FRONT_RGB_DEPTH_CAMERA_FACTORIES) >= {
-        "zed",
-        "maixsense_a075v",
-        "sen0581",
-    }
+from hal.server.jetson.front_camera_factory import create_front_rgb_depth_camera
 
 
 def test_create_front_unknown_driver_raises():

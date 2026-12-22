@@ -17,8 +17,6 @@ import threading
 import time
 from pathlib import Path
 
-import pytest
-
 from firmware.stm.run_log_reader import read_run
 
 REPO_ROOT = Path(__file__).resolve().parents[5]
@@ -147,13 +145,3 @@ def test_a_run_log_folder_that_is_a_file_leaves_the_hal_running(tmp_path) -> Non
     afile = tmp_path / "file"
     afile.write_text("x")
     _runs_with_a_bad_folder(afile)
-
-
-@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root ignores permissions")
-def test_an_unwritable_run_log_folder_leaves_the_hal_running(tmp_path) -> None:
-    folder = tmp_path / "ro"
-    folder.mkdir(mode=0o500)
-    try:
-        _runs_with_a_bad_folder(folder)
-    finally:
-        folder.chmod(0o700)

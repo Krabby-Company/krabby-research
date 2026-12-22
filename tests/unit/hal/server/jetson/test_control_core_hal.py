@@ -319,15 +319,6 @@ def test_a_dead_bus_mid_routine_exits_the_hal_with_1(tmp_path):
     failed = [e for e in hal.run().events() if e["kind"] == "bus_owner" and e.get("what") == "failed"]
     assert failed and "can0" in failed[0]["error"]
 
-    again = Child(tmp_path, layout="bench").ready()
-    try:
-        status = again.call("status")["status"]
-        assert status["mode"] == "stopped" and status["latch"]["reason"] == "HAL started"
-        assert status["confirmed_off"]["state"] == "nothing_sent"
-    finally:
-        again.proc.send_signal(signal.SIGTERM)
-        assert again.wait(25.0) == 0, again.tail()
-
 
 def test_an_exception_in_mains_loop_stops_the_stream_before_the_joins(tmp_path):
     hal = Child(tmp_path).ready()

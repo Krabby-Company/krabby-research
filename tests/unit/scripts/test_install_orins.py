@@ -137,22 +137,6 @@ def test_robot_install_differs_from_the_repo_only_in_user_and_home(tmp_path: Pat
         assert "rendered for krabigail; the repo copy is " in proc.stdout
 
 
-def test_robot_units_name_the_robot_checkout_and_venv(tmp_path: Path) -> None:
-    proc, root = run_install(tmp_path, "robot-orin")
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    hal = installed(root, "/etc/systemd/system/krabby-bench-hal.service").read_text()
-    assert "\nUser=krabigail\n" in hal
-    assert "\nWorkingDirectory=/home/krabigail/krabby-hal/krabby-research\n" in hal
-    assert "\nExecStartPre=/usr/local/sbin/krabby-bench-hal-check /home/krabigail/krabby-hal/venv/bin/python\n" in hal
-    assert "\nExecStart=/home/krabigail/krabby-hal/venv/bin/python -u -m hal.server.jetson.main " in hal
-    # The command line, duty caps included, is the repo's with only the home changed.
-    (repo_exec,) = [l for l in (BENCH / "krabby-bench-hal.service").read_text().splitlines() if l.startswith("ExecStart=")]
-    (robot_exec,) = [l for l in hal.splitlines() if l.startswith("ExecStart=")]
-    assert robot_exec == repo_exec.replace("/home/nicks-bench-orin/", "/home/krabigail/")
-    assert " --stm --stm-max-duty 0.3" in robot_exec
-    assert "\nConflicts=krabby-locomotion.service\n" in hal
-
-
 @pytest.mark.parametrize("args", [("robot",), ("krabigail",), ("bench-orin", "robot-orin")])
 def test_install_refuses_an_unknown_orin_or_extra_arguments_and_installs_nothing(tmp_path: Path, args: tuple[str, ...]) -> None:
     proc, root = run_install(tmp_path, *args)

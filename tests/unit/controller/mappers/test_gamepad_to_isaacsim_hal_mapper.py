@@ -87,79 +87,38 @@ class TestMapperSingleLegMapping:
         """Create a fresh mapper for each test."""
         self.mapper = _make_mapper()
 
-    def test_map_front_left_leg(self):
-        """Test mapping Front Left leg with axis values."""
-        # LT without LB selects FL
-        state = ControllerState(LT=True, LB=False, LY=-0.5, LX=-0.3, RY=0.2)
-        
-        joint_cmd = self.mapper.map(state)
-        
-        assert isinstance(joint_cmd, JointCommand)
-        positions = joint_cmd.to_positions_dict()
-        assert len(positions) == 18
-        
-        # FL leg indices: 0 (hip_yaw), 1 (hip_pitch), 2 (knee)
-        hip_yaw_idx, hip_pitch_idx, knee_idx = LEG_TO_JOINT_INDICES[LegIdentifier.FRONT_LEFT]
-        
-        # LY=-0.5 -> hip_up_down=0.5 (inverted), LX=-0.3 -> knee_out_in=-0.3, RY=0.2 -> hip_yaw=0.2
-        assert positions[joint_cmd.joint_names[hip_yaw_idx]] == pytest.approx(0.2 * HIP_YAW_SCALE)
-        assert positions[joint_cmd.joint_names[hip_pitch_idx]] == pytest.approx(0.5 * HIP_SCALE)
-        assert positions[joint_cmd.joint_names[knee_idx]] == pytest.approx(-0.3 * KNEE_SCALE)
-        
-        # Other joints should remain at zero
-        for i in range(18):
-            if i not in (hip_yaw_idx, hip_pitch_idx, knee_idx):
-                assert positions[joint_cmd.joint_names[i]] == pytest.approx(0.0)
-
-    def test_map_front_right_leg(self):
-        """Test mapping Front Right leg."""
-        # RT without RB selects FR
-        state = ControllerState(RT=True, RB=False, LY=-0.4, LX=0.6, RY=-0.1)
-        
-        joint_cmd = self.mapper.map(state)
-        
-        # FR leg indices: 3 (hip_yaw), 4 (hip_pitch), 5 (knee)
-        hip_yaw_idx, hip_pitch_idx, knee_idx = LEG_TO_JOINT_INDICES[LegIdentifier.FRONT_RIGHT]
-        positions = joint_cmd.to_positions_dict()
-        # LY=-0.4 -> hip_up_down=0.4, LX=0.6 -> knee_out_in=0.6, RY=-0.1 -> hip_yaw=-0.1
-        assert positions[joint_cmd.joint_names[hip_yaw_idx]] == pytest.approx(-0.1 * HIP_YAW_SCALE)
-        assert positions[joint_cmd.joint_names[hip_pitch_idx]] == pytest.approx(0.4 * HIP_SCALE)
-        assert positions[joint_cmd.joint_names[knee_idx]] == pytest.approx(0.6 * KNEE_SCALE)
-
-    def test_map_all_single_legs(self):
-        """Test mapping each leg individually."""
-        legs = [
-            (LegIdentifier.FRONT_LEFT, ControllerState(LT=True, LB=False)),
-            (LegIdentifier.FRONT_RIGHT, ControllerState(RT=True, RB=False)),
-            (LegIdentifier.MIDDLE_LEFT, ControllerState(LS=True)),
-            (LegIdentifier.MIDDLE_RIGHT, ControllerState(RS=True)),
-            (LegIdentifier.REAR_LEFT, ControllerState(LB=True, LT=False)),
-            (LegIdentifier.REAR_RIGHT, ControllerState(RB=True, RT=False)),
+    def test_map_each_single_leg(self):
+        """Each selector moves its own leg's three joints by the scaled axes, and nothing else."""
+        same = dict(LY=-0.5, LX=0.5, RY=0.5)  # hip_up_down 0.5, knee_out_in 0.5, hip_yaw 0.5
+        same_expected = (0.5 * HIP_YAW_SCALE, 0.5 * HIP_SCALE, 0.5 * KNEE_SCALE)
+        rows = [
+            # LT without LB selects FL; LY=-0.5 -> hip_up_down=0.5 (inverted), LX=-0.3 -> knee_out_in=-0.3, RY=0.2 -> hip_yaw=0.2
+            (LegIdentifier.FRONT_LEFT, dict(LT=True, LB=False, LY=-0.5, LX=-0.3, RY=0.2),
+             (0.2 * HIP_YAW_SCALE, 0.5 * HIP_SCALE, -0.3 * KNEE_SCALE)),
+            # RT without RB selects FR; LY=-0.4 -> hip_up_down=0.4, LX=0.6 -> knee_out_in=0.6, RY=-0.1 -> hip_yaw=-0.1
+            (LegIdentifier.FRONT_RIGHT, dict(RT=True, RB=False, LY=-0.4, LX=0.6, RY=-0.1),
+             (-0.1 * HIP_YAW_SCALE, 0.4 * HIP_SCALE, 0.6 * KNEE_SCALE)),
+            (LegIdentifier.FRONT_LEFT, dict(LT=True, LB=False, **same), same_expected),
+            (LegIdentifier.FRONT_RIGHT, dict(RT=True, RB=False, **same), same_expected),
+            (LegIdentifier.MIDDLE_LEFT, dict(LS=True, **same), same_expected),
+            (LegIdentifier.MIDDLE_RIGHT, dict(RS=True, **same), same_expected),
+            (LegIdentifier.REAR_LEFT, dict(LB=True, LT=False, **same), same_expected),
+            (LegIdentifier.REAR_RIGHT, dict(RB=True, RT=False, **same), same_expected),
         ]
-        
-        for leg, base_state in legs:
-            # Add axis values
-            state = ControllerState(
-                LT=base_state.LT,
-                LB=base_state.LB,
-                RT=base_state.RT,
-                RB=base_state.RB,
-                LS=base_state.LS,
-                RS=base_state.RS,
-                LY=-0.5,  # hip_up_down = 0.5
-                LX=0.5,   # knee_out_in = 0.5
-                RY=0.5,   # hip_yaw = 0.5
-            )
-            
-            joint_cmd = self.mapper.map(state)
-            hip_yaw_idx, hip_pitch_idx, knee_idx = LEG_TO_JOINT_INDICES[leg]
-            
-            # All should have the same scaled values
-            expected = 0.5 * HIP_SCALE
+        for leg, fields, (yaw, pitch, knee) in rows:
+            joint_cmd = self.mapper.map(ControllerState(**fields))
+
+            assert isinstance(joint_cmd, JointCommand)
             positions = joint_cmd.to_positions_dict()
-            assert positions[joint_cmd.joint_names[hip_pitch_idx]] == pytest.approx(expected)
-            assert positions[joint_cmd.joint_names[knee_idx]] == pytest.approx(0.5 * KNEE_SCALE)
-            assert positions[joint_cmd.joint_names[hip_yaw_idx]] == pytest.approx(0.5 * HIP_YAW_SCALE)
+            assert len(positions) == 18
+            hip_yaw_idx, hip_pitch_idx, knee_idx = LEG_TO_JOINT_INDICES[leg]
+            assert positions[joint_cmd.joint_names[hip_yaw_idx]] == pytest.approx(yaw), leg
+            assert positions[joint_cmd.joint_names[hip_pitch_idx]] == pytest.approx(pitch), leg
+            assert positions[joint_cmd.joint_names[knee_idx]] == pytest.approx(knee), leg
+            # Other joints should remain at zero
+            for i in range(18):
+                if i not in (hip_yaw_idx, hip_pitch_idx, knee_idx):
+                    assert positions[joint_cmd.joint_names[i]] == pytest.approx(0.0), (leg, i)
 
 
 class TestMapperMultipleLegsMapping:

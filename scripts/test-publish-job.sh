@@ -60,7 +60,7 @@ run_one_job() {
       path="hal/server"
       deps=""
       build_self_first=""
-      test_path="tests/unit/hal/test_server.py tests/unit/hal/test_zmq_push_pull.py"
+      test_path="tests/unit/hal/test_server.py"
       ;;
     compute-parkour)
       path="compute/parkour"

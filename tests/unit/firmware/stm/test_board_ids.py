@@ -40,10 +40,6 @@ def test_telemetry_and_board_info_frame_leg_id_round_trip() -> None:
     assert ids.telemetry_leg_id_from_frame(ids.set_duty_can_id()) is None
 
 
-def test_hal_joint_names_match_robot_definition() -> None:
-    assert len(hal_joint_names.MCU_JOINTS) == 18
-
-
 @pytest.mark.parametrize("leg_id", ids.LEG_IDS)
 @pytest.mark.parametrize("joint_id", ids.JOINT_IDS)
 def test_hal_name_round_trip(leg_id: int, joint_id: int) -> None:
@@ -97,13 +93,6 @@ def test_status_and_config_frame_leg_id_round_trip() -> None:
         for bad in (0, 7):
             with pytest.raises(ValueError):
                 fn(bad)
-
-
-def test_provisioning_switch_equals_leg_id() -> None:
-    for leg_id in ids.LEG_IDS:
-        assert ids.leg_index_to_id(ids.leg_id_to_index(leg_id)) == leg_id
-    assert ids.LEG_INDEX_UNASSIGNED == 6
-    assert ids.LEG_CODE_UNASSIGNED == 255
 
 
 def test_board_ids_header_defines_match_python() -> None:

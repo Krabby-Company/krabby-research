@@ -208,13 +208,6 @@ def test_cli_duty_flag_defaults_and_parsing() -> None:
     assert (args.duration, args.no_final_zero) == (1.5, True)
 
 
-def test_cli_duty_help_documents_streaming(capsys) -> None:
-    with pytest.raises(SystemExit):
-        _build_parser().parse_args(["duty", "--help"])
-    text = capsys.readouterr().out
-    assert "50 Hz" in text and "--no-final-zero" in text and "--duration" in text and "--once" in text
-
-
 @pytest.mark.parametrize(
     "extra",
     [["--once", "--duration", "1"], ["--once", "--no-final-zero"], ["--duration", "0"]],

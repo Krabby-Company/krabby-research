@@ -212,18 +212,14 @@ def run_tool(listener: Listener, *args: str) -> subprocess.CompletedProcess:
     )
 
 
-def test_run_without_host_or_local_is_refused_and_sends_nothing(listener):
+def test_run_refusals_exit_2_and_send_nothing(listener):
+    """A run with neither --host nor --local, and a duration zero-hold can't take, is refused."""
     proc = run_tool(listener, "run", "zero-hold", "--duration", "5")
     assert proc.returncode == 2, proc
     assert "--local" in proc.stderr and "--host" in proc.stderr
-    time.sleep(0.3)
-    assert listener.connections == [] and not listener.received
-
-
-@pytest.mark.parametrize("duration", ["0", "-1", "nan", "inf", "899", "abc"])
-def test_run_refuses_a_duration_zero_hold_cannot_take(listener, duration):
-    proc = run_tool(listener, "run", "zero-hold", "--local", "--duration", duration)
-    assert proc.returncode == 2, proc
+    for duration in ("0", "-1", "nan", "inf", "899", "abc"):
+        proc = run_tool(listener, "run", "zero-hold", "--local", "--duration", duration)
+        assert proc.returncode == 2, (duration, proc)
     time.sleep(0.3)
     assert listener.connections == [] and not listener.received
 

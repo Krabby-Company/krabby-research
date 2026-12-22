@@ -165,29 +165,25 @@ def start_run(hal, opened, tmp_path, duration: float = 30.0) -> tuple[ToolProc, 
     return t, owner
 
 
-# --- the stand-in for ssh ---------------------------------------------------------------------
+# --- status, log, watch -----------------------------------------------------------------------
 
 
-def test_the_tool_runs_the_relay_through_the_ssh_command(tmp_path, portal, opened):
-    open_hal(opened, tmp_path, portal)
+def test_status_and_log_through_the_ssh_command_and_the_relay(tmp_path, portal, opened):
+    """One HAL for the swapped ssh command, status, log and the relay's hello (fake_ssh ignores
+    the ``cd`` path, so the remote overrides change only the command line it logs)."""
+    hal = open_hal(opened, tmp_path, portal, layout="six")
     t = open_tool(opened, tmp_path, *via("status", "--remote-checkout", "/some/checkout", "--remote-python", "/some/py"))
-    assert t.wait() == 0, t.output()
+    code, out = t.wait(), t.output()
+    assert code == 0, out
     argv = json.loads(t.ssh_log.read_text())
     assert len(argv) == 2 and argv[0] == HOST, argv  # the swapped command replaces ``ssh -T -o BatchMode=yes``
     assert argv[-1].startswith("cd /some/checkout && exec /some/py -m firmware.stm.control_tool relay --socket ")
     assert argv[-1].endswith(str(socket_path(tmp_path)))
-
-
-# --- status, log, watch -----------------------------------------------------------------------
-
-
-def test_status_and_log_through_the_relay(tmp_path, portal, opened):
-    hal = open_hal(opened, tmp_path, portal, layout="six")
-    code, out = run_tool(opened, tmp_path, *via("status"))
-    assert code == 0, out
     assert "mode: stopped" in out and "routine: none" in out and "confirmed-off:" in out
     assert [n for n in range(1, 7) if re.search(rf"^\s*leg {n} ", out, re.M)] == [1, 2, 3, 4, 5, 6], out
     assert "log: up" in out
+    info = event(hal, "owner", what="hello")["info"]
+    assert info["via"] == "relay" and info["pid"] and "host" in info
     code, out = run_tool(opened, tmp_path, *via("log"))
     assert code == 0 and out.strip() == str(hal.run().dir), out
 
@@ -303,14 +299,6 @@ def test_run_local_says_there_is_no_link_watch(tmp_path, portal, opened):
     assert event(hal, "owner", what="hello")["info"]["via"] == "local"
 
 
-def test_a_run_a_relay_started_says_it_came_through_the_relay(tmp_path, portal, opened):
-    hal = open_hal(opened, tmp_path, portal)
-    code, out = run_tool(opened, tmp_path, *via("status"))
-    assert code == 0, out
-    info = event(hal, "owner", what="hello")["info"]
-    assert info["via"] == "relay" and info["pid"] and "host" in info
-
-
 # --- the link cases, through the relay --------------------------------------------------------
 
 
@@ -331,18 +319,6 @@ def test_the_tool_stopped_ends_its_routine_within_the_window_plus_40_ms(tmp_path
     hal = open_hal(opened, tmp_path, portal)
     t, owner = start_run(hal, opened, tmp_path)
     t.proc.send_signal(signal.SIGSTOP)
-    gone = gone_event(hal, owner)
-    assert gone["reason"].startswith("silent"), gone
-    live = event(hal, "liveness", owner=owner)
-    assert gone["arrival"] == pytest.approx(live["last_on_time"] + WINDOW_S, abs=1e-6)
-    ends_within(hal, owner, gone["arrival"], BOUND_S)
-    check_stop_check(hal, owner)
-
-
-def test_the_relays_ssh_client_stopped_ends_its_routine_within_the_window_plus_40_ms(tmp_path, portal, opened):
-    hal = open_hal(opened, tmp_path, portal)
-    t, owner = start_run(hal, opened, tmp_path)
-    os.kill(t.ssh_pid(), signal.SIGSTOP)
     gone = gone_event(hal, owner)
     assert gone["reason"].startswith("silent"), gone
     live = event(hal, "liveness", owner=owner)

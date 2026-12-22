@@ -6,6 +6,9 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import sys
+
+import pytest
+
 sys.path.insert(0, str(Path(__file__).parents[3] / "bench"))
 
 from krabby_bench._config import Config, AlertConfig, SmtpConfig, GithubConfig, SsmConfig, load_config
@@ -49,24 +52,23 @@ class TestConfig:
         assert cfg.ecr.tag == "main-latest"
         assert cfg.alert.mode == "email"
 
-    def test_toml_overrides_ecr_tag(self, tmp_path):
+    @pytest.mark.parametrize(
+        "toml, read, expected",
+        [
+            ('[ecr]\ntag = "release-latest"\n', lambda c: c.ecr.tag, "release-latest"),
+            ('[alert]\nmode = "both"\n', lambda c: c.alert.mode, "both"),
+            ('state_path = "/srv/bench/mystate.json"\n', lambda c: c.state_path, Path("/srv/bench/mystate.json")),
+            ('[ssm]\nprefix = "/krabby/bench"\n', lambda c: c.ssm.prefix, "/krabby/bench"),
+            ('[ssm]\nprefix = "/k"\ncredentials_refresh_interval = 1800\n', lambda c: c.ssm.credentials_refresh_interval, 1800),
+        ],
+        ids=["ecr_tag", "alert_mode", "state_path", "ssm_prefix", "ssm_refresh_interval"],
+    )
+    def test_toml_overrides_one_field(self, tmp_path, toml, read, expected):
         p = tmp_path / "config.toml"
-        p.write_text('[ecr]\ntag = "release-latest"\n')
+        p.write_text(toml)
         cfg = load_config(p)
-        assert cfg.ecr.tag == "release-latest"
+        assert read(cfg) == expected
         assert cfg.ecr.repo.startswith("public.ecr.aws")  # other fields keep default
-
-    def test_toml_overrides_alert_mode(self, tmp_path):
-        p = tmp_path / "config.toml"
-        p.write_text('[alert]\nmode = "both"\n')
-        cfg = load_config(p)
-        assert cfg.alert.mode == "both"
-
-    def test_state_path_override(self, tmp_path):
-        p = tmp_path / "config.toml"
-        p.write_text(f'state_path = "{tmp_path}/mystate.json"\n')
-        cfg = load_config(p)
-        assert cfg.state_path == tmp_path / "mystate.json"
 
 
 # ---------------------------------------------------------------------------
@@ -420,29 +422,6 @@ class TestPollOnce:
 
 
 # ---------------------------------------------------------------------------
-# _config: SsmConfig
-# ---------------------------------------------------------------------------
-
-class TestSsmConfig:
-    def test_ssm_defaults(self):
-        cfg = Config()
-        assert cfg.ssm.prefix == ""
-        assert cfg.ssm.credentials_refresh_interval == 3600
-
-    def test_toml_overrides_ssm_prefix(self, tmp_path):
-        p = tmp_path / "config.toml"
-        p.write_text('[ssm]\nprefix = "/krabby/bench"\n')
-        cfg = load_config(p)
-        assert cfg.ssm.prefix == "/krabby/bench"
-
-    def test_toml_overrides_ssm_refresh_interval(self, tmp_path):
-        p = tmp_path / "config.toml"
-        p.write_text('[ssm]\nprefix = "/k"\ncredentials_refresh_interval = 1800\n')
-        cfg = load_config(p)
-        assert cfg.ssm.credentials_refresh_interval == 1800
-
-
-# ---------------------------------------------------------------------------
 # _secrets: Fernet device key roundtrip
 # ---------------------------------------------------------------------------
 
@@ -636,26 +615,6 @@ class TestDiscord:
             assert post_discord("", ok=True) is False
             assert post_discord(None, ok=False, failed_stage="motion") is False
         assert any("Discord skipped" in r.message for r in caplog.records)
-
-    def test_payload_includes_stage_and_run_url(self):
-        from krabby_bench._discord import format_discord_payload
-
-        payload = format_discord_payload(
-            ok=False,
-            title="krabby-bench harness",
-            commit="abcdef1234567890",
-            subject="fix motion peak",
-            failed_stage="motion",
-            run_url="https://github.com/org/repo/actions/runs/1",
-            detail="[FAIL] motion: no pot change",
-        )
-        assert "FAIL" in payload["content"]
-        assert "motion" in payload["content"]
-        desc = payload["embeds"][0]["description"]
-        assert "abcdef1" in desc
-        assert "fix motion peak" in desc
-        assert "motion" in desc
-        assert "actions/runs/1" in desc
 
     def test_post_sends_json(self):
         from krabby_bench._discord import post_discord

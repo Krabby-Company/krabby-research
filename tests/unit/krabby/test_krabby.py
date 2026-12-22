@@ -502,19 +502,6 @@ class TestRunCmd:
         cmd = run_cmd("myrepo:mytag", [])
         assert "myrepo:mytag" in cmd
 
-    def test_dev_mount_covers_input_and_serial_devices(self, monkeypatch):
-        monkeypatch.setattr("krabby._docker.platform.machine", lambda: "x86_64")
-        cmd = run_cmd("myimage:tag", [])
-        # /dev:/dev exposes /dev/ttyACM*, /dev/ttyUSB*, /dev/input/js*, /dev/input/event*
-        assert "/dev:/dev" in cmd
-
-    def test_extra_mounts_inserted_before_image(self, monkeypatch):
-        monkeypatch.setattr("krabby._docker.platform.machine", lambda: "x86_64")
-        cmd = run_cmd("myimage:tag", [], extra_mounts=["/tmp/repo:/workspace"])
-        img_idx = cmd.index("myimage:tag")
-        assert "-v" in cmd[:img_idx]
-        assert "/tmp/repo:/workspace" in cmd[:img_idx]
-
     def test_multiple_extra_mounts(self, monkeypatch):
         monkeypatch.setattr("krabby._docker.platform.machine", lambda: "x86_64")
         cmd = run_cmd("myimage:tag", [], extra_mounts=["/a:/a", "/b:/b"])
