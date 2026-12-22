@@ -302,7 +302,7 @@ measurement yet". Caveat in the source: one unloaded actuator at a low VREF near
 lags by direction. The pinned value in `test_motor_priors_follow_the_labels` moves with it.
 
 **The ADC clip.** The current limit is capped at what the board can set; `read_scale` is unchanged (Nick 12-20; see
-"Decisions").
+"Decisions"). **Reversed 12-22 (Nick, PR 4):** `read_scale` is now 1 +-12 %.
 
 **The yaw.** `_z5d120`'s `i_idle` low end is now 0.15 A, was 0.25 A (centre 0.5 A and top 1.0 A unchanged). The
 12-17 pulses moved 8 and 10 counts at ±0.15 duty under VREF 99.7 mV (0.33 A nominal), so this motor's idle current is
@@ -439,7 +439,9 @@ in any run.
   - `read_scale` stays 1-3, centre 2 (Nick's rule: no recentring on one log). The clipping at read scale 2 is the
     board's real behaviour for such a robot: its stall current read at twice its true size passes the ADC's
     10,885 mA full scale (about 90 % of drawn hips, 70 % of knees, 83 % of yaws at stall). The contract's stall
-    reading is taken through the same clip.
+    reading is taken through the same clip. **Nick reversed this on 12-22** ("yes, correct it in PR 4"): it isn't a
+    recentring on one log. The driver's limiter and the board's ADC sense the same pin, so a reading at twice the true
+    current isn't a robot that can exist (PR 4, "The corrected current reading").
 
 ### Same-seed checks after the decisions
 
@@ -1056,28 +1058,34 @@ changes no result. Part E's copy also traces the lowest belly corner (`gap_min`,
 ## PR 4: G1 and the band table
 
 Branch `p6b-g1-bands` from main @ `351fa8e2`. Files: `tools/duty_replay.py` (the `--g1` mode) and its test;
-`crab_hex_forward_task/mdp/duty_actuator.py` (the yaw's `i_idle` low end); `scripts/g1_inputs.py`, `g1_seeds.py`,
-`g1_checks.py` and `g1_sag.py` here, with their outputs under `results/g1/`;
+`crab_hex_forward_task/mdp/duty_actuator.py` (`read_scale`, the YH8's `i_idle` top); `scripts/g1_inputs.py`,
+`g1_seeds.py`, `g1_checks.py` and `g1_sag.py` here, with their outputs under `results/g1/`;
 `2026-12-18_p6a2_servos_check/scripts/band_table.py` and its output, `results/bands_final.md` here; `pilot_rise.py`'s
 current cap (#56's N2).
 
-- **G1 on the final bands: 58 of 60 inside, 1 known exception (Nick 12-21), 1 outside, Nick's call pending.** 256
-  robots drawn by the training sampler, verdict seed 4242; 20 log entries, 27 SLA08 rows, 27 YH8 and 6 yaw. The row
-  outside is the 12-17 yaw + pulse's breakaway: 0.1155 s against the draws' p5 of 0.1656 s (no robot earlier, 3.9 % at
-  the log's own sample). PR 1-3's bands read the same; the provisional bands (the control) have five outside, so the
-  gate can fail.
-- **This record first said 59 of 60.** G1 read the model's travel as a fraction from exactly 0.0, where the board
-  reports whole counts from an unknown start phase, so the model broke away up to a count early (the review of #67).
-  The count change and breakaway rows now read whole counts. That moved the one verdict; no band and no exception
-  changed with it. PS2's current also kept 10 STATUS readings twice (902.2 mA from 110 readings, was 903.3 from 120;
-  pct 9.4 either way).
-- **The exception is run 14's + leg at VREF 200 mV** (188.2 counts/s against p5 204.9). The stroke ran at its current
-  limit (659 mA peak against 0.66 A nominal; P3a's results: "At 200 mV the current limit slowed it"), the law has no
-  current-limited speed, and training draws knee VREFs from 1000 to 3000 mV. It stays in the table, outside, with that
-  reason; it is not counted as a pass. The YH8's speed band is unchanged.
-- **One band end widened:** the yaw's idle current's low end from 0.15 to 0.10 A (Nick 12-21, "keep the yaw"). It is
-  margin at the VREF's nominal limit, 0.33 A, not shown to be needed, and the log's own current reading (0.62-0.99 A)
-  contradicts that limit ("What the yaw rows can and can't show", below).
+- **G1 on the final bands: 53 of 54 judged rows inside, 1 known exception, none outside. Six more rows, the yaw's, are
+  shown and not judged (Nick 12-22).** 256 robots drawn by the training sampler, verdict seed 4242; 20 log entries, 27
+  SLA08 rows, 27 YH8 and 6 yaw.
+  - **One of the 53 is a close pass: the YH8's Y12b + pulse current reading.** 732 mA against p95 752 at the verdict
+    seed (pct 93.0). With 256 robots it lands outside at 11 of 40 other seeds, from sampling alone; in one draw of
+    20,000 it is inside (pct 93.2, p95 757 mA). No other judged row lands outside at any of the 40. They were run after
+    the verdict; nothing was widened for them (`results/g1/g1_other_seeds.txt`).
+- **The sim's motor-current reading is corrected** (Nick 12-22, "yes, correct it in PR 4"): a drawn robot now reads its
+  true current within 12 %, where it read 1 to 3 times it. This reverses his 12-20 call to keep 1-3.
+- **The YH8's idle current now goes up to 0.9 A**, was 0.6 A: the bench knee ran unloaded at 0.61-0.73 A, and with the
+  reading corrected all seven of its current rows fall outside at 0.6 A.
+- **The yaw's idle current is back at main's 0.15-1.0 A.** Its true current limit in the 12-17 pulses isn't known, so
+  G1 can't be given the right input and its rows don't count either way ("The yaw: shown, not judged", below).
+- **The known exception is run 14's + leg at VREF 200 mV** (188.2 counts/s; Nick 12-21). It now lands inside (pct 13.7),
+  and stays an exception: it's inside only because 13 % of drawn knees can't move at a 0.66 A limit and count as 0
+  counts/s. The stroke ran at its current limit (659 mA peak against 0.66 A nominal; P3a's results: "At 200 mV the
+  current limit slowed it"), the law has no current-limited speed, and training draws knee VREFs from 1000 to 3000 mV.
+- **The gate can fail, but not on main's bands.** Main's bands also put 53 of the 54 inside: their reading was drawn so
+  wide (1-3 times) that the logs' currents fell inside it. The provisional bands have one row outside, and the
+  corrected reading with the YH8's idle top left at 0.6 A has seven.
+- **Counts are read whole, as the board counts them** (the review of #67): G1 first read the model's travel as a
+  fraction from exactly 0.0. PS2's current also kept 10 STATUS readings twice (902.2 mA from 110 readings, was 903.3
+  from 120).
 - **The knee's widening was tried and undone** (Nick 12-21, "undo the knee, keep the yaw"). This branch first widened
   the YH8's speed band's low end to 34 mm/s for the exception's row; that held at the verdict seed but put the normal
   fast strokes outside at other seeds ("The knee widening, undone", below).
@@ -1086,11 +1094,39 @@ current cap (#56's N2).
   traces, the stroke tool's summaries or end counts); the 12-17 yaw pulses and P1's 12-14 G4 capture are real candumps.
 - **The legs' give passes:** the pooled 1.5 in per leg sits at p20.2 of the slop bands' standing sag (p5 / p50 / p95
   1.00 / 2.11 / 3.74 in).
-- **P6c's baseline on the final bands is PR 2's**, run for run where PR 2 ran it: the yaw's idle current doesn't
-  reach the rise. Nick's bar holds on 4242-4244 (5 falls of 9, none past 15 degrees, G2 98.4-100 %, G3 0). **On seed
-  4245, the seed not used to choose PR 2's fix,** the privileged slop rise meets the reading fixed before it ran: G2
-  98.8 %, G3 0, 1 fall, none past 15 degrees.
-- **The same-seed hashes are main's**, the duty mode's included (`7c091493150093f6`).
+- **P6c's baseline on these bands meets Nick's bar.** The privileged slop rise is where it was: 5 falls over seeds
+  4242-4244 (9 allowed), none past 15 degrees, G2 98.4-100 %, G3 0 of 256. Seed 4245, a repeat, reads the same as its
+  first run. The other rises moved by a few robots.
+- **The default same-seed hashes are main's.** The duty mode's moved, from the YH8's idle top alone ("Checks").
+
+### The corrected current reading (Nick 12-22)
+
+| band | main | now | why |
+|---|---|---|---|
+| `read_scale`, every motor | 2.0 (1.0-3.0) | 1.0 (0.88-1.12) | the reading can't be 2-3 times the limit; the width is the driver's mirror error |
+| the YH8's `i_idle` | 0.3 A (0.15-0.6) | 0.3 A (0.15-0.9) | the bench YH8 ran unloaded at 0.61-0.73 A |
+| the yaw's `i_idle` | 0.5 A (0.15-1.0) | the same | PR 4's 0.10 A low end is undone |
+
+- **Why the old scale was wrong.** The DRV8262's limiter compares VREF with the voltage on its IPROPI pin, and the
+  board's ADC reads that same pin (TI's datasheet, 6.5.2; `board_pins_stm32.c`, `stm32_read_current_ma`). An error in
+  the mirror or the resistor moves the limit and the reading together, so it can't make a motor read 2-3 times its
+  limit. The 1-3 band came from one log, the 12-17 yaw's, whose true limit isn't known.
+- **The width** is the datasheet's current-mirror error: +-12 % at 10-20 % of the driver's rated current, +-7 % at
+  20-40 %, +-4 % above that, and nothing stated below 10 %.
+- **Two logs back it; it wasn't fitted to them.** At 500 mV (1.65 A nominal) the stalled SLA08 read 1.57-1.75 A. At 200
+  mV (0.66 A nominal) the YH8 peaked at 0.659 and 0.874 A. The second peak is 32 % over, more than the band allows, at a
+  current where the datasheet states no error; it's still far from 2-3 times.
+- **What the model still leaves out.** On the board an error in the mirror moves the limit too, so a motor at its limit
+  always reads the nominal limit. The sim draws the two apart, so a robot at its limit reads within 12 % of it.
+- **What the network sees.** Its current input is the reading over the robot's own stall reading, for the hips and the
+  knees (`contract_obs.py`); the yaw's current isn't an input. 20,000 robots at the current limits training draws
+  (`g1_checks.txt`, B):
+
+| | hips, before | hips, now | knees, before | knees, now | yaws, before | yaws, now |
+|---|---|---|---|---|---|---|
+| robots whose reading passes the ADC's top, 10.885 A, at their limit | 99.0 % | 0.9 % | 70.2 % | 0 % | 83.4 % | 0 % |
+| robots whose input reads full early because of it | 89.4 % | 0.2 % | 69.7 % | 0 % | - | - |
+| the share of the true limit where the input reads full (median) | 56 % | 100 % | 84 % | 100 % | - | - |
 
 ### G1: how it runs (`tools/duty_replay.py --g1`)
 
@@ -1113,11 +1149,13 @@ current cap (#56's N2).
   robots strictly below and at or below the log. A robot that never moves has an infinite breakaway. The logs
   validate; nothing was fitted to them.
 - **Known exceptions** come with the inputs (a leg's `known_exception`, set in `g1_inputs.py`): the row stays in the
-  table, outside, with its reason, and the summary counts it apart from both passes and failures. There is one.
-- **Band sets:** `final` is this branch's `duty_actuator.py`; `before_widening` is main's at `351fa8e2` (PR 1-3's
-  bands, sha256 `912341c6…`; it differs from `final` only in the yaw's `i_idle` entry); `provisional` is P6a2's at
-  `896aabee` (sha256 `e41a016f…`). The latter two ran from scratch copies made by `git show`, so the JSON names them
-  by file name and sha256 only.
+  table with its reason and is never counted as a pass, inside or not. There is one.
+- **Shown, not judged** (an entry's `not_judged` reason, also in the inputs): the rows are in the table with their
+  values and percentiles, and the summary counts them apart, neither inside nor outside. The six yaw rows.
+- **Band sets:** `final` is this branch's `duty_actuator.py`; `main` is main's (`351fa8e2`, PR 1-3's bands, sha256
+  `912341c6…`); `provisional` is P6a2's at `896aabee` (sha256 `e41a016f…`); `yh8_idle_top_0p6A` is `final` with the
+  YH8's idle top put back to 0.6 A, that one number changed. The last three ran from scratch copies, so the JSON names
+  them by file name and sha256 only.
 
 ### The logs
 
@@ -1144,93 +1182,77 @@ and the run logs themselves (on the Orin). Count scales: the YH8's 10.58 counts/
 
 ### The verdict
 
-`results/g1/g1_verdict.md` (and `.json`): every row, the three band sets side by side. In short, on the final bands:
+`results/g1/g1_verdict.md` (and `.json`): every row, the four band sets side by side. In short, on the final bands:
 
 | motor | statistic | logs | percentiles |
 |---|---|---|---|
 | SLA08 | mid-stroke speed, duty 0.5 at 1000 mV | 162-194 counts/s | 19-60 |
 | SLA08 | mid-stroke speed, stick (~0.3 at 1000 mV; 0.27 at 500 mV) | 96-98; 87 | 47-54; 57-58 |
-| SLA08 | running reading | 0.90-1.25 A | 9-24 |
-| SLA08 | commissioning pulses: counts, reading, breakaway | 15 / 23; 1.17-1.42 A; 0.24 / 0.30 s | 10 / 31; 13-16; 58 / 79 |
+| SLA08 | running reading | 0.90-1.25 A | 49-72 |
+| SLA08 | commissioning pulses: counts, reading, breakaway | 15 / 23; 1.17-1.42 A; 0.24 / 0.30 s | 10 / 31; 57-75; 58 / 79 |
 | SLA08 | PS4's breakaway | 0.133 s | 14 |
 | YH8 | mid-stroke speed at 1000 mV, duty 0.3 (runs 7-10) | 132-152 counts/s | 52-88 |
 | YH8 | mid-stroke speed at duty 0.5: run 13 (1000 mV); run 14 at 300 mV | 261; 261-262 | 89; 90 |
 | YH8 | mid-stroke speed, P1's stick | 123-139 | 57-75 |
-| YH8 | run 14 at 200 mV: - leg; + leg | 220; 188 | 21; **0.0, the known exception** |
-| YH8 | readings, strokes and pulses | 0.61-0.73 A | 43-60 |
+| YH8 | run 14 at 200 mV: - leg; + leg | 220; 188 | 31; **14, the known exception** |
+| YH8 | readings, strokes and pulses | 0.61-0.73 A | 83-93 |
 | YH8 | commissioning pulses: counts, breakaway | 52-54; 0.08-0.10 s | 59-69; 23-41 |
-| yaw | pulses at 100 mV: counts, reading, breakaway | 8 / 10; 0.75-0.84 A; 0.138 / 0.116 s | 88 / 89; 70-88; 4.5 / **2.0, outside, Nick's call pending** |
+| yaw, not judged | pulses at 100 mV: counts, reading, breakaway | 8 / 10; 0.75-0.84 A; 0.138 / 0.116 s | 91 / 91; 100 (outside); 3.5 / 1.4 (outside) |
 
-Side by side:
+Side by side, the 54 judged rows:
 
 | band set | verdict | outside, apart from the exception |
 |---|---|---|
-| final | 58 of 60 inside, 1 known exception, 1 outside | the yaw's + pulse breakaway (0.1155 s, p5 0.1656 s, pct 2.0) |
-| before widening (main, PRs 1-3) | 58 of 60 inside, 1 known exception, 1 outside | the same row (p5 0.1656 s, pct 1.4) |
-| provisional (control) | 54 of 60 inside, 1 known exception, 5 outside | both yaw count changes (8 and 10 counts, p95 0); both yaw breakaways (10 of 256 robots move); the SLA08's commissioning - pulse (15 counts, p5 19, pct 4.3; PR 3's hip `t_brk` band brought it in) |
+| final | 53 inside, 1 known exception | none |
+| main (PRs 1-3) | 53 inside, 1 known exception | none |
+| provisional | 52 inside, 1 known exception, 1 outside | the SLA08's commissioning - pulse (15 counts, p5 19, pct 4.3; PR 3's hip `t_brk` band brought it in) |
+| final with the YH8's idle top at 0.6 A | 46 inside, 1 known exception, 7 outside | all seven YH8 current rows (0.61-0.73 A against p95 0.52-0.53 A) |
 
 Run 7's row (pct 52) understates its speed: 132.1 counts/s is the tool's rule on 2 Hz samples, about 9 % under the
 samples' own slope (144.6). With every robot read by that rule at those times it sits at pct 76.
 
 What the table says beyond pass and fail:
 
-- **The SLA08's readings sit in the ensemble's low tail** (p9-24), on every SLA08 log. The read scale's centre of 2,
-  or the idle current's 0.8 A, may be high for this motor. Both are inside; neither was changed.
-- **The YH8 runs fast for its band** at the VREFs training draws: p84-90 on the strokes at 300 and 1000 mV, and
+- **It doesn't tell this PR's bands from main's.** With the yaw not judged, main's bands fail none of the 54. The
+  correction rests on how the board senses current, not on G1.
+- **The SLA08's readings are now mid-band** (pct 49-75; they sat at pct 9-24 with the old reading, twice the
+  true current at its centre).
+- **The YH8's readings sit high** (pct 83-93, the largest 2 points under p95): the bench knee idles near the top of its
+  band. Its centre, 0.3 A, is the desk rig's figure and wasn't moved.
+- **The YH8 also runs fast for its band** at the VREFs training draws: pct 84-90 on the strokes at 300 and 1000 mV, and
   within 3 points of p95 at some other ensemble seeds ("How robust").
-- **The yaw moves in only 12 % of the robots** at 100 mV and its nominal limit, so the yaw rows say little about how
-  it moves ("What the yaw rows can and can't show", below).
+- **At 200 mV a slow YH8 stroke can't fail low:** 13 % of drawn knees don't move there, so p5 is 0 on both of run 14's
+  200 mV rows.
 - **No log loads a joint.** G1 doesn't test the stall force, k_f, the hold or the creep; the SLA08's stall force stays
   provisional at 700-3000 N, and no log of the robot resting at duty 0 exists for the hold and creep (PR 2's
   hand-off stands).
 
-### The widened band
+### The yaw: shown, not judged
 
-| band | before | after | the log it was widened for | before: p5, pct | after: p5, pct |
-|---|---|---|---|---|---|
-| Z5D120 `i_idle` low end | 0.15 A | 0.10 A | the 12-17 + pulse at 100 mV, duty 0.15: breakaway 0.1155 s | 0.1656 s, 1.4 | 0.1656 s, 2.0 |
+**G1 can't be given the right current limit for the 12-17 pulses.** At VREF 99.7 mV the limit is nominally 0.33 A, but
+during the pulses the board read 693-988 mA and 622-898 mA (`robot-tests/2026-12-17-yaw-m1-first-power.md`, "Don't rely
+on 3.3 mA/mV"), on the pin the limiter trips on. Either the limiter didn't hold 0.33 A, or the reading is off for
+another reason. The cause isn't known, so "it moved, therefore it idles under 0.33 A" isn't established. What the true
+limit was decides the row that was in question, the + pulse's breakaway (20,000 robots; `g1_checks.txt`, A2):
 
-**It is margin, not shown to be needed, and it rests on the nominal limit.** All of this is at 0.329 A (99.7 mV x
-3.3 mA/mV), in 100,000 draws (`results/g1/g1_checks.txt`, A1). The row passes when at least 5 % of the robots break
-away at or before the log, and at 0.15 A the log sits on that line:
-
-| `i_idle` from | robots at or before the log | with 2 ms of message delay | a 256-robot draw misses | robots that can move |
-|---|---|---|---|---|
-| 0.10 A | 6.8-6.9 % | 6.4-6.5 % | 16 % of the time | 14.4 % |
-| 0.15 A | 5.0-5.1 % | 4.8-4.9 % | 57 % of the time | 10.7 % |
-
-- **The miss that prompted the widening was mostly an unlucky draw.** Read as a fraction, as G1 did then, 6.8 % of
-  robots were at or before the log at 0.15 A, and a 256-robot draw misses that 17 % of the time.
-- **It doesn't fix the row at the verdict seed.** With whole counts 0.10 A and 0.15 A each hold all six yaw rows at 8
-  of 10 ensemble seeds, and both miss at 4242 and 4243 (`results/g1/g1_other_seeds.txt`, part 2).
-- The dead band was left alone. The source text in `duty_actuator.py` says what the log does and doesn't show; the
-  yaw's test passes unchanged.
-
-### What the yaw rows can and can't show
-
-**The rows assume the nominal limit, and the log contradicts it.** During the pulses the board read 693-988 mA and
-622-898 mA (`robot-tests/2026-12-17-yaw-m1-first-power.md`, "Don't rely on 3.3 mA/mV"). The driver trips by comparing
-the IPROPI resistor's voltage with VREF (TI's DRV8262 datasheet, 6.5.2), and the board reads its current from that same
-pin (`stm32_read_current_ma`), so an error in the mirror or the resistor moves the limit and the reading together: it
-can't put the reading at 2-3 times the limit. Either the limiter didn't hold 0.33 A, or the reading is off for another
-reason. The cause isn't known, so "it moved, therefore it idles under 0.33 A" isn't established. The + pulse's
-breakaway by what the true limit was (20,000 robots, whole counts; `g1_checks.txt`, A2):
-
-| true limit | robots at or before the log, `i_idle` from 0.10 A | from 0.25 A (the provisional low end) |
+| true limit | robots at or before the log, `i_idle` from 0.15 A | from 0.25 A (the provisional low end) |
 |---|---|---|
-| 0.329 A (nominal) | 6.8 % | - |
-| 0.5 A | 21.1 % | - |
-| 0.66 A | 35.5 % | 33.1 % |
-| 0.84 A (about the reading) | 45.2 % | 44.6 % |
+| 0.329 A (nominal) | 5.0 % | - |
+| 0.5 A | 19.6 % | - |
+| 0.66 A | 34.7 % | 33.1 % |
+| 0.84 A (about the reading) | 45.0 % | 44.6 % |
 | 1.0 A | 47.9 % | 47.9 % |
 
-- **At a true limit near the reading the row needs neither widening** (PR 3's 0.25 to 0.15 A, nor this PR's).
-- **The count rows' pct 88-89 is not agreement.** At the nominal limit 86 % of drawn yaws can't move and count as 0
-  travel. Those that can go 26 counts at the median (p5-p95 9-39) against the log's 8 and 10; 4.7 % and 7.2 % of them
-  go that little, so among them pulse 1's 8 counts is under p5. That mismatch doesn't depend on the limit: the median
-  is 26-27 counts at every limit above.
+- **At the nominal limit three of the six rows are outside:** both readings (0.84 and 0.75 A, over every drawn robot)
+  and the + pulse's breakaway (0.1155 s against p5 0.1656 s).
+- **The counts' pct 91 is not agreement.** At the nominal limit 89 % of drawn yaws can't move and count as 0 travel.
+  Those that can go 26 counts at the median (p5-p95 9-38) against the log's 8 and 10. That mismatch doesn't depend on
+  the limit: the median is 26-27 counts at every limit above.
 - **The pulses are far from training.** They ran at 99.7 mV; training draws the yaw's limit at 5.6-8.4 A (1700-2550 mV
   at the nominal scale).
+- **PR 4 had widened the yaw's idle current to 0.10 A for that breakaway, and that is undone.** It was margin at the
+  nominal limit (6.8-6.9 % of robots at or before the log, against 5.0-5.1 % at 0.15 A, where 5 % is the line), and at
+  a true limit near the reading the row needs no widening.
 
 ### The knee widening, undone
 
@@ -1240,27 +1262,30 @@ At other ensemble seeds (that commit's `results/g1/g1_other_seeds.txt`) it squee
 strokes over p95 (runs 9 and 13, run 14 at 300 mV), seed 2 two (runs 9 and 10), and seed 3 the 200 mV leg back under
 p5. The law moves at full share speed whenever the current limit is over the idle current, so it can't slow at a low
 limit; widening the speed band slows every robot at every VREF instead. Nick, 12-21: "undo the knee, keep the yaw";
-the row became the known exception. The YH8's band and its test are main's again.
+the row became the known exception. The YH8's speed band is main's again.
 
 ### How robust: other ensemble seeds
 
-`results/g1/g1_other_seeds.txt` (`scripts/g1_seeds.py`), part 1, the final bands at five more seeds: 4244, 1, 2 and 3
-read 59 of 60 inside with the one known exception (its percentile 0-0.4); 4243 reads 58 of 60, with the verdict's row,
-the yaw's + pulse breakaway, outside again (pct 3.1). Rows within 3 points of an edge: the yaw's breakaways
-(p3.7-7.4) and its pulse 1 reading (p92.6-93), the SLA08's stick readings (p6.6-7.8), and the YH8's fast strokes
-(p92.2-93.8).
+`results/g1/g1_other_seeds.txt` (`scripts/g1_seeds.py`), run after the verdict, which stays seed 4242's:
+
+- **At seeds 1-40** (256 robots each) 52 of the 53 judged rows never land outside. The other, the YH8's Y12b + pulse
+  reading, does at 11 (pct 90.6-96.1), so all 53 are inside at 29. In 20,000 robots it's inside at pct 93.2: a close
+  pass, which a 256-robot draw misses about one time in four.
+- **At 4243, 4244, 1, 2 and 3 in detail:** rows within 3 points of an edge are that reading (pct 92.6-94.9) and the
+  YH8's fast strokes (pct 92.2-93.8). Both yaw readings are outside at all five, and the yaw's + breakaway at 4243.
 
 ### Other differences between the logs and G1's reading
 
-Left as they are: none changes a verdict at the verdict seed, each applied alone to its 256 robots (`g1_checks.txt`, D).
+Left as they are: none takes a judged row in or out at the verdict seed, each applied alone to its 256 robots
+(`g1_checks.txt`, D).
 
 | what G1 leaves out | rows | largest move in percentile |
 |---|---|---|
 | commissioning traces are stamped with the routine's 20 ms tick, not the frame's own time | 15 | 41 to 29 (Y12b's + breakaway) |
 | the pot filter's lag, 7 ms | 7 | 58 to 55 (Y11b's - breakaway) |
 | the stroke tool's speeds sit on 20 ms ticks holding the newest 50 ms frame | 18 | 27 to 29 (run 1's + leg) |
-| robots that never move are scored by their stall reading (PS2, PS4; 11 of 256) | 2 | 9.4 to 9.8; 11.3 to 11.8 |
-| command and frame latency, 2 ms (5 ms) | 22 | 41 to 40 (37) (Y12b's + breakaway) |
+| robots that never move are scored by their stall reading (PS2, PS4; 11 of 256) | 2 | 49 to 51; 53 to 56 |
+| command and frame latency, 2 ms (5 ms) | 16 | 41 to 40 (37) (Y12b's + breakaway) |
 
 ### The legs' give (`scripts/g1_sag.py`, `results/g1/g1_sag.json`)
 
@@ -1296,54 +1321,40 @@ top, so they follow the check. P6a2's `results/bands_draft.md` is left as it was
 ### P6c's baseline: the rise on the final bands (`check_rise.py`, K=4, `results/pr4_baseline.json`)
 
 Rigid and slop, privileged and posture + floors, PR 2's teacher (the defaults: tilt gain 0.05, proportional 0.5),
-cap on, from an exported tree at `a5b66971`, one run at a time. 256 random robots and 704 (rigid 648) corner robots
-per run. G3 counts lifted robots; falls are G4's over every env, with those tipped past 15 degrees.
+cap on, from an exported tree at `b7e6104d`, one run at a time (`G_` in the file). 256 random robots and 704 (rigid
+648) corner robots per run. G3 counts lifted robots; falls are G4's over every env, with those tipped past 15 degrees.
+The last set (`F_`, at `a5b66971`) had the old current reading, the YH8's idle top at 0.6 A and the yaw's low end at
+0.10 A.
 
-| run | seed | G2 | G3 (of 256) | falls (past 15 deg) | never lifted | not six-loaded | PR 2's (`E_`) |
+| run | seed | G2 | G3 (of 256) | falls (past 15 deg) | never lifted | not six-loaded | the last set, same columns |
 |---|---|---|---|---|---|---|---|
 | slop, privileged | 4242 | 98.4 % | 0 | 3 (0) | 7 | 0 | the same |
 | slop, privileged | 4243 | 98.8 % | 0 | 1 (0) | 8 | 0 | the same |
 | slop, privileged | 4244 | 100 % | 0 | 1 (0) | 5 | 1 | the same |
-| rigid, privileged | 4242 | 100 % | 5 | 0 | 0 | 6 | the same |
-| rigid, privileged | 4243 | 100 % | 3 | 0 | 0 | 1 | the same |
-| rigid, privileged | 4244 | 100 % | 12 | 0 | 0 | 7 | the same |
-| slop, posture + floors | 4242 | 79.3 % | 55 | 22 (2) | 53 | 66 | the same |
-| slop, posture + floors | 4243 | 80.5 % | 47 | 18 (1) | 55 | 78 | not run |
-| slop, posture + floors | 4244 | 81.2 % | 44 | 15 (1) | 52 | 68 | not run |
-| rigid, posture + floors | 4242 | 84.8 % | 120 | 3 (0) | 38 | 94 | not run with the fix |
-| rigid, posture + floors | 4243 | 84.8 % | 129 | 6 (0) | 39 | 102 | not run |
-| rigid, posture + floors | 4244 | 86.3 % | 122 | 2 (0) | 35 | 93 | not run |
+| slop, privileged | 4245 | 98.8 % | 0 | 1 (0) | 6 | 0 | the same |
+| rigid, privileged | 4242 | 100 % | 6 | 0 | 0 | 6 | 100 % / 5 / 0 / 0 / 6 |
+| rigid, privileged | 4243 | 100 % | 4 | 0 | 0 | 1 | 100 % / 3 / 0 / 0 / 1 |
+| rigid, privileged | 4244 | 100 % | 9 | 0 | 0 | 5 | 100 % / 12 / 0 / 0 / 7 |
+| rigid, privileged | 4245 | 99.6 % | 6 | 0 | 1 | 9 | 99.6 % / 5 / 0 / 1 / 9 |
+| slop, posture + floors | 4242 | 79.3 % | 51 | 21 (4) | 54 | 67 | 79.3 % / 55 / 22 (2) / 53 / 66 |
+| slop, posture + floors | 4243 | 80.9 % | 56 | 19 (3) | 54 | 76 | 80.5 % / 47 / 18 (1) / 55 / 78 |
+| slop, posture + floors | 4244 | 81.2 % | 52 | 18 (0) | 52 | 72 | 81.2 % / 44 / 15 (1) / 52 / 68 |
+| slop, posture + floors | 4245 | 80.5 % | 42 | 19 (2) | 52 | 77 | 80.9 % / 40 / 19 (3) / 51 / 70 |
+| rigid, posture + floors | 4242 | 84.0 % | 111 | 2 (0) | 41 | 88 | 84.8 % / 120 / 3 (0) / 38 / 94 |
+| rigid, posture + floors | 4243 | 84.0 % | 128 | 6 (0) | 40 | 103 | 84.8 % / 129 / 6 (0) / 39 / 102 |
+| rigid, posture + floors | 4244 | 85.5 % | 125 | 1 (0) | 37 | 107 | 86.3 % / 122 / 2 (0) / 35 / 93 |
+| rigid, posture + floors | 4245 | 88.3 % | 129 | 4 (0) | 29 | 98 | 89.1 % / 138 / 5 (0) / 28 / 105 |
 
 - **Nick's bar holds on 4242-4244:** the privileged slop rise has 5 falls of the 9 allowed over the three seeds, none
-  past 15 degrees (the worst tilt 13.7 degrees), G2 98.4-100 % and G3 0 of 256 on each.
-- **The seven runs PR 2 also made are identical to PR 2's**, every per-robot field to the five significant digits PR 2
-  kept (`results/pr2_check_E_*.json`), apart from the label of the yaw `i_idle` corner robots (0.10 A, was 0.15 A).
-  Those robots, and every drawn robot, rise exactly as before: the yaw's idle current doesn't reach the rise. So the
-  baseline on the final bands is PR 2's, extended by the five runs PR 2 didn't make.
-- **Rigid posture + floors** was run in PR 2 only on the gain-0.1 teacher (`A_`, G2 96.1 %, G3 182, 47 falls); with
-  the fix it reads G2 85-86 %, G3 120-129, 2-6 falls. PR 2's hand-off stands: posture + floors is no reference for a
-  stand on these bands.
-
-**Seed 4245, the seed not used to choose PR 2's fix** (Nick 12-21, "Add a fresh seed"). The fix was chosen on 4242-4244
-and judged on them, so that pass is in-sample. No earlier run used seed 4245: main's code, records and scripts and
-PR 2's run folders have none, and the P6b plan names it only in its 12-21 note adding it. It ran after the bands
-were settled and the twelve above were done, from the same tree; nothing was changed in response to it. The reading
-was fixed before the run, for the privileged slop rise: G2 at least 90 %, G3 at most 9 of 256, no robot past 15
-degrees, and more than 3 falls flagged (the coordinator's line, a third of Nick's 9 over three seeds; not Nick's
-bar, which stays on 4242-4244). Rigid and posture + floors are reported, not judged.
-
-| run | seed | G2 | G3 (of 256) | falls (past 15 deg) | never lifted | not six-loaded |
-|---|---|---|---|---|---|---|
-| slop, privileged | **4245** | 98.8 % | 0 | 1 (0) | 6 | 0 |
-| rigid, privileged | **4245** | 99.6 % | 5 | 0 | 1 | 9 |
-| slop, posture + floors | **4245** | 80.9 % | 40 | 19 (3) | 51 | 70 |
-| rigid, posture + floors | **4245** | 89.1 % | 138 | 5 (0) | 28 | 105 |
-
-**On 4245 the privileged slop rise meets the reading fixed before it ran:** G2 98.8 %, G3 0 of 256, no robot past 15
-degrees (the worst 9.9 degrees), 1 fall (env 202), not over the 3-fall flag. Rigid and posture + floors on 4245,
-reported and not judged, differ from the other three seeds' spread in a few places: slop posture + floors has 3
-robots past 15 degrees (1-2 on 4242-4244) and G3 40 (44-55); rigid posture + floors G2 89.1 % and G3 138 (84.8-86.3 %,
-120-129); rigid privileged G2 99.6 %, one robot never lifted (100 %, none).
+  past 15 degrees (the worst tilt 13.6 degrees), G2 98.4-100 % and G3 0 of 256 on each.
+- **Seed 4245 meets the reading fixed before its first run** (for the privileged slop rise: G2 at least 90 %, G3 at
+  most 9 of 256, no robot past 15 degrees, more than 3 falls flagged): G2 98.8 %, G3 0, worst tilt 9.9 degrees, 1 fall.
+  It's a repeat now: it had been run once, on `a5b66971`, and wasn't used to choose PR 2's fix.
+- **What moved it.** The teacher doesn't use the current reading, and the yaw's idle current didn't reach the rise
+  before (the last set matched PR 2's runs, which had 0.15 A), so the changes come from the YH8's idle top. The
+  privileged rises keep their counts to within 3 robots of 256. Posture + floors moves by up to 9 robots in G3, 3
+  falls and 2 more robots past 15 degrees in a run, both ways across the seeds.
+- PR 2's hand-off stands: posture + floors is no reference for a stand on these bands.
 
 ### Hand-offs
 
@@ -1355,7 +1366,8 @@ robots past 15 degrees (1-2 on 4242-4244) and G3 40 (44-55); rigid posture + flo
   - **The table rule:** the top at the mean terrain under the six toes plus 22.5-24 in, pitch -3.5 to 3.5 degrees,
     roll -1 to 1; a 2-4 in rise at 5 mm/s, a 5 s hold, then duty 0. Score with `check_gates.py`, G4 from the start
     (PR 1's hand-off: record `corner_gap_start_in` and `corner_gap_min_per_corner_in`).
-  - **The baseline above is P6c's reference**, seed 4245 as the one not used to choose PR 2's fix.
+  - **The baseline above is P6c's reference.**
+  - **The network's current input now spans the motor's whole range** ("The corrected current reading").
   - PR 1's and PR 2's hand-offs stand: hold with power, set the G3 bar knowingly, record the tilt at duty 0, and the
     rocking checks.
   - **The knee's speed doesn't fall with its current limit in the sim.** A knee at a VREF under 1000 mV is outside
@@ -1374,43 +1386,43 @@ robots past 15 degrees (1-2 on 4242-4244) and G3 40 (44-55); rigid posture + flo
     12-17 it read 0.62-0.99 A against a nominal 0.33 A, cause unknown.
   - **The speed.** Log the yaw's no-load speed at a VREF training uses (a 5.6-8.4 A limit, 1700-2550 mV nominal). The
     12-17 pulses went 8 and 10 counts where the median drawn yaw that can move goes 26. The band's 0.5 A idle centre
-    is left for Nick.
+    is left for Nick. With the true limit known, the 12-17 pulses can be judged again.
 
 ### Checks
 
-- **Same-seed hashes** on this branch at `a5b66971` (the band change; an exported tree, every module loaded from it, no
-  shared-checkout file): 300 steps `0dfcff5c5f566837`, 500 steps (episode 4 s) `0d492c58fd3379f5`, duty mode 150 steps
-  `7c091493150093f6`; all 15 arrays of each identical to PR 2's runs. The yaw's `i_idle` change doesn't reach the duty
-  mode's arrays: the sim runs the yaw's law at no load, where any limit above the idle current lets it run at its full
-  share, and training's limits (5.6-8.4 A) are all above it (at most 1.0 A). So the wider band changes the yaw's
-  current, not its motion (4096 draws on both files: every other parameter equal, the no-load motion bit-identical;
-  `g1_checks.txt`, B). The review's fixes change text only in that file, so no Isaac run was repeated. With the knee
-  widened (`3b13b6b5`), the duty mode's hash had moved to `71e7abeac9d9fc49` (its `[DUTY]` line: knee `v_max` mean
-  0.0473 to 0.0455 m/s, the triangular mean's own change); undoing the knee brought it back. `pilot_rise.py`'s cap (N2)
-  is on none of these paths.
+- **Same-seed hashes** at `b7e6104d` (the three band changes; an exported tree, every module loaded from it, no
+  shared-checkout file), the observation array's:
+  - 300 steps `0dfcff5c5f566837` and 500 steps (episode 4 s) `0d492c58fd3379f5`: main's.
+  - **Duty mode, 150 steps: `742d02275365e2c4`, was `7c091493150093f6`.** The YH8's idle top alone moves it: a run with
+    only that changed gives the new hash, and one with only the reading changed gives the old one, all 15 arrays
+    identical. A higher idle current leaves a loaded knee less of its limit to push with. This run doesn't arm the
+    network's sensor contract, so the reading isn't in its arrays; no same-seed run covers it.
+  - On the way here: with the knee's speed widened (`3b13b6b5`) the duty hash was `71e7abeac9d9fc49`, and undoing that
+    brought it back.
 - **sn3's tag check** was not re-run: sn3's res0 runs the position path (`parkour_actions` builds the duty actuator
   only in duty mode), which the default-env hashes cover, and this PR changes no other library code.
 - **Unit suite** (`tests/unit`, the CI command: `-n 2 --dist loadscope --timeout=60`; the battery test left out, it
-  needs tkinter), in this worktree with the review's fixes: 8744 passed, 219 skipped, 3 failed, the three known ones
-  (the two task4 tests and the rod-speed test, recorded data missing). Main at `351fa8e2`, the same command in the same
-  worktree: 8743 passed, 219 skipped, the same 3 failed. PR 2's 8837 came from this worktree as it stood then; main
-  itself read 8743 here on 12-21.
-- **Tests:** one new (`test_g1_passes_a_log_the_bands_produce_and_fails_one_they_cannot`: G1 passes the law's own log,
-  fails it with its counts tripled, never counts a known exception as a pass, and needs two whole counts for a
-  breakaway, which fails on the code before the review), one per acceptance check G1 adds. The sag check and the band
-  table are a script and a generated table: no tests. `test_duty_actuator.py` is main's.
-- **The baselines on the widened knee** (`3b13b6b5`) were stopped and discarded when the knee was undone: seven of
-  the twelve had finished and one was stopped mid-run. None is used here; seed 4245 had not started.
+  needs tkinter), in this worktree with main's `689324a3` merged in: 8683 passed, 219 skipped, 3 failed, the three known
+  ones (the two task4 tests and the rod-speed test, recorded data missing). The merge took out 61 (it was 8744): main's
+  test removals, #64-#68.
+- **Tests:** one new (`test_g1_passes_a_log_the_bands_produce_and_fails_one_they_cannot`: G1 passes the law's own log
+  and fails it with its counts tripled; a known exception is never a pass, inside or not; a log marked not judged counts
+  neither way; a breakaway needs two whole counts). No existing test pinned the old scale or idle ends. The sag check
+  and the band table are a script and a generated table: no tests. `test_duty_actuator.py` is main's.
+- **The discarded baselines:** the runs on the widened knee (`3b13b6b5`) were stopped when the knee was undone; seven of
+  the twelve had finished. None is used here.
 
 ### Not verified
 
 - **The run logs.** G1 ran on the desk reconstructions; the P3a rows at 2-4 Hz and the stroke tool's summaries are
   coarser than the run logs' 20 Hz. Re-run G1 when `000007` / `000008` reach the desktop.
-- **The count and current scales:** the SLA08's 2.96 counts/mm is unverified, and the VREF limit's 3.3 mA/mV is the
-  nominal figure.
+- **The count and current scales:** the SLA08's 2.96 counts/mm is unverified. The VREF limit's 3.3 mA/mV is the nominal
+  figure; two bench logs agree with it at 0.66 and 1.65 A, and nothing on file checks it at the 3.3-9.9 A training
+  draws.
+- **The corrected reading in a trained policy.** No Isaac run here arms the sensor contract; its unit tests do.
 - **The yaw's true current limit in the 12-17 pulses,** and so what its idle current is.
-- **The verdict seed:** the verdict is at seed 4242. Of five more seeds one agrees with it on every row; the other four
-  put the yaw's + pulse breakaway just inside. The rows near an edge are listed.
+- **The verdict seed:** the verdict is at seed 4242. At other seeds one judged row, the current reading of the YH8's
+  first Y12b pulse, lands outside about one time in four.
 - **Loaded behaviour:** no log loads a joint (stall force, k_f, hold, creep).
 - **The lowerings** are old-board runs read by tape, seven of nine censored at the abort line.
 
