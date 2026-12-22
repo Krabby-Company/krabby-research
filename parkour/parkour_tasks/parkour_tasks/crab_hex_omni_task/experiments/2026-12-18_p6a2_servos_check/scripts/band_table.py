@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """The band table, read from the code that draws each part, so the table cannot drift from the draws: the duty law's
-priors (``duty_actuator.py``), the hip pin widths (``pin_knobs.py``), the slop bands, the contract's sensor and bus bands
-(``firmware/stm/obs_contract.json``) and the rise's scenario draws (``check_rise.py``). P6a2 PR D wrote it as a DRAFT
-(``../results/bands_draft.md``); P6b PR 4 makes it the final table (``2026-12-20_p6b_bands/results/bands_final.md``).
+priors (``duty_actuator.py``), the hip pin widths (``pin_knobs.py``), the slop bands, the contract's sensor and bus
+bands (``firmware/stm/obs_contract.json``) and the rise's scenario draws (``check_rise.py``). P6a2 PR D wrote it as a
+DRAFT (``../results/bands_draft.md``); P6b PR 4 makes it the final table
+(``2026-12-20_p6b_bands/results/bands_final.md``).
 
-Each row: part, joint or scope, centre, low, high, the draw's shape, ``pilot?`` (P6a2 step 9's pilot: ``yes`` = it read it
-directly, ``maybe`` = its result bears on it), ``stand-in?`` (``yes``: the centre or a bound rests on no label figure or
-measurement, as its source says), where today's robot sits (a measurement, G1's percentile, or "not measured"), and its
-source (as the code states it).
+Each row: part, joint or scope, centre, low, high, the draw's shape, ``pilot?`` (P6a2 step 9's pilot: ``yes`` = it read
+it directly, ``maybe`` = its result bears on it), ``stand-in?`` (``yes``: the centre or a bound rests on no label figure
+or measurement, as its source says), where today's robot sits (a measurement, G1's percentile, or "not measured"), and
+its source (as the code states it).
 
   python3 band_table.py [--out ../../2026-12-20_p6b_bands/results/bands_final.md]
 """
@@ -111,10 +112,10 @@ SLOP_WHAT = {"kv": ("series spring's elastic part, vertical-equivalent [N/m]",
                         "check: common 0-3 in, per leg +-1 to 1.5 (the wide end taken)")}
 
 
-#: Where today's robot sits, by row key (P6b PR 4). G1 = ``2026-12-20_p6b_bands/results/g1/g1_verdict.md``: the logs'
-#: own duty and VREF through 256 robots drawn from these bands; "pct" is the log's percentile in that ensemble. The bench
-#: SLA08 and YH8 are P3a sitting 1's (desk extracts, run logs not on the desktop) and P1's 12-14 G4 capture; the yaw is
-#: the 12-17 pulses. A reading's percentile includes the drawn read scale.
+#: Where today's robot sits, by row key (P6b PR 4). G1 = ``2026-12-20_p6b_bands/results/g1/g1_verdict.md``: the
+#: logs' own duty and VREF through 256 robots drawn from these bands; "pct" is the log's percentile in that ensemble.
+#: The bench SLA08 and YH8 are P3a sitting 1's (desk extracts, run logs not on the desktop) and P1's 12-14 G4 capture;
+#: the yaw is the 12-17 pulses. A reading's percentile includes the drawn read scale.
 G1 = "G1 (results/g1/g1_verdict.md)"
 TODAY = {
     ("sla08", "v_max"): f"{G1}: mid-stroke 162-194 counts/s at duty 0.5 / 1000 mV, pct 19-60; 87 at 0.27 / 500 mV, pct "
@@ -126,15 +127,15 @@ TODAY = {
     ("sla08", "f_hold"): "not measured (no log of the robot resting at duty 0)",
     ("sla08", "f_hold_likely"): "not measured",
     ("sla08", "creep"): "not measured", ("sla08", "creep_p"): "not measured",
-    ("yh8", "v_max"): f"{G1}: mid-stroke 123-152 counts/s at duty ~0.3 / 1000 mV, pct 61-93; 261-262 at 0.5 / 300 and "
-                      "1000 mV, pct 92-93; 188 (+ leg) and 220 (- leg) at 0.5 / 200 mV, pct 5.5 and 38. The YH8 runs "
-                      "near the band's top at the VREFs training draws (results/g1/g1_other_seeds.txt)",
+    ("yh8", "v_max"): f"{G1}: mid-stroke 123-152 counts/s at duty ~0.3 / 1000 mV, pct 52-88; 261-262 at 0.5 / 300 and "
+                      "1000 mV, pct 89-90; at 0.5 / 200 mV 220 (- leg), pct 21, and 188 (+ leg), under p5: G1's known "
+                      "exception (Nick 12-21; the stroke at its current limit, which the law doesn't model)",
     ("yh8", "i_idle"): f"{G1}: running readings 0.61-0.68 A, pct 43-57; pulse readings 0.65-0.73 A, pct 48-60",
     ("yh8", "i_lim"): "set by the VREF: 500-1000 mV on record (P3a), no VREF of record",
     ("yh8", "f_hold"): "held its load (at least 1 kN shown, construction check)",
     ("z5d120", "v_max"): f"{G1}: 8 and 10 counts on +-0.15 pulses at 100 mV, pct 88-89",
-    ("z5d120", "i_idle"): f"{G1}: moved at 100 mV (0.33 A nominal), so it idles under that; breakaway 0.116-0.138 s, pct "
-                          "2.7-5.9 (most robots don't move at 100 mV)",
+    ("z5d120", "i_idle"): f"{G1}: moved at 100 mV (0.33 A nominal), so it idles under that; breakaway 0.116-0.138 s, "
+                          "pct 2.7-5.9 (most robots don't move at 100 mV)",
     ("z5d120", "i_lim"): "set by the VREF; not measured",
     ("hip", "t_brk"): f"{G1}: 0.24-0.30 s on the 500 mV commissioning pulses, pct 59-79; 0.13 s on a stick jog, pct 16",
     ("knee", "t_brk"): f"{G1}: 0.08-0.10 s on the commissioning pulses (20 Hz samples), pct 28-45",
@@ -152,7 +153,6 @@ TODAY = {
     ("contract", "yaw_hall.period"): "961-1002 (old yaw calibration)",
     ("scenario", "mass_kg"): "not weighed (estimates)",
 }
-#: Rows a stand-in although their source doesn't say so.
 #: Stand-ins whose sources don't say so in words: the SLA08's hold (an estimate, PR 2's construction check) and the IMU
 #: rows P2b's measurements replace (sn3's IMU model, the rates on record).
 STAND_IN = {("sla08", "k_f"), ("sla08", "f_hold"), ("sla08", "f_hold_likely"), ("contract", "imu.zed.rate_hz"),
@@ -288,12 +288,13 @@ def rows():
     sn3 = "sn3's scenario (sn3_train.py / sn3_res0.py), carried over by the P6a2 plan; check_rise.py's SCENARIO"
     out += [("scenario", "table height [in]", *sc["table_in"], "uniform", sn3 + " (DESIGN decision 4); since P6b PR 1 "
              "the table top is that height above the mean terrain under the six toes (as the tape read it); centre = "
-             "sn3's nominal 23.0, the check's centre draw (the band's midpoint is 23.25)", "", ("scenario", "table_in")),
+             "sn3's nominal 23.0, the check's centre draw (the band's midpoint is 23.25)", "",
+             ("scenario", "table_in")),
             ("scenario", "rise [in]", *sc["rise_in"], "uniform", sn3 + " at 5 mm/s, hold 5 s, then duty 0", "",
              ("scenario", "rise_in")),
-            ("scenario", "table pitch, front up [deg]", *sc["tilt_pitch_deg"], "uniform", "P6b PR 1: front-down through "
-             "level to front-up (P6 DESIGN decision 4; was sn3's 1.5-3.5); centre = sn3's TILT_NOMINAL 2.6, the "
-             "check's centre draw", "", ("scenario", "tilt_pitch_deg")),
+            ("scenario", "table pitch, front up [deg]", *sc["tilt_pitch_deg"], "uniform", "P6b PR 1: front-down "
+             "through level to front-up (P6 DESIGN decision 4; was sn3's 1.5-3.5); centre = sn3's TILT_NOMINAL 2.6, "
+             "the check's centre draw", "", ("scenario", "tilt_pitch_deg")),
             ("scenario", "table roll [deg]", *sc["tilt_roll_deg"], "uniform", sn3, "", ("scenario", "tilt_roll_deg")),
             ("scenario", "ground under the toes: coarse layer amplitude [mm]", 0.0, 0.0, COARSE_TOP_MM,
              f"by terrain row: {COARSE_TOP_MM / TOP_LEVEL:g} mm a row, rows 0-{TOP_LEVEL} uniform; a flat column, a "
@@ -319,11 +320,12 @@ def main():
              "`stand-in?`: yes = the centre or a bound rests on no label figure or measurement, as its source says. "
              "`today`: where today's robot sits, a measurement or G1's percentile (`results/g1/g1_verdict.md`: each "
              "log's duty and VREF through 256 robots drawn from these bands), else not measured.", "",
-             "P6b PR 4 widened two bands for G1 (their sources say why): the YH8's no-load speed's low end to 34 mm/s "
-             "(was 40) and the yaw's idle current's low end to 0.10 A (was 0.15).", "",
+             "P6b PR 4 widened one band for G1 (its source says why): the yaw's idle current's low end to 0.10 A (was "
+             "0.15). The YH8's speed band stays 40-56 mm/s; run 14's 200 mV stroke is G1's one known exception (Nick "
+             "12-21).", "",
              "Leg slop on the SLA08 plant (P6b PR 2, 2026-12-21): `SLOP_ENV`. Stiffness, the knee / hip split, "
-             "lash, toe drop and the hip pins each draw one common value per robot and a small per-leg spread about it; "
-             "`low` and `high` are the common value's. No hip home offset and no slew-gate parts.", "",
+             "lash, toe drop and the hip pins each draw one common value per robot and a small per-leg spread about "
+             "it; `low` and `high` are the common value's. No hip home offset and no slew-gate parts.", "",
              RIPPLE_NOTE, "",
              "Current limits: every drawn `i_lim` is capped at the board's 9.9 A (3000 mV, `leg_config_valid`; P6b PR "
              "3, Nick 12-20), so the SLA08's 8-12 A band draws at most 9.9 A. `read_scale` stays 1-3, centre 2.", "",

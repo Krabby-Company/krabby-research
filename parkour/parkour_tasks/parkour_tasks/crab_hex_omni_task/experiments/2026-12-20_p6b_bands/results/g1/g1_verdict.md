@@ -4,8 +4,8 @@ G1 (P6b PR 4): each log's duty and VREF replayed through an ensemble drawn by th
 
 `python parkour/parkour_tasks/parkour_tasks/crab_hex_omni_task/experiments/tools/duty_replay.py --g1 parkour/parkour_tasks/parkour_tasks/crab_hex_omni_task/experiments/2026-12-20_p6b_bands/results/g1/g1_inputs.json --bands final=parkour/parkour_tasks/parkour_tasks/crab_hex_forward_task/mdp/duty_actuator.py --bands before_widening=/tmp/claude-1000/s/628106202735/scratchpad/p6b4/main351/duty_actuator.py --bands provisional=/tmp/claude-1000/s/628106202735/scratchpad/p6b4/prov/duty_actuator.py --out parkour/parkour_tasks/parkour_tasks/crab_hex_omni_task/experiments/2026-12-20_p6b_bands/results/g1`
 
-256 robots, seed 4242. Inputs: `parkour/parkour_tasks/parkour_tasks/crab_hex_omni_task/experiments/2026-12-20_p6b_bands/results/g1/g1_inputs.json` (sha256 11d1c03886e8; each entry's `source` and `note` say where its log comes from, and 9 logs left out say why). Bands:
-- final: `parkour/parkour_tasks/parkour_tasks/crab_hex_forward_task/mdp/duty_actuator.py` (sha256 fcaacfec28c6)
+256 robots, seed 4242. Inputs: `parkour/parkour_tasks/parkour_tasks/crab_hex_omni_task/experiments/2026-12-20_p6b_bands/results/g1/g1_inputs.json` (sha256 f9dc62fd606c; each entry's `source` and `note` say where its log comes from, and 9 logs left out say why). Bands:
+- final: `parkour/parkour_tasks/parkour_tasks/crab_hex_forward_task/mdp/duty_actuator.py` (sha256 13611c6d13ef)
 - before_widening: `duty_actuator.py` (sha256 912341c6ca3b)
 - provisional: `duty_actuator.py` (sha256 e41a016f8b5f)
 
@@ -25,27 +25,27 @@ No log here loads a joint: the stall force, k_f, the hold and the creep are not 
 | p3a_s1_commission_sla08_y11b | pulse 2 (-0.30, 0.40 s) | count change (magnitude) [counts] | 15 | 11.344 / 29.9522 / 46.3865 | 9.8 | pass | 11.344 / 29.9522 / 46.3865 | 9.8 | pass | 19.3582 / 34.2016 / 48.875 | 4.3 | **FAIL** |
 | p3a_s1_commission_sla08_y11b | pulse 2 (-0.30, 0.40 s) | mean current reading [mA] | 1171.17 | 867.5 / 2167.5 / 3857.63 | 13.3 | pass | 867.5 / 2167.5 / 3857.63 | 13.3 | pass | 801.5 / 1974.33 / 3687.92 | 18 | pass |
 | p3a_s1_commission_sla08_y11b | pulse 2 (-0.30, 0.40 s) | breakaway (first count sample moved) [s] | 0.24 | 0.08 / 0.24 / 0.38 | 59.4 | pass | 0.08 / 0.24 / 0.38 | 59.4 | pass | 0.08 / 0.18 / 0.28 | 80.7 | pass |
-| p3a_s1_commission_yh8_y12b | pulse 1 (+0.30, 0.40 s) | count change (magnitude) [counts] | 54 | 34.778 / 47.6973 / 61.2885 | 78.1 | pass | 37.1998 / 49.8241 / 62.2697 | 68.4 | pass | 37.1998 / 49.8241 / 62.2697 | 68.4 | pass |
+| p3a_s1_commission_yh8_y12b | pulse 1 (+0.30, 0.40 s) | count change (magnitude) [counts] | 54 | 37.1998 / 49.8241 / 62.2697 | 68.4 | pass | 37.1998 / 49.8241 / 62.2697 | 68.4 | pass | 37.1998 / 49.8241 / 62.2697 | 68.4 | pass |
 | p3a_s1_commission_yh8_y12b | pulse 1 (+0.30, 0.40 s) | mean current reading [mA] | 732.167 | 371.25 / 663.25 / 1121.62 | 60.2 | pass | 371.25 / 663.25 / 1121.62 | 60.2 | pass | 371.25 / 663.25 / 1121.62 | 60.2 | pass |
 | p3a_s1_commission_yh8_y12b | pulse 1 (+0.30, 0.40 s) | breakaway (first count sample moved) [s] | 0.1 | 0.1 / 0.1 / 0.14 | 44.7 | pass | 0.1 / 0.1 / 0.14 | 44.7 | pass | 0.1 / 0.1 / 0.14 | 44.7 | pass |
-| p3a_s1_commission_yh8_y12b | pulse 2 (-0.30, 0.40 s) | count change (magnitude) [counts] | 52 | 34.778 / 47.6973 / 61.2885 | 68 | pass | 37.1998 / 49.8241 / 62.2697 | 60.5 | pass | 37.1998 / 49.8241 / 62.2697 | 60.5 | pass |
+| p3a_s1_commission_yh8_y12b | pulse 2 (-0.30, 0.40 s) | count change (magnitude) [counts] | 52 | 37.1998 / 49.8241 / 62.2697 | 60.5 | pass | 37.1998 / 49.8241 / 62.2697 | 60.5 | pass | 37.1998 / 49.8241 / 62.2697 | 60.5 | pass |
 | p3a_s1_commission_yh8_y12b | pulse 2 (-0.30, 0.40 s) | mean current reading [mA] | 649.333 | 371.25 / 663.25 / 1121.62 | 47.7 | pass | 371.25 / 663.25 / 1121.62 | 47.7 | pass | 371.25 / 663.25 / 1121.62 | 47.7 | pass |
 | p3a_s1_commission_yh8_y12b | pulse 2 (-0.30, 0.40 s) | breakaway (first count sample moved) [s] | 0.1 | 0.1 / 0.1 / 0.14 | 44.7 | pass | 0.1 / 0.1 / 0.14 | 44.7 | pass | 0.1 / 0.1 / 0.14 | 44.7 | pass |
-| p3a_s1_commission_yh8_y12 | pulse 1 (-0.30, 0.40 s) | count change (magnitude) [counts] | 54 | 34.778 / 47.6973 / 61.2885 | 78.1 | pass | 37.1998 / 49.8241 / 62.2697 | 68.4 | pass | 37.1998 / 49.8241 / 62.2697 | 68.4 | pass |
+| p3a_s1_commission_yh8_y12 | pulse 1 (-0.30, 0.40 s) | count change (magnitude) [counts] | 54 | 37.1998 / 49.8241 / 62.2697 | 68.4 | pass | 37.1998 / 49.8241 / 62.2697 | 68.4 | pass | 37.1998 / 49.8241 / 62.2697 | 68.4 | pass |
 | p3a_s1_commission_yh8_y12 | pulse 1 (-0.30, 0.40 s) | mean current reading [mA] | 694.667 | 368.25 / 640 / 1119.25 | 59 | pass | 368.25 / 640 / 1119.25 | 59 | pass | 368.25 / 640 / 1119.25 | 59 | pass |
 | p3a_s1_commission_yh8_y12 | pulse 1 (-0.30, 0.40 s) | breakaway (first count sample moved) [s] | 0.08 | 0.08 / 0.08 / 0.14 | 28.3 | pass | 0.08 / 0.08 / 0.14 | 28.3 | pass | 0.08 / 0.08 / 0.14 | 28.3 | pass |
-| p3a_s1_run8_yh8_y14 | - leg (-0.30, -675 -> -2150) | mid-stroke speed (10-90 % of travel) [counts/s] | 148.6 | 93.292 / 125.525 / 154.32 | 88.3 | pass | 101.377 / 130.966 / 156.54 | 84.4 | pass | 101.377 / 130.966 / 156.54 | 84.4 | pass |
-| p3a_s1_run8_yh8_y14 | + leg (+0.30, -2150 -> 0) | mid-stroke speed (10-90 % of travel) [counts/s] | 149.1 | 93.2897 / 125.529 / 154.316 | 89.1 | pass | 101.378 / 130.968 / 156.549 | 85.2 | pass | 101.378 / 130.968 / 156.549 | 85.2 | pass |
-| p3a_s1_run9_yh8_y15 | - leg (-0.30, 0 -> -2148) | mid-stroke speed (10-90 % of travel) [counts/s] | 148.6 | 93.2889 / 125.522 / 154.297 | 88.3 | pass | 101.375 / 130.971 / 156.542 | 84 | pass | 101.375 / 130.971 / 156.542 | 84 | pass |
-| p3a_s1_run9_yh8_y15 | + leg (+0.30, -2148 -> -1068) | mid-stroke speed (10-90 % of travel) [counts/s] | 151.6 | 93.2922 / 125.527 / 154.293 | 93.4 | pass | 101.376 / 130.959 / 156.557 | 88.3 | pass | 101.376 / 130.959 / 156.557 | 88.3 | pass |
-| p3a_s1_run10_yh8_y16 | - leg (-0.30, -1062 -> -2150) | mid-stroke speed (10-90 % of travel) [counts/s] | 150.1 | 93.2882 / 125.517 / 154.306 | 91 | pass | 101.377 / 130.976 / 156.554 | 86.3 | pass | 101.377 / 130.976 / 156.554 | 86.3 | pass |
-| p3a_s1_run13_yh8_y23a | + leg (+0.50, -2150 -> 3) | mid-stroke speed (10-90 % of travel) [counts/s] | 261 | 185.218 / 228.087 / 267.536 | 92.2 | pass | 204.932 / 235.816 / 270.701 | 89.1 | pass | 204.932 / 235.816 / 270.701 | 89.1 | pass |
-| p3a_s1_run14_yh8_seek_200mv | - leg (-0.50, 3 -> -2151) | mid-stroke speed (10-90 % of travel) [counts/s] | 219.8 | 185.224 / 228.087 / 267.536 | 37.9 | pass | 204.948 / 235.813 / 270.667 | 21.1 | pass | 204.948 / 235.813 / 270.667 | 21.1 | pass |
-| p3a_s1_run14_yh8_seek_200mv | + leg (+0.50, -2151 -> -1) | mid-stroke speed (10-90 % of travel) [counts/s] | 188.2 | 185.224 / 228.102 / 267.569 | 5.5 | pass | 204.933 / 235.827 / 270.674 | 0 | **FAIL** | 204.933 / 235.827 / 270.674 | 0 | **FAIL** |
-| p3a_s1_run14_yh8_seek_300mv | - leg (-0.50, -1 -> -2152) | mid-stroke speed (10-90 % of travel) [counts/s] | 262.3 | 185.21 / 228.087 / 267.537 | 93 | pass | 204.936 / 235.839 / 270.672 | 90.2 | pass | 204.936 / 235.839 / 270.672 | 90.2 | pass |
-| p3a_s1_run14_yh8_seek_300mv | + leg (+0.50, -2152 -> 3) | mid-stroke speed (10-90 % of travel) [counts/s] | 261.2 | 185.221 / 228.103 / 267.567 | 92.6 | pass | 204.927 / 235.81 / 270.665 | 89.5 | pass | 204.927 / 235.81 / 270.665 | 89.5 | pass |
-| p3a_s1_run7_yh8_y13 | - leg (-0.30, -52 -> -675) | mid-stroke speed (10-90 % of travel) [counts/s] | 132.1 | 93.2956 / 125.405 / 154.316 | 60.9 | pass | 101.372 / 130.922 / 156.57 | 52 | pass | 101.372 / 130.922 / 156.57 | 52 | pass |
-| p3a_s1_run7_yh8_y13 | - leg (-0.30, -52 -> -675) | running current reading (10-90 % of travel) [mA] | 613 | 368.25 / 640 / 1119.25 | 43 | pass | 364.194 / 640 / 1119.25 | 43 | pass | 364.194 / 640 / 1119.25 | 43 | pass |
+| p3a_s1_run8_yh8_y14 | - leg (-0.30, -675 -> -2150) | mid-stroke speed (10-90 % of travel) [counts/s] | 148.6 | 101.377 / 130.966 / 156.54 | 84.4 | pass | 101.377 / 130.966 / 156.54 | 84.4 | pass | 101.377 / 130.966 / 156.54 | 84.4 | pass |
+| p3a_s1_run8_yh8_y14 | + leg (+0.30, -2150 -> 0) | mid-stroke speed (10-90 % of travel) [counts/s] | 149.1 | 101.378 / 130.968 / 156.549 | 85.2 | pass | 101.378 / 130.968 / 156.549 | 85.2 | pass | 101.378 / 130.968 / 156.549 | 85.2 | pass |
+| p3a_s1_run9_yh8_y15 | - leg (-0.30, 0 -> -2148) | mid-stroke speed (10-90 % of travel) [counts/s] | 148.6 | 101.375 / 130.971 / 156.542 | 84 | pass | 101.375 / 130.971 / 156.542 | 84 | pass | 101.375 / 130.971 / 156.542 | 84 | pass |
+| p3a_s1_run9_yh8_y15 | + leg (+0.30, -2148 -> -1068) | mid-stroke speed (10-90 % of travel) [counts/s] | 151.6 | 101.376 / 130.959 / 156.557 | 88.3 | pass | 101.376 / 130.959 / 156.557 | 88.3 | pass | 101.376 / 130.959 / 156.557 | 88.3 | pass |
+| p3a_s1_run10_yh8_y16 | - leg (-0.30, -1062 -> -2150) | mid-stroke speed (10-90 % of travel) [counts/s] | 150.1 | 101.377 / 130.976 / 156.554 | 86.3 | pass | 101.377 / 130.976 / 156.554 | 86.3 | pass | 101.377 / 130.976 / 156.554 | 86.3 | pass |
+| p3a_s1_run13_yh8_y23a | + leg (+0.50, -2150 -> 3) | mid-stroke speed (10-90 % of travel) [counts/s] | 261 | 204.932 / 235.816 / 270.701 | 89.1 | pass | 204.932 / 235.816 / 270.701 | 89.1 | pass | 204.932 / 235.816 / 270.701 | 89.1 | pass |
+| p3a_s1_run14_yh8_seek_200mv | - leg (-0.50, 3 -> -2151) | mid-stroke speed (10-90 % of travel) [counts/s] | 219.8 | 204.948 / 235.813 / 270.667 | 21.1 | pass | 204.948 / 235.813 / 270.667 | 21.1 | pass | 204.948 / 235.813 / 270.667 | 21.1 | pass |
+| p3a_s1_run14_yh8_seek_200mv | + leg (+0.50, -2151 -> -1) | mid-stroke speed (10-90 % of travel) [counts/s] | 188.2 | 204.933 / 235.827 / 270.674 | 0 | outside: known exception | 204.933 / 235.827 / 270.674 | 0 | outside: known exception | 204.933 / 235.827 / 270.674 | 0 | outside: known exception |
+| p3a_s1_run14_yh8_seek_300mv | - leg (-0.50, -1 -> -2152) | mid-stroke speed (10-90 % of travel) [counts/s] | 262.3 | 204.936 / 235.839 / 270.672 | 90.2 | pass | 204.936 / 235.839 / 270.672 | 90.2 | pass | 204.936 / 235.839 / 270.672 | 90.2 | pass |
+| p3a_s1_run14_yh8_seek_300mv | + leg (+0.50, -2152 -> 3) | mid-stroke speed (10-90 % of travel) [counts/s] | 261.2 | 204.927 / 235.81 / 270.665 | 89.5 | pass | 204.927 / 235.81 / 270.665 | 89.5 | pass | 204.927 / 235.81 / 270.665 | 89.5 | pass |
+| p3a_s1_run7_yh8_y13 | - leg (-0.30, -52 -> -675) | mid-stroke speed (10-90 % of travel) [counts/s] | 132.1 | 101.372 / 130.922 / 156.57 | 52 | pass | 101.372 / 130.922 / 156.57 | 52 | pass | 101.372 / 130.922 / 156.57 | 52 | pass |
+| p3a_s1_run7_yh8_y13 | - leg (-0.30, -52 -> -675) | running current reading (10-90 % of travel) [mA] | 613 | 364.194 / 640 / 1119.25 | 43 | pass | 364.194 / 640 / 1119.25 | 43 | pass | 364.194 / 640 / 1119.25 | 43 | pass |
 | p3a_s1_run11_sla08_y17 | - leg (-0.50, 156 -> 2) | mid-stroke speed (10-90 % of travel) [counts/s] | 176 | 148.123 / 184.159 / 244.444 | 38.7 | pass | 148.123 / 184.159 / 244.444 | 38.7 | pass | 148.123 / 184.159 / 244.081 | 38.7 | pass |
 | p3a_s1_run11_sla08_y17 | - leg (-0.50, 156 -> 2) | running current reading (10-90 % of travel) [mA] | 1169 | 772.25 / 1874 / 3644.75 | 20.3 | pass | 772.25 / 1874 / 3644.75 | 20.3 | pass | 772.25 / 1874 / 3644.75 | 20.3 | pass |
 | p3a_s1_run11_sla08_y17 | + leg (+0.50, 1 -> 594) | mid-stroke speed (10-90 % of travel) [counts/s] | 163.6 | 148.067 / 184.166 / 244.284 | 19.5 | pass | 148.067 / 184.166 / 244.284 | 19.5 | pass | 148.067 / 184.129 / 244.19 | 19.5 | pass |
@@ -67,15 +67,18 @@ No log here loads a joint: the stall force, k_f, the hold and the creep are not 
 | p1_g4_sla08_2026_12_14 | + leg (stick, 148 -> 453) | running current reading (10-90 % of travel) [mA] | 995.686 | 772.25 / 1874 / 3644.75 | 11.7 | pass | 772.25 / 1874 / 3644.75 | 11.7 | pass | 772.25 / 1874 / 3644.75 | 11.7 | pass |
 | p1_g4_sla08_2026_12_14 | - leg (stick, 453 -> 147) | mid-stroke speed (10-90 % of travel) [counts/s] | 97.9 | 74.335 / 96.0384 / 132.576 | 53.5 | pass | 74.335 / 96.0384 / 132.576 | 53.5 | pass | 73.5938 / 96.0005 / 132.468 | 53.5 | pass |
 | p1_g4_sla08_2026_12_14 | - leg (stick, 453 -> 147) | running current reading (10-90 % of travel) [mA] | 990.56 | 772.25 / 1874 / 3644.75 | 11.7 | pass | 772.25 / 1874 / 3644.75 | 11.7 | pass | 772.25 / 1874 / 3644.75 | 12.1 | pass |
-| p1_g4_yh8_2026_12_14 | + leg (stick, 2 -> 298) | mid-stroke speed (10-90 % of travel) [counts/s] | 139.3 | 90.8104 / 121.968 / 149.945 | 82.8 | pass | 97.0911 / 127.209 / 152.112 | 75.4 | pass | 97.0911 / 127.209 / 152.112 | 75.4 | pass |
+| p1_g4_yh8_2026_12_14 | + leg (stick, 2 -> 298) | mid-stroke speed (10-90 % of travel) [counts/s] | 139.3 | 97.0911 / 127.209 / 152.112 | 75.4 | pass | 97.0911 / 127.209 / 152.112 | 75.4 | pass | 97.0911 / 127.209 / 152.112 | 75.4 | pass |
 | p1_g4_yh8_2026_12_14 | + leg (stick, 2 -> 298) | running current reading (10-90 % of travel) [mA] | 625.177 | 368.25 / 640 / 1119.25 | 45.7 | pass | 368.25 / 640 / 1119.25 | 45.7 | pass | 368.25 / 640 / 1119.25 | 45.7 | pass |
-| p1_g4_yh8_2026_12_14 | - leg (stick, 298 -> 198) | mid-stroke speed (10-90 % of travel) [counts/s] | 133.4 | 88.9138 / 118.256 / 144.535 | 80.1 | pass | 95.8121 / 122.888 / 146.52 | 70.7 | pass | 95.8121 / 122.888 / 146.52 | 70.7 | pass |
+| p1_g4_yh8_2026_12_14 | - leg (stick, 298 -> 198) | mid-stroke speed (10-90 % of travel) [counts/s] | 133.4 | 95.8121 / 122.888 / 146.52 | 70.7 | pass | 95.8121 / 122.888 / 146.52 | 70.7 | pass | 95.8121 / 122.888 / 146.52 | 70.7 | pass |
 | p1_g4_yh8_2026_12_14 | - leg (stick, 298 -> 198) | running current reading (10-90 % of travel) [mA] | 622.917 | 368.25 / 640 / 1119.25 | 45.3 | pass | 368.25 / 640 / 1119.25 | 45.3 | pass | 368.25 / 640 / 1119.25 | 45.3 | pass |
-| p1_g4_yh8_2026_12_14 | + leg (stick, 198 -> 298) | mid-stroke speed (10-90 % of travel) [counts/s] | 123.1 | 86.8151 / 114.449 / 138.829 | 64.8 | pass | 92.7279 / 118.519 / 140.659 | 57.4 | pass | 92.7279 / 118.519 / 140.659 | 57.4 | pass |
-| p1_g4_yh8_2026_12_14 | + leg (stick, 198 -> 298) | running current reading (10-90 % of travel) [mA] | 683.308 | 368.25 / 640 / 1119.25 | 57.4 | pass | 368.25 / 640 / 1119.25 | 57 | pass | 368.25 / 640 / 1119.25 | 57 | pass |
+| p1_g4_yh8_2026_12_14 | + leg (stick, 198 -> 298) | mid-stroke speed (10-90 % of travel) [counts/s] | 123.1 | 92.7279 / 118.519 / 140.659 | 57.4 | pass | 92.7279 / 118.519 / 140.659 | 57.4 | pass | 92.7279 / 118.519 / 140.659 | 57.4 | pass |
+| p1_g4_yh8_2026_12_14 | + leg (stick, 198 -> 298) | running current reading (10-90 % of travel) [mA] | 683.308 | 368.25 / 640 / 1119.25 | 57 | pass | 368.25 / 640 / 1119.25 | 57 | pass | 368.25 / 640 / 1119.25 | 57 | pass |
 
-final: 60 of 60 rows inside p5..p95, 0 outside.
+final: 59 of 60 inside p5..p95, 1 known exception.
 
-before_widening: 58 of 60 rows inside p5..p95, 2 outside.
+before_widening: 58 of 60 inside p5..p95, 1 known exception, 1 outside.
 
-provisional: 54 of 60 rows inside p5..p95, 6 outside.
+provisional: 54 of 60 inside p5..p95, 1 known exception, 5 outside.
+
+Known exceptions (outside, reported, never counted as a pass):
+- p3a_s1_run14_yh8_seek_200mv, + leg (+0.50, -2151 -> -1), mid-stroke speed (10-90 % of travel): Nick 12-21: the stroke ran at its current limit (659 mA peak against 0.66 A nominal at 200 mV; P3a-RESULTS: 'At 200 mV the current limit slowed it'; 261-262 counts/s at 300 and 1000 mV). The law has no current-limited speed, and training draws knee VREFs from 1000 to 3000 mV; the YH8's speed band was not widened for it

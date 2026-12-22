@@ -186,7 +186,8 @@ def test_the_sign_is_never_taken_from_the_log(synthetic, monkeypatch):
 def test_g1_passes_a_log_the_bands_produce_and_fails_one_they_cannot(synthetic):
     """P6b PR 4, G1: a log's own duty and VREF through 256 robots drawn by the training sampler; a row passes when the
     log sits inside the ensemble's p5..p95. The law's centre robot's log (the synthetic YH8 knee) sits inside on every
-    count and current row; the same log with its counts tripled, a speed no drawn robot reaches, fails each count row."""
+    count and current row; the same log with its counts tripled, a speed no drawn robot reaches, fails each count row,
+    and a row marked a known exception is still not a pass."""
     root, log, _ = synthetic
     dr = _tool()
     s = dr.joint_series(dr.read_rows(None, str(log)), 1, 3, "hall")
@@ -203,3 +204,7 @@ def test_g1_passes_a_log_the_bands_produce_and_fails_one_they_cannot(synthetic):
         assert r["pass"] and 5.0 <= r["percentile"] <= 95.0 and r["p5"] < r["p50"] < r["p95"], r
     for r in by("tripled", "count change"):
         assert not r["pass"] and r["log_value"] > r["p95"] and r["percentile"] == 100.0, r
+    # a known exception (Nick 12-21: run 14's 200 mV stroke) stays outside: reported apart, never counted as a pass
+    out = by("tripled", "count change")
+    assert dr.g1_summary([dict(out[0], exception="at its current limit"), out[1]]) == \
+        "0 of 2 inside p5..p95, 1 known exception, 1 outside"

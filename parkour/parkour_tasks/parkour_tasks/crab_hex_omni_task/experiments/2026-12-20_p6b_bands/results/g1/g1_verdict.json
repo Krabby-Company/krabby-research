@@ -9,7 +9,7 @@
  "bands": {
   "final": {
    "path": "parkour/parkour_tasks/parkour_tasks/crab_hex_forward_task/mdp/duty_actuator.py",
-   "sha256": "fcaacfec28c615fa73ae645c879fe458a6bce1305c098b0da4b554b9b5f36c61"
+   "sha256": "13611c6d13ef659271b2b1fdda65b4c0aeab462562aa25f8f3a861fac79adf0d"
   },
   "before_widening": {
    "path": "duty_actuator.py",
@@ -22,7 +22,7 @@
  },
  "inputs": {
   "path": "parkour/parkour_tasks/parkour_tasks/crab_hex_omni_task/experiments/2026-12-20_p6b_bands/results/g1/g1_inputs.json",
-  "sha256": "11d1c03886e839e948a4af4a26002cddcf96e8bfc565db4e298654f8f8dc2abf",
+  "sha256": "f9dc62fd606c3e37f0b7cfaba0c46069857d72d91179fa33d23a329da8a508db",
   "excluded": [
    {
     "log": "p3a_s1_commission_yh8_y12 + pulse",
@@ -76,7 +76,8 @@
     "percentile": 88.3,
     "pass": true,
     "robots_never": 0,
-    "note": "the logged count ran against the duty's sign"
+    "note": "the logged count ran against the duty's sign",
+    "exception": null
    },
    {
     "log": "yaw_m1_2026_12_17",
@@ -90,7 +91,8 @@
     "percentile": 87.9,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "yaw_m1_2026_12_17",
@@ -104,7 +106,8 @@
     "percentile": 5.9,
     "pass": true,
     "robots_never": 225,
-    "note": "on the log's own count samples (20 Hz); inf: never moved"
+    "note": "on the log's own count samples (20 Hz); inf: never moved",
+    "exception": null
    },
    {
     "log": "yaw_m1_2026_12_17",
@@ -118,7 +121,8 @@
     "percentile": 88.7,
     "pass": true,
     "robots_never": 0,
-    "note": "the logged count ran against the duty's sign"
+    "note": "the logged count ran against the duty's sign",
+    "exception": null
    },
    {
     "log": "yaw_m1_2026_12_17",
@@ -132,7 +136,8 @@
     "percentile": 70.3,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "yaw_m1_2026_12_17",
@@ -146,7 +151,8 @@
     "percentile": 2.7,
     "pass": true,
     "robots_never": 225,
-    "note": "on the log's own count samples (20 Hz); inf: never moved"
+    "note": "on the log's own count samples (20 Hz); inf: never moved",
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_sla08_y11b",
@@ -160,7 +166,8 @@
     "percentile": 30.9,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_sla08_y11b",
@@ -174,7 +181,8 @@
     "percentile": 16.4,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_sla08_y11b",
@@ -188,7 +196,8 @@
     "percentile": 79.3,
     "pass": true,
     "robots_never": 11,
-    "note": "on the log's own count samples (20 Hz); inf: never moved"
+    "note": "on the log's own count samples (20 Hz); inf: never moved",
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_sla08_y11b",
@@ -202,7 +211,8 @@
     "percentile": 9.8,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_sla08_y11b",
@@ -216,7 +226,8 @@
     "percentile": 13.3,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_sla08_y11b",
@@ -230,7 +241,8 @@
     "percentile": 59.4,
     "pass": true,
     "robots_never": 11,
-    "note": "on the log's own count samples (20 Hz); inf: never moved"
+    "note": "on the log's own count samples (20 Hz); inf: never moved",
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_yh8_y12b",
@@ -238,13 +250,14 @@
     "statistic": "count change (magnitude)",
     "unit": "counts",
     "log_value": 54.0,
-    "p5": 34.778,
-    "p50": 47.6973,
-    "p95": 61.2885,
-    "percentile": 78.1,
+    "p5": 37.1998,
+    "p50": 49.8241,
+    "p95": 62.2697,
+    "percentile": 68.4,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_yh8_y12b",
@@ -258,7 +271,8 @@
     "percentile": 60.2,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_yh8_y12b",
@@ -272,7 +286,8 @@
     "percentile": 44.7,
     "pass": true,
     "robots_never": 0,
-    "note": "on the log's own count samples (20 Hz); inf: never moved"
+    "note": "on the log's own count samples (20 Hz); inf: never moved",
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_yh8_y12b",
@@ -280,13 +295,14 @@
     "statistic": "count change (magnitude)",
     "unit": "counts",
     "log_value": 52.0,
-    "p5": 34.778,
-    "p50": 47.6973,
-    "p95": 61.2885,
-    "percentile": 68.0,
+    "p5": 37.1998,
+    "p50": 49.8241,
+    "p95": 62.2697,
+    "percentile": 60.5,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_yh8_y12b",
@@ -300,7 +316,8 @@
     "percentile": 47.7,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_yh8_y12b",
@@ -314,7 +331,8 @@
     "percentile": 44.7,
     "pass": true,
     "robots_never": 0,
-    "note": "on the log's own count samples (20 Hz); inf: never moved"
+    "note": "on the log's own count samples (20 Hz); inf: never moved",
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_yh8_y12",
@@ -322,13 +340,14 @@
     "statistic": "count change (magnitude)",
     "unit": "counts",
     "log_value": 54.0,
-    "p5": 34.778,
-    "p50": 47.6973,
-    "p95": 61.2885,
-    "percentile": 78.1,
+    "p5": 37.1998,
+    "p50": 49.8241,
+    "p95": 62.2697,
+    "percentile": 68.4,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_yh8_y12",
@@ -342,7 +361,8 @@
     "percentile": 59.0,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_yh8_y12",
@@ -356,7 +376,8 @@
     "percentile": 28.3,
     "pass": true,
     "robots_never": 0,
-    "note": "on the log's own count samples (20 Hz); inf: never moved"
+    "note": "on the log's own count samples (20 Hz); inf: never moved",
+    "exception": null
    },
    {
     "log": "p3a_s1_run8_yh8_y14",
@@ -364,13 +385,14 @@
     "statistic": "mid-stroke speed (10-90 % of travel)",
     "unit": "counts/s",
     "log_value": 148.6,
-    "p5": 93.292,
-    "p50": 125.5253,
-    "p95": 154.3197,
-    "percentile": 88.3,
+    "p5": 101.3767,
+    "p50": 130.9658,
+    "p95": 156.5402,
+    "percentile": 84.4,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run8_yh8_y14",
@@ -378,13 +400,14 @@
     "statistic": "mid-stroke speed (10-90 % of travel)",
     "unit": "counts/s",
     "log_value": 149.1,
-    "p5": 93.2897,
-    "p50": 125.5292,
-    "p95": 154.3162,
-    "percentile": 89.1,
+    "p5": 101.3777,
+    "p50": 130.968,
+    "p95": 156.5487,
+    "percentile": 85.2,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run9_yh8_y15",
@@ -392,13 +415,14 @@
     "statistic": "mid-stroke speed (10-90 % of travel)",
     "unit": "counts/s",
     "log_value": 148.6,
-    "p5": 93.2889,
-    "p50": 125.5224,
-    "p95": 154.2972,
-    "percentile": 88.3,
+    "p5": 101.3746,
+    "p50": 130.9708,
+    "p95": 156.542,
+    "percentile": 84.0,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run9_yh8_y15",
@@ -406,13 +430,14 @@
     "statistic": "mid-stroke speed (10-90 % of travel)",
     "unit": "counts/s",
     "log_value": 151.6,
-    "p5": 93.2922,
-    "p50": 125.5267,
-    "p95": 154.2934,
-    "percentile": 93.4,
+    "p5": 101.3757,
+    "p50": 130.9589,
+    "p95": 156.5572,
+    "percentile": 88.3,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run10_yh8_y16",
@@ -420,13 +445,14 @@
     "statistic": "mid-stroke speed (10-90 % of travel)",
     "unit": "counts/s",
     "log_value": 150.1,
-    "p5": 93.2882,
-    "p50": 125.5174,
-    "p95": 154.3065,
-    "percentile": 91.0,
+    "p5": 101.3773,
+    "p50": 130.976,
+    "p95": 156.5538,
+    "percentile": 86.3,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run13_yh8_y23a",
@@ -434,13 +460,14 @@
     "statistic": "mid-stroke speed (10-90 % of travel)",
     "unit": "counts/s",
     "log_value": 261.0,
-    "p5": 185.2181,
-    "p50": 228.0871,
-    "p95": 267.5365,
-    "percentile": 92.2,
+    "p5": 204.9318,
+    "p50": 235.8164,
+    "p95": 270.7006,
+    "percentile": 89.1,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run14_yh8_seek_200mv",
@@ -448,13 +475,14 @@
     "statistic": "mid-stroke speed (10-90 % of travel)",
     "unit": "counts/s",
     "log_value": 219.8,
-    "p5": 185.2244,
-    "p50": 228.0874,
-    "p95": 267.5361,
-    "percentile": 37.9,
+    "p5": 204.9477,
+    "p50": 235.8129,
+    "p95": 270.6668,
+    "percentile": 21.1,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run14_yh8_seek_200mv",
@@ -462,13 +490,14 @@
     "statistic": "mid-stroke speed (10-90 % of travel)",
     "unit": "counts/s",
     "log_value": 188.2,
-    "p5": 185.2239,
-    "p50": 228.1016,
-    "p95": 267.5689,
-    "percentile": 5.5,
-    "pass": true,
+    "p5": 204.9327,
+    "p50": 235.8268,
+    "p95": 270.6743,
+    "percentile": 0.0,
+    "pass": false,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": "Nick 12-21: the stroke ran at its current limit (659 mA peak against 0.66 A nominal at 200 mV; P3a-RESULTS: 'At 200 mV the current limit slowed it'; 261-262 counts/s at 300 and 1000 mV). The law has no current-limited speed, and training draws knee VREFs from 1000 to 3000 mV; the YH8's speed band was not widened for it"
    },
    {
     "log": "p3a_s1_run14_yh8_seek_300mv",
@@ -476,13 +505,14 @@
     "statistic": "mid-stroke speed (10-90 % of travel)",
     "unit": "counts/s",
     "log_value": 262.3,
-    "p5": 185.2103,
-    "p50": 228.0867,
-    "p95": 267.5373,
-    "percentile": 93.0,
+    "p5": 204.9365,
+    "p50": 235.8395,
+    "p95": 270.6724,
+    "percentile": 90.2,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run14_yh8_seek_300mv",
@@ -490,13 +520,14 @@
     "statistic": "mid-stroke speed (10-90 % of travel)",
     "unit": "counts/s",
     "log_value": 261.2,
-    "p5": 185.2207,
-    "p50": 228.1027,
-    "p95": 267.5668,
-    "percentile": 92.6,
+    "p5": 204.9271,
+    "p50": 235.8095,
+    "p95": 270.6649,
+    "percentile": 89.5,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run7_yh8_y13",
@@ -504,13 +535,14 @@
     "statistic": "mid-stroke speed (10-90 % of travel)",
     "unit": "counts/s",
     "log_value": 132.1,
-    "p5": 93.2956,
-    "p50": 125.4053,
-    "p95": 154.3162,
-    "percentile": 60.9,
+    "p5": 101.372,
+    "p50": 130.9219,
+    "p95": 156.5696,
+    "percentile": 52.0,
     "pass": true,
     "robots_never": 0,
-    "note": "the tool's rule on the 2 Hz trace; 2 Hz trace"
+    "note": "the tool's rule on the 2 Hz trace; 2 Hz trace",
+    "exception": null
    },
    {
     "log": "p3a_s1_run7_yh8_y13",
@@ -518,13 +550,14 @@
     "statistic": "running current reading (10-90 % of travel)",
     "unit": "mA",
     "log_value": 613.0,
-    "p5": 368.25,
+    "p5": 364.1941,
     "p50": 640.0,
     "p95": 1119.25,
     "percentile": 43.0,
     "pass": true,
     "robots_never": 0,
-    "note": "7 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "7 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p3a_s1_run11_sla08_y17",
@@ -538,7 +571,8 @@
     "percentile": 38.7,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin); 4 Hz trace"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin); 4 Hz trace",
+    "exception": null
    },
    {
     "log": "p3a_s1_run11_sla08_y17",
@@ -552,7 +586,8 @@
     "percentile": 20.3,
     "pass": true,
     "robots_never": 0,
-    "note": "2 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "2 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p3a_s1_run11_sla08_y17",
@@ -566,7 +601,8 @@
     "percentile": 19.5,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin); 4 Hz trace"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin); 4 Hz trace",
+    "exception": null
    },
    {
     "log": "p3a_s1_run11_sla08_y17",
@@ -580,7 +616,8 @@
     "percentile": 19.9,
     "pass": true,
     "robots_never": 0,
-    "note": "12 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "12 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p3a_s1_run12_sla08_y18",
@@ -594,7 +631,8 @@
     "percentile": 27.7,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin); about 3.3 Hz trace"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin); about 3.3 Hz trace",
+    "exception": null
    },
    {
     "log": "p3a_s1_run12_sla08_y18",
@@ -608,7 +646,8 @@
     "percentile": 24.2,
     "pass": true,
     "robots_never": 0,
-    "note": "9 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "9 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p3a_s1_run1_sla08_y18b",
@@ -622,7 +661,8 @@
     "percentile": 60.2,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run1_sla08_y18b",
@@ -636,7 +676,8 @@
     "percentile": 27.0,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run2_sla08_y18c",
@@ -650,7 +691,8 @@
     "percentile": 35.5,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run2_sla08_y18c",
@@ -664,7 +706,8 @@
     "percentile": 18.8,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run3_sla08_ps1",
@@ -678,7 +721,8 @@
     "percentile": 33.2,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin); 20 Hz over the leg's last 0.5 s trace"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin); 20 Hz over the leg's last 0.5 s trace",
+    "exception": null
    },
    {
     "log": "p3a_s1_run3_sla08_ps1",
@@ -692,7 +736,8 @@
     "percentile": 18.4,
     "pass": true,
     "robots_never": 0,
-    "note": "7 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "7 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p3a_s1_stick_ps2_sla08",
@@ -706,7 +751,8 @@
     "percentile": 57.0,
     "pass": true,
     "robots_never": 0,
-    "note": "the tool's rule on the 20 Hz pot changes on file; 20 Hz trace"
+    "note": "the tool's rule on the 20 Hz pot changes on file; 20 Hz trace",
+    "exception": null
    },
    {
     "log": "p3a_s1_stick_ps2_sla08",
@@ -720,7 +766,8 @@
     "percentile": 9.4,
     "pass": true,
     "robots_never": 0,
-    "note": "120 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "120 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p3a_s1_stick_ps4_sla08",
@@ -734,7 +781,8 @@
     "percentile": 58.2,
     "pass": true,
     "robots_never": 0,
-    "note": "the tool's rule on the 20 Hz pot changes on file; 20 Hz trace"
+    "note": "the tool's rule on the 20 Hz pot changes on file; 20 Hz trace",
+    "exception": null
    },
    {
     "log": "p3a_s1_stick_ps4_sla08",
@@ -748,7 +796,8 @@
     "percentile": 11.3,
     "pass": true,
     "robots_never": 0,
-    "note": "11 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "11 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p3a_s1_stick_ps4_sla08",
@@ -762,7 +811,8 @@
     "percentile": 16.4,
     "pass": true,
     "robots_never": 11,
-    "note": "on the log's own count samples (20 Hz); inf: never moved"
+    "note": "on the log's own count samples (20 Hz); inf: never moved",
+    "exception": null
    },
    {
     "log": "p1_g4_sla08_2026_12_14",
@@ -776,7 +826,8 @@
     "percentile": 46.9,
     "pass": true,
     "robots_never": 0,
-    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace"
+    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace",
+    "exception": null
    },
    {
     "log": "p1_g4_sla08_2026_12_14",
@@ -790,7 +841,8 @@
     "percentile": 11.7,
     "pass": true,
     "robots_never": 0,
-    "note": "51 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "51 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p1_g4_sla08_2026_12_14",
@@ -804,7 +856,8 @@
     "percentile": 53.5,
     "pass": true,
     "robots_never": 0,
-    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace"
+    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace",
+    "exception": null
    },
    {
     "log": "p1_g4_sla08_2026_12_14",
@@ -818,7 +871,8 @@
     "percentile": 11.7,
     "pass": true,
     "robots_never": 0,
-    "note": "50 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "50 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p1_g4_yh8_2026_12_14",
@@ -826,13 +880,14 @@
     "statistic": "mid-stroke speed (10-90 % of travel)",
     "unit": "counts/s",
     "log_value": 139.3,
-    "p5": 90.8104,
-    "p50": 121.9676,
-    "p95": 149.9451,
-    "percentile": 82.8,
+    "p5": 97.0911,
+    "p50": 127.2093,
+    "p95": 152.1118,
+    "percentile": 75.4,
     "pass": true,
     "robots_never": 0,
-    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace"
+    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace",
+    "exception": null
    },
    {
     "log": "p1_g4_yh8_2026_12_14",
@@ -846,7 +901,8 @@
     "percentile": 45.7,
     "pass": true,
     "robots_never": 0,
-    "note": "34 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "34 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p1_g4_yh8_2026_12_14",
@@ -854,13 +910,14 @@
     "statistic": "mid-stroke speed (10-90 % of travel)",
     "unit": "counts/s",
     "log_value": 133.4,
-    "p5": 88.9138,
-    "p50": 118.2558,
-    "p95": 144.5351,
-    "percentile": 80.1,
+    "p5": 95.8121,
+    "p50": 122.8879,
+    "p95": 146.5201,
+    "percentile": 70.7,
     "pass": true,
     "robots_never": 0,
-    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace"
+    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace",
+    "exception": null
    },
    {
     "log": "p1_g4_yh8_2026_12_14",
@@ -874,7 +931,8 @@
     "percentile": 45.3,
     "pass": true,
     "robots_never": 0,
-    "note": "12 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "12 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p1_g4_yh8_2026_12_14",
@@ -882,13 +940,14 @@
     "statistic": "mid-stroke speed (10-90 % of travel)",
     "unit": "counts/s",
     "log_value": 123.1,
-    "p5": 86.8151,
-    "p50": 114.4494,
-    "p95": 138.8294,
-    "percentile": 64.8,
+    "p5": 92.7279,
+    "p50": 118.5185,
+    "p95": 140.6594,
+    "percentile": 57.4,
     "pass": true,
     "robots_never": 0,
-    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace"
+    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace",
+    "exception": null
    },
    {
     "log": "p1_g4_yh8_2026_12_14",
@@ -899,10 +958,11 @@
     "p5": 368.25,
     "p50": 640.0,
     "p95": 1119.25,
-    "percentile": 57.4,
+    "percentile": 57.0,
     "pass": true,
     "robots_never": 0,
-    "note": "13 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "13 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    }
   ],
   "before_widening": [
@@ -918,7 +978,8 @@
     "percentile": 90.6,
     "pass": true,
     "robots_never": 0,
-    "note": "the logged count ran against the duty's sign"
+    "note": "the logged count ran against the duty's sign",
+    "exception": null
    },
    {
     "log": "yaw_m1_2026_12_17",
@@ -932,7 +993,8 @@
     "percentile": 87.9,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "yaw_m1_2026_12_17",
@@ -946,7 +1008,8 @@
     "percentile": 4.3,
     "pass": true,
     "robots_never": 231,
-    "note": "on the log's own count samples (20 Hz); inf: never moved"
+    "note": "on the log's own count samples (20 Hz); inf: never moved",
+    "exception": null
    },
    {
     "log": "yaw_m1_2026_12_17",
@@ -960,7 +1023,8 @@
     "percentile": 91.0,
     "pass": true,
     "robots_never": 0,
-    "note": "the logged count ran against the duty's sign"
+    "note": "the logged count ran against the duty's sign",
+    "exception": null
    },
    {
     "log": "yaw_m1_2026_12_17",
@@ -974,7 +1038,8 @@
     "percentile": 69.5,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "yaw_m1_2026_12_17",
@@ -988,7 +1053,8 @@
     "percentile": 2.1,
     "pass": false,
     "robots_never": 231,
-    "note": "on the log's own count samples (20 Hz); inf: never moved"
+    "note": "on the log's own count samples (20 Hz); inf: never moved",
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_sla08_y11b",
@@ -1002,7 +1068,8 @@
     "percentile": 30.9,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_sla08_y11b",
@@ -1016,7 +1083,8 @@
     "percentile": 16.4,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_sla08_y11b",
@@ -1030,7 +1098,8 @@
     "percentile": 79.3,
     "pass": true,
     "robots_never": 11,
-    "note": "on the log's own count samples (20 Hz); inf: never moved"
+    "note": "on the log's own count samples (20 Hz); inf: never moved",
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_sla08_y11b",
@@ -1044,7 +1113,8 @@
     "percentile": 9.8,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_sla08_y11b",
@@ -1058,7 +1128,8 @@
     "percentile": 13.3,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_sla08_y11b",
@@ -1072,7 +1143,8 @@
     "percentile": 59.4,
     "pass": true,
     "robots_never": 11,
-    "note": "on the log's own count samples (20 Hz); inf: never moved"
+    "note": "on the log's own count samples (20 Hz); inf: never moved",
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_yh8_y12b",
@@ -1086,7 +1158,8 @@
     "percentile": 68.4,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_yh8_y12b",
@@ -1100,7 +1173,8 @@
     "percentile": 60.2,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_yh8_y12b",
@@ -1114,7 +1188,8 @@
     "percentile": 44.7,
     "pass": true,
     "robots_never": 0,
-    "note": "on the log's own count samples (20 Hz); inf: never moved"
+    "note": "on the log's own count samples (20 Hz); inf: never moved",
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_yh8_y12b",
@@ -1128,7 +1203,8 @@
     "percentile": 60.5,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_yh8_y12b",
@@ -1142,7 +1218,8 @@
     "percentile": 47.7,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_yh8_y12b",
@@ -1156,7 +1233,8 @@
     "percentile": 44.7,
     "pass": true,
     "robots_never": 0,
-    "note": "on the log's own count samples (20 Hz); inf: never moved"
+    "note": "on the log's own count samples (20 Hz); inf: never moved",
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_yh8_y12",
@@ -1170,7 +1248,8 @@
     "percentile": 68.4,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_yh8_y12",
@@ -1184,7 +1263,8 @@
     "percentile": 59.0,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_yh8_y12",
@@ -1198,7 +1278,8 @@
     "percentile": 28.3,
     "pass": true,
     "robots_never": 0,
-    "note": "on the log's own count samples (20 Hz); inf: never moved"
+    "note": "on the log's own count samples (20 Hz); inf: never moved",
+    "exception": null
    },
    {
     "log": "p3a_s1_run8_yh8_y14",
@@ -1212,7 +1293,8 @@
     "percentile": 84.4,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run8_yh8_y14",
@@ -1226,7 +1308,8 @@
     "percentile": 85.2,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run9_yh8_y15",
@@ -1240,7 +1323,8 @@
     "percentile": 84.0,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run9_yh8_y15",
@@ -1254,7 +1338,8 @@
     "percentile": 88.3,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run10_yh8_y16",
@@ -1268,7 +1353,8 @@
     "percentile": 86.3,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run13_yh8_y23a",
@@ -1282,7 +1368,8 @@
     "percentile": 89.1,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run14_yh8_seek_200mv",
@@ -1296,7 +1383,8 @@
     "percentile": 21.1,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run14_yh8_seek_200mv",
@@ -1310,7 +1398,8 @@
     "percentile": 0.0,
     "pass": false,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": "Nick 12-21: the stroke ran at its current limit (659 mA peak against 0.66 A nominal at 200 mV; P3a-RESULTS: 'At 200 mV the current limit slowed it'; 261-262 counts/s at 300 and 1000 mV). The law has no current-limited speed, and training draws knee VREFs from 1000 to 3000 mV; the YH8's speed band was not widened for it"
    },
    {
     "log": "p3a_s1_run14_yh8_seek_300mv",
@@ -1324,7 +1413,8 @@
     "percentile": 90.2,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run14_yh8_seek_300mv",
@@ -1338,7 +1428,8 @@
     "percentile": 89.5,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run7_yh8_y13",
@@ -1352,7 +1443,8 @@
     "percentile": 52.0,
     "pass": true,
     "robots_never": 0,
-    "note": "the tool's rule on the 2 Hz trace; 2 Hz trace"
+    "note": "the tool's rule on the 2 Hz trace; 2 Hz trace",
+    "exception": null
    },
    {
     "log": "p3a_s1_run7_yh8_y13",
@@ -1366,7 +1458,8 @@
     "percentile": 43.0,
     "pass": true,
     "robots_never": 0,
-    "note": "7 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "7 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p3a_s1_run11_sla08_y17",
@@ -1380,7 +1473,8 @@
     "percentile": 38.7,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin); 4 Hz trace"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin); 4 Hz trace",
+    "exception": null
    },
    {
     "log": "p3a_s1_run11_sla08_y17",
@@ -1394,7 +1488,8 @@
     "percentile": 20.3,
     "pass": true,
     "robots_never": 0,
-    "note": "2 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "2 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p3a_s1_run11_sla08_y17",
@@ -1408,7 +1503,8 @@
     "percentile": 19.5,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin); 4 Hz trace"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin); 4 Hz trace",
+    "exception": null
    },
    {
     "log": "p3a_s1_run11_sla08_y17",
@@ -1422,7 +1518,8 @@
     "percentile": 19.9,
     "pass": true,
     "robots_never": 0,
-    "note": "12 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "12 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p3a_s1_run12_sla08_y18",
@@ -1436,7 +1533,8 @@
     "percentile": 27.7,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin); about 3.3 Hz trace"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin); about 3.3 Hz trace",
+    "exception": null
    },
    {
     "log": "p3a_s1_run12_sla08_y18",
@@ -1450,7 +1548,8 @@
     "percentile": 24.2,
     "pass": true,
     "robots_never": 0,
-    "note": "9 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "9 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p3a_s1_run1_sla08_y18b",
@@ -1464,7 +1563,8 @@
     "percentile": 60.2,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run1_sla08_y18b",
@@ -1478,7 +1578,8 @@
     "percentile": 27.0,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run2_sla08_y18c",
@@ -1492,7 +1593,8 @@
     "percentile": 35.5,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run2_sla08_y18c",
@@ -1506,7 +1608,8 @@
     "percentile": 18.8,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run3_sla08_ps1",
@@ -1520,7 +1623,8 @@
     "percentile": 33.2,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin); 20 Hz over the leg's last 0.5 s trace"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin); 20 Hz over the leg's last 0.5 s trace",
+    "exception": null
    },
    {
     "log": "p3a_s1_run3_sla08_ps1",
@@ -1534,7 +1638,8 @@
     "percentile": 18.4,
     "pass": true,
     "robots_never": 0,
-    "note": "7 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "7 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p3a_s1_stick_ps2_sla08",
@@ -1548,7 +1653,8 @@
     "percentile": 57.0,
     "pass": true,
     "robots_never": 0,
-    "note": "the tool's rule on the 20 Hz pot changes on file; 20 Hz trace"
+    "note": "the tool's rule on the 20 Hz pot changes on file; 20 Hz trace",
+    "exception": null
    },
    {
     "log": "p3a_s1_stick_ps2_sla08",
@@ -1562,7 +1668,8 @@
     "percentile": 9.4,
     "pass": true,
     "robots_never": 0,
-    "note": "120 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "120 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p3a_s1_stick_ps4_sla08",
@@ -1576,7 +1683,8 @@
     "percentile": 58.2,
     "pass": true,
     "robots_never": 0,
-    "note": "the tool's rule on the 20 Hz pot changes on file; 20 Hz trace"
+    "note": "the tool's rule on the 20 Hz pot changes on file; 20 Hz trace",
+    "exception": null
    },
    {
     "log": "p3a_s1_stick_ps4_sla08",
@@ -1590,7 +1698,8 @@
     "percentile": 11.3,
     "pass": true,
     "robots_never": 0,
-    "note": "11 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "11 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p3a_s1_stick_ps4_sla08",
@@ -1604,7 +1713,8 @@
     "percentile": 16.4,
     "pass": true,
     "robots_never": 11,
-    "note": "on the log's own count samples (20 Hz); inf: never moved"
+    "note": "on the log's own count samples (20 Hz); inf: never moved",
+    "exception": null
    },
    {
     "log": "p1_g4_sla08_2026_12_14",
@@ -1618,7 +1728,8 @@
     "percentile": 46.9,
     "pass": true,
     "robots_never": 0,
-    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace"
+    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace",
+    "exception": null
    },
    {
     "log": "p1_g4_sla08_2026_12_14",
@@ -1632,7 +1743,8 @@
     "percentile": 11.7,
     "pass": true,
     "robots_never": 0,
-    "note": "51 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "51 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p1_g4_sla08_2026_12_14",
@@ -1646,7 +1758,8 @@
     "percentile": 53.5,
     "pass": true,
     "robots_never": 0,
-    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace"
+    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace",
+    "exception": null
    },
    {
     "log": "p1_g4_sla08_2026_12_14",
@@ -1660,7 +1773,8 @@
     "percentile": 11.7,
     "pass": true,
     "robots_never": 0,
-    "note": "50 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "50 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p1_g4_yh8_2026_12_14",
@@ -1674,7 +1788,8 @@
     "percentile": 75.4,
     "pass": true,
     "robots_never": 0,
-    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace"
+    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace",
+    "exception": null
    },
    {
     "log": "p1_g4_yh8_2026_12_14",
@@ -1688,7 +1803,8 @@
     "percentile": 45.7,
     "pass": true,
     "robots_never": 0,
-    "note": "34 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "34 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p1_g4_yh8_2026_12_14",
@@ -1702,7 +1818,8 @@
     "percentile": 70.7,
     "pass": true,
     "robots_never": 0,
-    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace"
+    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace",
+    "exception": null
    },
    {
     "log": "p1_g4_yh8_2026_12_14",
@@ -1716,7 +1833,8 @@
     "percentile": 45.3,
     "pass": true,
     "robots_never": 0,
-    "note": "12 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "12 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p1_g4_yh8_2026_12_14",
@@ -1730,7 +1848,8 @@
     "percentile": 57.4,
     "pass": true,
     "robots_never": 0,
-    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace"
+    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace",
+    "exception": null
    },
    {
     "log": "p1_g4_yh8_2026_12_14",
@@ -1744,7 +1863,8 @@
     "percentile": 57.0,
     "pass": true,
     "robots_never": 0,
-    "note": "13 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "13 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    }
   ],
   "provisional": [
@@ -1760,7 +1880,8 @@
     "percentile": 96.5,
     "pass": false,
     "robots_never": 0,
-    "note": "the logged count ran against the duty's sign"
+    "note": "the logged count ran against the duty's sign",
+    "exception": null
    },
    {
     "log": "yaw_m1_2026_12_17",
@@ -1774,7 +1895,8 @@
     "percentile": 87.5,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "yaw_m1_2026_12_17",
@@ -1788,7 +1910,8 @@
     "percentile": 2.0,
     "pass": false,
     "robots_never": 246,
-    "note": "on the log's own count samples (20 Hz); inf: never moved"
+    "note": "on the log's own count samples (20 Hz); inf: never moved",
+    "exception": null
    },
    {
     "log": "yaw_m1_2026_12_17",
@@ -1802,7 +1925,8 @@
     "percentile": 96.5,
     "pass": false,
     "robots_never": 0,
-    "note": "the logged count ran against the duty's sign"
+    "note": "the logged count ran against the duty's sign",
+    "exception": null
    },
    {
     "log": "yaw_m1_2026_12_17",
@@ -1816,7 +1940,8 @@
     "percentile": 68.8,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "yaw_m1_2026_12_17",
@@ -1830,7 +1955,8 @@
     "percentile": 0.8,
     "pass": false,
     "robots_never": 246,
-    "note": "on the log's own count samples (20 Hz); inf: never moved"
+    "note": "on the log's own count samples (20 Hz); inf: never moved",
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_sla08_y11b",
@@ -1844,7 +1970,8 @@
     "percentile": 12.1,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_sla08_y11b",
@@ -1858,7 +1985,8 @@
     "percentile": 21.9,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_sla08_y11b",
@@ -1872,7 +2000,8 @@
     "percentile": 94.7,
     "pass": true,
     "robots_never": 11,
-    "note": "on the log's own count samples (20 Hz); inf: never moved"
+    "note": "on the log's own count samples (20 Hz); inf: never moved",
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_sla08_y11b",
@@ -1886,7 +2015,8 @@
     "percentile": 4.3,
     "pass": false,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_sla08_y11b",
@@ -1900,7 +2030,8 @@
     "percentile": 18.0,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_sla08_y11b",
@@ -1914,7 +2045,8 @@
     "percentile": 80.7,
     "pass": true,
     "robots_never": 11,
-    "note": "on the log's own count samples (20 Hz); inf: never moved"
+    "note": "on the log's own count samples (20 Hz); inf: never moved",
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_yh8_y12b",
@@ -1928,7 +2060,8 @@
     "percentile": 68.4,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_yh8_y12b",
@@ -1942,7 +2075,8 @@
     "percentile": 60.2,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_yh8_y12b",
@@ -1956,7 +2090,8 @@
     "percentile": 44.7,
     "pass": true,
     "robots_never": 0,
-    "note": "on the log's own count samples (20 Hz); inf: never moved"
+    "note": "on the log's own count samples (20 Hz); inf: never moved",
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_yh8_y12b",
@@ -1970,7 +2105,8 @@
     "percentile": 60.5,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_yh8_y12b",
@@ -1984,7 +2120,8 @@
     "percentile": 47.7,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_yh8_y12b",
@@ -1998,7 +2135,8 @@
     "percentile": 44.7,
     "pass": true,
     "robots_never": 0,
-    "note": "on the log's own count samples (20 Hz); inf: never moved"
+    "note": "on the log's own count samples (20 Hz); inf: never moved",
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_yh8_y12",
@@ -2012,7 +2150,8 @@
     "percentile": 68.4,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_yh8_y12",
@@ -2026,7 +2165,8 @@
     "percentile": 59.0,
     "pass": true,
     "robots_never": 0,
-    "note": null
+    "note": null,
+    "exception": null
    },
    {
     "log": "p3a_s1_commission_yh8_y12",
@@ -2040,7 +2180,8 @@
     "percentile": 28.3,
     "pass": true,
     "robots_never": 0,
-    "note": "on the log's own count samples (20 Hz); inf: never moved"
+    "note": "on the log's own count samples (20 Hz); inf: never moved",
+    "exception": null
    },
    {
     "log": "p3a_s1_run8_yh8_y14",
@@ -2054,7 +2195,8 @@
     "percentile": 84.4,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run8_yh8_y14",
@@ -2068,7 +2210,8 @@
     "percentile": 85.2,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run9_yh8_y15",
@@ -2082,7 +2225,8 @@
     "percentile": 84.0,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run9_yh8_y15",
@@ -2096,7 +2240,8 @@
     "percentile": 88.3,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run10_yh8_y16",
@@ -2110,7 +2255,8 @@
     "percentile": 86.3,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run13_yh8_y23a",
@@ -2124,7 +2270,8 @@
     "percentile": 89.1,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run14_yh8_seek_200mv",
@@ -2138,7 +2285,8 @@
     "percentile": 21.1,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run14_yh8_seek_200mv",
@@ -2152,7 +2300,8 @@
     "percentile": 0.0,
     "pass": false,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": "Nick 12-21: the stroke ran at its current limit (659 mA peak against 0.66 A nominal at 200 mV; P3a-RESULTS: 'At 200 mV the current limit slowed it'; 261-262 counts/s at 300 and 1000 mV). The law has no current-limited speed, and training draws knee VREFs from 1000 to 3000 mV; the YH8's speed band was not widened for it"
    },
    {
     "log": "p3a_s1_run14_yh8_seek_300mv",
@@ -2166,7 +2315,8 @@
     "percentile": 90.2,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run14_yh8_seek_300mv",
@@ -2180,7 +2330,8 @@
     "percentile": 89.5,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run7_yh8_y13",
@@ -2194,7 +2345,8 @@
     "percentile": 52.0,
     "pass": true,
     "robots_never": 0,
-    "note": "the tool's rule on the 2 Hz trace; 2 Hz trace"
+    "note": "the tool's rule on the 2 Hz trace; 2 Hz trace",
+    "exception": null
    },
    {
     "log": "p3a_s1_run7_yh8_y13",
@@ -2208,7 +2360,8 @@
     "percentile": 43.0,
     "pass": true,
     "robots_never": 0,
-    "note": "7 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "7 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p3a_s1_run11_sla08_y17",
@@ -2222,7 +2375,8 @@
     "percentile": 38.7,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin); 4 Hz trace"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin); 4 Hz trace",
+    "exception": null
    },
    {
     "log": "p3a_s1_run11_sla08_y17",
@@ -2236,7 +2390,8 @@
     "percentile": 20.3,
     "pass": true,
     "robots_never": 0,
-    "note": "2 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "2 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p3a_s1_run11_sla08_y17",
@@ -2250,7 +2405,8 @@
     "percentile": 19.5,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin); 4 Hz trace"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin); 4 Hz trace",
+    "exception": null
    },
    {
     "log": "p3a_s1_run11_sla08_y17",
@@ -2264,7 +2420,8 @@
     "percentile": 19.9,
     "pass": true,
     "robots_never": 0,
-    "note": "12 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "12 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p3a_s1_run12_sla08_y18",
@@ -2278,7 +2435,8 @@
     "percentile": 27.7,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin); about 3.3 Hz trace"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin); about 3.3 Hz trace",
+    "exception": null
    },
    {
     "log": "p3a_s1_run12_sla08_y18",
@@ -2292,7 +2450,8 @@
     "percentile": 24.2,
     "pass": true,
     "robots_never": 0,
-    "note": "9 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "9 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p3a_s1_run1_sla08_y18b",
@@ -2306,7 +2465,8 @@
     "percentile": 60.5,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run1_sla08_y18b",
@@ -2320,7 +2480,8 @@
     "percentile": 27.0,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run2_sla08_y18c",
@@ -2334,7 +2495,8 @@
     "percentile": 35.5,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run2_sla08_y18c",
@@ -2348,7 +2510,8 @@
     "percentile": 18.8,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin)",
+    "exception": null
    },
    {
     "log": "p3a_s1_run3_sla08_ps1",
@@ -2362,7 +2525,8 @@
     "percentile": 33.2,
     "pass": true,
     "robots_never": 0,
-    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin); 20 Hz over the leg's last 0.5 s trace"
+    "note": "the stroke tool's speed (routines.Stroke._speed: 10-90 % of the leg's travel on the run log's 20 Hz TELEMETRY, on the Orin); 20 Hz over the leg's last 0.5 s trace",
+    "exception": null
    },
    {
     "log": "p3a_s1_run3_sla08_ps1",
@@ -2376,7 +2540,8 @@
     "percentile": 18.4,
     "pass": true,
     "robots_never": 0,
-    "note": "7 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "7 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p3a_s1_stick_ps2_sla08",
@@ -2390,7 +2555,8 @@
     "percentile": 57.0,
     "pass": true,
     "robots_never": 0,
-    "note": "the tool's rule on the 20 Hz pot changes on file; 20 Hz trace"
+    "note": "the tool's rule on the 20 Hz pot changes on file; 20 Hz trace",
+    "exception": null
    },
    {
     "log": "p3a_s1_stick_ps2_sla08",
@@ -2404,7 +2570,8 @@
     "percentile": 9.4,
     "pass": true,
     "robots_never": 0,
-    "note": "120 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "120 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p3a_s1_stick_ps4_sla08",
@@ -2418,7 +2585,8 @@
     "percentile": 57.4,
     "pass": true,
     "robots_never": 0,
-    "note": "the tool's rule on the 20 Hz pot changes on file; 20 Hz trace"
+    "note": "the tool's rule on the 20 Hz pot changes on file; 20 Hz trace",
+    "exception": null
    },
    {
     "log": "p3a_s1_stick_ps4_sla08",
@@ -2432,7 +2600,8 @@
     "percentile": 10.9,
     "pass": true,
     "robots_never": 0,
-    "note": "11 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "11 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p3a_s1_stick_ps4_sla08",
@@ -2446,7 +2615,8 @@
     "percentile": 22.5,
     "pass": true,
     "robots_never": 11,
-    "note": "on the log's own count samples (20 Hz); inf: never moved"
+    "note": "on the log's own count samples (20 Hz); inf: never moved",
+    "exception": null
    },
    {
     "log": "p1_g4_sla08_2026_12_14",
@@ -2460,7 +2630,8 @@
     "percentile": 46.9,
     "pass": true,
     "robots_never": 0,
-    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace"
+    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace",
+    "exception": null
    },
    {
     "log": "p1_g4_sla08_2026_12_14",
@@ -2474,7 +2645,8 @@
     "percentile": 11.7,
     "pass": true,
     "robots_never": 0,
-    "note": "51 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "51 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p1_g4_sla08_2026_12_14",
@@ -2488,7 +2660,8 @@
     "percentile": 53.5,
     "pass": true,
     "robots_never": 0,
-    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace"
+    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace",
+    "exception": null
    },
    {
     "log": "p1_g4_sla08_2026_12_14",
@@ -2502,7 +2675,8 @@
     "percentile": 12.1,
     "pass": true,
     "robots_never": 0,
-    "note": "50 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "50 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p1_g4_yh8_2026_12_14",
@@ -2516,7 +2690,8 @@
     "percentile": 75.4,
     "pass": true,
     "robots_never": 0,
-    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace"
+    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace",
+    "exception": null
    },
    {
     "log": "p1_g4_yh8_2026_12_14",
@@ -2530,7 +2705,8 @@
     "percentile": 45.7,
     "pass": true,
     "robots_never": 0,
-    "note": "34 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "34 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p1_g4_yh8_2026_12_14",
@@ -2544,7 +2720,8 @@
     "percentile": 70.7,
     "pass": true,
     "robots_never": 0,
-    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace"
+    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace",
+    "exception": null
    },
    {
     "log": "p1_g4_yh8_2026_12_14",
@@ -2558,7 +2735,8 @@
     "percentile": 45.3,
     "pass": true,
     "robots_never": 0,
-    "note": "12 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "12 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    },
    {
     "log": "p1_g4_yh8_2026_12_14",
@@ -2572,7 +2750,8 @@
     "percentile": 57.4,
     "pass": true,
     "robots_never": 0,
-    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace"
+    "note": "the tool's rule on the capture's 20 Hz TELEMETRY; 20 Hz trace",
+    "exception": null
    },
    {
     "log": "p1_g4_yh8_2026_12_14",
@@ -2586,7 +2765,8 @@
     "percentile": 57.0,
     "pass": true,
     "robots_never": 0,
-    "note": "13 logged readings in the window; a robot that never reached 10 % is read over its whole drive"
+    "note": "13 logged readings in the window; a robot that never reached 10 % is read over its whole drive",
+    "exception": null
    }
   ]
  }
