@@ -1965,6 +1965,7 @@ def test_the_predicate_vocabulary_is_fixed_and_reports_its_values(rc):
              ("decision(C1).floor_stage >= c5", False),
              ("decision(C1).pooled_confidence in (uncertain, disputed)", False),
              ("decision(C1).status == decided", True),
+             ("decision(C1).confidence == clear", True),
              ("recipe.chain == curriculum", True),
              ("recipe.has_pool", True),
              ("recipe.has_pool and decision(C1).chosen != ADOPT", True),
