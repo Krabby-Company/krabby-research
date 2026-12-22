@@ -80,6 +80,14 @@ def stroke_legs(name: str) -> list[dict]:
     return out
 
 
+#: G1's one known exception (Nick 12-21, "undo the knee, keep the yaw"): run 14's + leg at 200 mV stays in the verdict,
+#: outside, never counted as a pass.
+SEEK_200MV_EXCEPTION = (
+    "Nick 12-21: the stroke ran at its current limit ({peak} mA peak against 0.66 A nominal at 200 mV; P3a-RESULTS: "
+    "'At 200 mV the current limit slowed it'; 261-262 counts/s at 300 and 1000 mV). The law has no current-limited "
+    "speed, and training draws knee VREFs from 1000 to 3000 mV; the YH8's speed band was not widened for it")
+
+
 def seek_legs() -> list[dict]:
     """Run 14's legs from the routine_end event (``y23b-events.txt``; the printed line is cut after the steps, so the
     legs are read one dict at a time) with each step's VREF."""
@@ -237,6 +245,10 @@ def build() -> dict:
                  SCALE_SRC["yh8"])
         e["duty"] = steady_duty(sub)
         e["legs"] = leg_items(sub, tool, None)
+        if vref == 200:
+            for item, lg in zip(e["legs"], sub):
+                if lg["duty"] > 0:
+                    item["known_exception"] = SEEK_200MV_EXCEPTION.format(peak=round(lg["peak_ma"]))
         entries.append(e)
     # run 7 (Y13): STOPped mid-leg, so the tool printed no leg; the sitting's 2 Hz trace
     text = (EVID / "y13-report.txt").read_text()

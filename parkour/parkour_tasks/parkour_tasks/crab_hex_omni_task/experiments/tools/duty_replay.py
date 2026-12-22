@@ -522,9 +522,11 @@ def breakaway(samples: list, t0: float, still: int) -> float | None:
     return next((round(t - t0, 4) for t, c in samples if t > t0 and abs(c - c0) > still), None)
 
 
-def verdict_row(log: str, item: str, stat: str, unit: str, value: float, ensemble, note: str | None = None) -> dict:
+def verdict_row(log: str, item: str, stat: str, unit: str, value: float, ensemble, note: str | None = None,
+                exception: str | None = None) -> dict:
     """One G1 row: the log's value against the ensemble's p5 / p50 / p95 (pass: inside p5..p95) and its percentile
-    (the share of robots below it, ties counted half)."""
+    (the share of robots below it, ties counted half). ``exception``: a known exception's reason, from the inputs; it
+    never makes a row pass, it is reported beside it."""
     import torch  # noqa: PLC0415
 
     e = torch.as_tensor(ensemble, dtype=torch.float64).reshape(-1)
@@ -535,7 +537,7 @@ def verdict_row(log: str, item: str, stat: str, unit: str, value: float, ensembl
     pct = round(100.0 * (below + 0.5 * ties) / e.numel(), 1)
     return {"log": log, "item": item, "statistic": stat, "unit": unit, "log_value": round(float(value), 4),
             "p5": q[0], "p50": q[1], "p95": q[2], "percentile": pct, "pass": bool(q[0] <= value <= q[2]),
-            "robots_never": int((~torch.isfinite(e)).sum()), "note": note}
+            "robots_never": int((~torch.isfinite(e)).sum()), "note": note, "exception": exception}
 
 
 def g1_entry(da, entry: dict, n: int = G1_ROBOTS, seed: int = G1_SEED) -> list[dict]:
@@ -610,7 +612,8 @@ def g1_entry(da, entry: dict, n: int = G1_ROBOTS, seed: int = G1_SEED) -> list[d
         if v_log is not None:
             rows.append(verdict_row(entry["name"], name, "mid-stroke speed (10-90 % of travel)", "counts/s", v_log,
                                     speed, lg.get("speed_source") + (f"; {lg['telemetry']} trace"
-                                                                      if lg.get("telemetry") else "")))
+                                                                      if lg.get("telemetry") else ""),
+                                    lg.get("known_exception")))
         # running current: the readings logged while the count was between 10 % and 90 % of the travel
         lo_c, hi_c = lg["start"] + 0.1 * travel, lg["start"] + 0.9 * travel
         inside = [v for t, v in current if t0 <= t <= t1 and _at(count, t) is not None
@@ -673,12 +676,26 @@ def g1_markdown(result: dict, labels: list, doc: dict | None = None) -> str:
         for lb in labels:
             r = result[lb][i]
             cells += [f"{r['p5']:g} / {r['p50']:g} / {r['p95']:g}", f"{r['percentile']:g}",
-                      "pass" if r["pass"] else "**FAIL**"]
+                      "pass" if r["pass"] else ("outside: known exception" if r.get("exception") else "**FAIL**")]
         lines.append("| " + " | ".join(cells) + " |")
     for lb in labels:
-        fails = sum(1 for r in result[lb] if not r["pass"])
-        lines.append(f"\n{lb}: {len(result[lb]) - fails} of {len(result[lb])} rows inside p5..p95, {fails} outside.")
+        lines.append(f"\n{lb}: {g1_summary(result[lb])}.")
+    known = [r for r in first if r.get("exception")]
+    if known:
+        lines += ["", "Known exceptions (outside, reported, never counted as a pass):"]
+        lines += [f"- {r['log']}, {r['item']}, {r['statistic']}: {r['exception']}" for r in known]
     return "\n".join(lines) + "\n"
+
+
+def g1_summary(rows: list) -> str:
+    """'N of M inside', then the rows outside: known exceptions apart from failures."""
+    inside = sum(r["pass"] for r in rows)
+    known = sum(1 for r in rows if not r["pass"] and r.get("exception"))
+    fails = len(rows) - inside - known
+    out = f"{inside} of {len(rows)} inside p5..p95"
+    if known:
+        out += f", {known} known exception{'s' if known > 1 else ''}"
+    return out + (f", {fails} outside" if fails else "")
 
 
 # ------------------------------------------------------------------------------------------------ a synthetic log
@@ -860,7 +877,7 @@ def main(argv=None) -> int:
         (out / "g1_verdict.json").write_text(json.dumps(doc, indent=1) + "\n")
         (out / "g1_verdict.md").write_text(g1_markdown(result, list(bands), doc))
         for lb, rows in result.items():
-            print(f"{lb}: {sum(r['pass'] for r in rows)} of {len(rows)} rows inside p5..p95")
+            print(f"{lb}: {g1_summary(rows)}")
         print(f"wrote {out / 'g1_verdict.json'} and .md")
         return 0
     if not (args.candump or args.run_log) or not args.joint or not args.role or not args.motor:

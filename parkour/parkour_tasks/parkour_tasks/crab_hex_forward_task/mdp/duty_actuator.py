@@ -205,14 +205,8 @@ def _yh8() -> dict:
     i_idle = 0.3
     k_f = f_r / (i_full - i_idle)
     return {
-        "v_max": (v_max, 0.85 * v_r, 1.4 * v_r, f"{src}; 40 mm/s taken at the 500 N load, no-load 38/33 x (the old "
-                                                "datasheet's ratio), 0.85-1.4x. Low end 34 mm/s (P6b PR 4's G1; was "
-                                                "40 mm/s, 1.0x): P3a sitting 1's seek search (run 14) stroked the "
-                                                "bench YH8 at duty 0.5 under VREF 200 mV at 188 counts/s, the + leg, "
-                                                "against 261 at 300 mV and 1000 mV, under the old band's p5 (205); "
-                                                "a current limit the law doesn't model (no current-limited crawl), "
-                                                "at a VREF under the 1000-3000 mV band, widened on the speed band "
-                                                "that sets the stroke's speed at no load"),
+        "v_max": (v_max, v_r, 1.4 * v_r, f"{src}; 40 mm/s taken at the 500 N load, no-load 38/33 x (the old "
+                                         "datasheet's ratio), 1.0-1.4x"),
         "f_stall": (f_stall, f_lo, f_hi, f"{src}; {f_src}"),
         "k_f": (k_f, 0.8 * k_f, 1.35 * k_f, f"{src}; 500 N / (80 W / 24 V - I_idle)"),
         "i_idle": (i_idle, 0.15, 0.6, f"{src}; no-load current not on the label: 0.3 A, the desk rig's yh8 preset "
@@ -245,8 +239,9 @@ def _z5d120() -> dict:
                                       "PR 4's G1; PR 3 had 0.15 A, was 0.25 A): on 12-17 the yaw M1 moved 8 and 10 "
                                       "counts on +/-0.15 duty pulses under VREF 99.7 mV (0.33 A nominal; robot-tests/"
                                       "2026-12-17-yaw-m1-pulses), so its idle current sits under that limit; at 0.25 A "
-                                      "only 4% of draws moved and the log sat above the draws' p95; at 0.15 A 10% "
-                                      "moved and the + pulse's breakaway (0.116 s) sat under the draws' p5"),
+                                      "only 4% of draws moved and the log sat above the draws' p95; at 0.15 A the + "
+                                      "pulse's breakaway (0.116 s) sat under the p5 of G1's 256 draws at its verdict "
+                                      "seed (a marginal miss: 0.15 A held it at most ensemble seeds)"),
         "i_lim": (i_cont, 0.8 * i_cont, 1.2 * i_cont, f"{src}; 7.0 A continuous, the VREF limit's centre"),
         "f_hold": (NO_CREEP_HOLD, NO_CREEP_HOLD, NO_CREEP_HOLD, f"{src}; no load reaches it in sim: never creeps"),
         "creep": (0.0, 0.0, 0.0, "never creeps"),
