@@ -1431,5 +1431,6 @@ The last set (`F_`, at `a5b66971`) had the old current reading, the YH8's idle t
 `results/g1/`: `g1_inputs.json` (`scripts/g1_inputs.py`), `g1_verdict.json` / `.md` (`tools/duty_replay.py --g1`, the
 command in the file), `g1_other_seeds.txt` (`scripts/g1_seeds.py`), `g1_checks.txt` (`scripts/g1_checks.py`),
 `g1_sag.json` (`scripts/g1_sag.py`).
-`results/bands_final.md` (`band_table.py`). `results/pr4_baseline.json` (`scripts/summarize.py` on the twelve runs and
-seed 4245's four; per-robot `check.json` and `trace.npz` not kept). The scratch trees and run folders are deleted.
+`results/bands_final.md` (`band_table.py`). `results/pr4_baseline.json`: two sets of 16 runs, each from
+`scripts/summarize.py` (`G_`, the final bands at `b7e6104d`; `F_`, before the current-reading correction at
+`a5b66971`); per-robot `check.json` and `trace.npz` aren't in the repo.
