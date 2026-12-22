@@ -1,3 +1,16 @@
+# G1: the logs against robots drawn from the bands
+
+G1 (P6b PR 4): each log's duty and VREF replayed through an ensemble drawn by the training sampler; pass = the log inside the ensemble's p5..p95. Logs validate, never fitted.
+
+`python parkour/parkour_tasks/parkour_tasks/crab_hex_omni_task/experiments/tools/duty_replay.py --g1 parkour/parkour_tasks/parkour_tasks/crab_hex_omni_task/experiments/2026-12-20_p6b_bands/results/g1/g1_inputs.json --bands final=parkour/parkour_tasks/parkour_tasks/crab_hex_forward_task/mdp/duty_actuator.py --bands before_widening=/tmp/claude-1000/s/628106202735/scratchpad/p6b4/main351/duty_actuator.py --bands provisional=/tmp/claude-1000/s/628106202735/scratchpad/p6b4/prov/duty_actuator.py --out parkour/parkour_tasks/parkour_tasks/crab_hex_omni_task/experiments/2026-12-20_p6b_bands/results/g1`
+
+256 robots, seed 4242. Inputs: `parkour/parkour_tasks/parkour_tasks/crab_hex_omni_task/experiments/2026-12-20_p6b_bands/results/g1/g1_inputs.json` (sha256 11d1c03886e8; each entry's `source` and `note` say where its log comes from, and 9 logs left out say why). Bands:
+- final: `parkour/parkour_tasks/parkour_tasks/crab_hex_forward_task/mdp/duty_actuator.py` (sha256 fcaacfec28c6)
+- before_widening: `duty_actuator.py` (sha256 912341c6ca3b)
+- provisional: `duty_actuator.py` (sha256 e41a016f8b5f)
+
+No log here loads a joint: the stall force, k_f, the hold and the creep are not exercised (the SLA08's stall force stays provisional, 700-3000 N). The yaw's count ran against its duty sign on 12-17; G1 compares magnitudes (the sign is P3d's). Percentiles count ties as half; a robot that never moves has an infinite breakaway.
+
 | log | item | statistic | log value | final: p5 / p50 / p95 | final: pct | final | before_widening: p5 / p50 / p95 | before_widening: pct | before_widening | provisional: p5 / p50 / p95 | provisional: pct | provisional |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | yaw_m1_2026_12_17 | pulse 1 (-0.15, 0.50 s) | count change (magnitude) [counts] | 8 | 0 / 0 / 27.4948 | 88.3 | pass | 0 / 0 / 25.0966 | 90.6 | pass | 0 / 0 / 0 | 96.5 | **FAIL** |

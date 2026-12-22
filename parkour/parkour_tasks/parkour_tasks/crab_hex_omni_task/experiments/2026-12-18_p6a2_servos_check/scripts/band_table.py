@@ -153,7 +153,10 @@ TODAY = {
     ("scenario", "mass_kg"): "not weighed (estimates)",
 }
 #: Rows a stand-in although their source doesn't say so.
-STAND_IN = {("sla08", "k_f"), ("sla08", "f_hold_likely")}
+#: Stand-ins whose sources don't say so in words: the SLA08's hold (an estimate, PR 2's construction check) and the IMU
+#: rows P2b's measurements replace (sn3's IMU model, the rates on record).
+STAND_IN = {("sla08", "k_f"), ("sla08", "f_hold"), ("sla08", "f_hold_likely"), ("contract", "imu.zed.rate_hz"),
+            ("contract", "imu.separate.rate_hz"), ("contract", "imu.gyro_noise"), ("contract", "imu.accel_noise")}
 STAND_IN_WORDS = ("stand-in", "provisional", "not on the label", "no measurement", "no yaw measurement")
 
 

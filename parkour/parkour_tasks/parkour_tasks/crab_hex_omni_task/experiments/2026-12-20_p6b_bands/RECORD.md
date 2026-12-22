@@ -316,11 +316,13 @@ drawn (2.64-3.96 mA/mV), through the 12-17 pulses:
 | **0.15-1.0 (now)** | 11.1 % | 0 / 0 / 26.6 | 89.3 / 89.6 | 391 / 635 / 895 | 91.2 / 78.7 |
 
 Both 0.2 A and 0.15 A hold the log inside p5-p95 of this ensemble, and at the nominal 3.3 mA/mV (the unit test,
-`test_the_yaw_band_holds_the_12_17_pulses_inside_its_draws`, the 0.48 s pulse as 25 frames at 50 Hz: p95 28 counts at
+`test_the_yaw_band_holds_the_12_17_pulses_inside_its_draws`, the 0.48 s pulse as 24 frames at 50 Hz: p95 28 counts at
 0.15 A, 19 at 0.2 A, 0 at 0.25 A). 0.15 A is for G1's 256 robots: from the table, the share of draws at or above the
 log's counts is 10.4-10.7 % at 0.15 A and 7.6-7.8 % at 0.2 A, so the log lands above a 256-robot ensemble's p95
-(12 or fewer of 256 at or above it) in about 3-4 % of ensembles at 0.2 A and under 0.1 % at 0.15 A (binomial; the
-review's own run read 10.8 % and 7.2 %, about 7 % of ensembles at 0.2 A). The dead band was left alone. The count's sign (the log moved against the model's) is P3d's question. The one yaw
+(12 or fewer of 256 at or above it) in a few percent of ensembles at 0.2 A (about 3-7 %) and under 0.1 % at 0.15 A
+(binomial; the review's own run read 10.8 % and 7.2 %, about 7 % of ensembles at 0.2 A; PR 4's second look: the
+committed script at 8192 robots gives 7.3-7.4 % at 0.2 A, about 5.5-6 % of ensembles, and 10.7-10.9 % at 0.15 A).
+The dead band was left alone. The count's sign (the log moved against the model's) is P3d's question. The one yaw
 measurement says this motor idles under 0.33 A, below the band's 0.5 A centre; the centre is left for Nick.
 
 **Creep.** Already covered: `test_at_duty_0_the_load_through_the_joint_pd_creeps_by_the_creep_law` (review round 1's
@@ -463,12 +465,16 @@ P6a1 PR 2's reference runs (`/tmp/claude-1000/p6a1-pr2/main_s1{1,2,3}_a`, themse
 
 ### Backing data
 
-Under `scripts/` and `results/` here, `pr3_` files (the scratch scripts as run; paths made relative to the checkout):
+Under `scripts/` and `results/` here, `pr3_` files (the scratch scripts as run; paths made relative to the checkout,
+except two: `pr3_yaw_ensemble.py` reads the 12-17 candump at its absolute path under `~/krabby/plans` and its usage line
+still names its scratch name `yaw_ens2.py`, and `pr3_ripple.py` reads the probe's scratch folders relative to the
+working directory, as its docstring says):
 
 - **The knee VREF sweep:** `results/pr3_knee_vref_pilot.json`, the pilot's own output (16 rows, per-phase knee loads
   and saturation). Its script was a scratch copy of `2026-12-18_p6a2_servos_check/scripts/pilot_rise.py` with only
   the knee's `I_lim` varied per case; it was deleted after the run and is not kept. Run at `c9bcb852`'s model code,
-  before the current-limit cap, so the SLA08 hips' centre limit was 10 A (now 9.9 A); not re-run.
+  before the current-limit cap, so the SLA08 hips' centre limit was 10 A; not re-run. The actuator as built has capped
+  it at 9.9 A since PR 3; `pilot_rise.py`, which writes the centre into the laws itself, caps it too since PR 4.
 - **The yaw ensemble:** `scripts/pr3_yaw_ensemble.py`; `results/pr3_yaw_ensemble.json` holds the runs' printed
   output (main's 0.25 A band, and the 0.2 / 0.15 / 0.1 / 0.05 A low ends).
 - **The in-air 63 % rise:** `scripts/pr3_t63_by_type.py` (with `pr3_t63_toy.py`) for the per-type table and the

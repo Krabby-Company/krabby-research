@@ -21,6 +21,13 @@ stroke on an SLA08 on its pot and a YH8 on hall, P3a's sitting-1 shape) from a b
 law itself at its prior centre (``--board law``, a known answer) or the desk rig's ``JointModel`` (``--board
 desk-rig``).
 
+``--g1 INPUTS`` (P6b PR 4, gate G1) replays the logs in an inputs file (``2026-12-20_p6b_bands/scripts/g1_inputs.py``)
+through 256 robots drawn by the training sampler (``DutyActuator.redraw``: every band, the current-limit cap), each at
+the log's own duty and VREF (3.3 mA/mV, as training sets it), and writes ``g1_verdict.json`` / ``.md``: per log and
+statistic (a pulse's count change, mean reading and breakaway; a stroke's mid-stroke speed and running reading) the
+log's value, the ensemble's p5 / p50 / p95, the log's percentile and pass (inside p5..p95). ``--bands LABEL=PATH``
+(repeatable) runs it on another ``duty_actuator.py`` too, for a side-by-side table. Logs validate; nothing is fitted.
+
 Examples (from the repo root, any Python with torch, cantools and matplotlib)::
 
     python .../duty_replay.py --candump plans/.../2026-12-17-yaw-m1-pulses.candump --joint 2.1 --role yaw \
@@ -643,12 +650,24 @@ def g1(inputs: dict, bands: dict, n: int = G1_ROBOTS, seed: int = G1_SEED) -> di
     return out
 
 
-def g1_markdown(result: dict, labels: list) -> str:
-    """The verdict table, the band sets side by side."""
+def g1_markdown(result: dict, labels: list, doc: dict | None = None) -> str:
+    """The verdict table, the band sets side by side (``doc``: the JSON's header, for the notes above the table)."""
     first = result[labels[0]]
+    lines = []
+    if doc:
+        lines += ["# G1: the logs against robots drawn from the bands", "", doc["what"], "",
+                  f"`{doc['command']}`", "",
+                  f"{doc['robots']} robots, seed {doc['seed']}. Inputs: `{doc['inputs']['path']}` (sha256 "
+                  f"{doc['inputs']['sha256'][:12]}; each entry's `source` and `note` say where its log comes from, and "
+                  f"{len(doc['inputs']['excluded'])} logs left out say why). Bands:"]
+        lines += [f"- {lb}: `{b['path']}` (sha256 {b['sha256'][:12]})" for lb, b in doc["bands"].items()]
+        lines += ["", "No log here loads a joint: the stall force, k_f, the hold and the creep are not exercised (the "
+                  "SLA08's stall force stays provisional, 700-3000 N). The yaw's count ran against its duty sign on "
+                  "12-17; G1 compares magnitudes (the sign is P3d's). Percentiles count ties as half; a robot that "
+                  "never moves has an infinite breakaway.", ""]
     head = "| log | item | statistic | log value | " + " | ".join(
         f"{lb}: p5 / p50 / p95 | {lb}: pct | {lb}" for lb in labels) + " |"
-    lines = [head, "|" + "---|" * (4 + 3 * len(labels))]
+    lines += [head, "|" + "---|" * (4 + 3 * len(labels))]
     for i, row in enumerate(first):
         cells = [row["log"], row["item"], f"{row['statistic']} [{row['unit']}]", f"{row['log_value']:g}"]
         for lb in labels:
@@ -839,7 +858,7 @@ def main(argv=None) -> int:
                           "excluded": inputs.get("excluded", [])},
                "rows": result}
         (out / "g1_verdict.json").write_text(json.dumps(doc, indent=1) + "\n")
-        (out / "g1_verdict.md").write_text(g1_markdown(result, list(bands)))
+        (out / "g1_verdict.md").write_text(g1_markdown(result, list(bands), doc))
         for lb, rows in result.items():
             print(f"{lb}: {sum(r['pass'] for r in rows)} of {len(rows)} rows inside p5..p95")
         print(f"wrote {out / 'g1_verdict.json'} and .md")
