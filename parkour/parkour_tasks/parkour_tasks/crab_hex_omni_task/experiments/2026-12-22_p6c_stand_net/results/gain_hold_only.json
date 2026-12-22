@@ -1,0 +1,210 @@
+[
+ {
+  "kp": 20.0,
+  "rods": "true",
+  "seed": 4242,
+  "hold_s": 15.0,
+  "lifted": 950,
+  "swing_deg": {
+   "largest": 2.717527449131012,
+   "over_5deg": []
+  },
+  "hold_only_swing_deg": {
+   "largest": 5.263644516468048,
+   "over_5deg": [
+    [
+     124,
+     "random",
+     5.263644516468048
+    ]
+   ]
+  },
+  "hold_only_range_deg": {
+   "largest": 6.037231769412756,
+   "over_5deg": [
+    [
+     124,
+     "random",
+     6.037231769412756
+    ]
+   ]
+  },
+  "over_5deg_by_p6b": []
+ },
+ {
+  "kp": 20.0,
+  "rods": "true",
+  "seed": 4243,
+  "hold_s": 15.0,
+  "lifted": 951,
+  "swing_deg": {
+   "largest": 9.47740650177002,
+   "over_5deg": [
+    [
+     854,
+     "corner",
+     9.47740650177002
+    ]
+   ]
+  },
+  "hold_only_swing_deg": {
+   "largest": 5.956949442625046,
+   "over_5deg": [
+    [
+     854,
+     "corner",
+     5.956949442625046
+    ]
+   ]
+  },
+  "hold_only_range_deg": {
+   "largest": 6.101790428161621,
+   "over_5deg": [
+    [
+     854,
+     "corner",
+     6.101790428161621
+    ]
+   ]
+  },
+  "over_5deg_by_p6b": [
+   {
+    "env": 854,
+    "kind": "corner",
+    "band": "env.duty_cap.hip",
+    "end": "lo",
+    "swing_deg": 9.47740650177002,
+    "end_swing_deg": 0.21075230836868286,
+    "end_tilt_deg": 0.1390148416161537,
+    "end_corner_gap_in": 2.3849387884140016,
+    "corner_on_table": false,
+    "hold_only_swing_deg": 5.956949442625046,
+    "hold_only_range_deg": 6.101790428161621
+   }
+  ]
+ },
+ {
+  "kp": 20.0,
+  "rods": "true",
+  "seed": 4244,
+  "hold_s": 15.0,
+  "lifted": 952,
+  "swing_deg": {
+   "largest": 9.867888450622559,
+   "over_5deg": [
+    [
+     104,
+     "random",
+     7.783273935317993
+    ],
+    [
+     186,
+     "random",
+     9.867888450622559
+    ]
+   ]
+  },
+  "hold_only_swing_deg": {
+   "largest": 4.290287733078003,
+   "over_5deg": []
+  },
+  "hold_only_range_deg": {
+   "largest": 5.253535635769367,
+   "over_5deg": [
+    [
+     225,
+     "random",
+     5.253535635769367
+    ]
+   ]
+  },
+  "over_5deg_by_p6b": [
+   {
+    "env": 104,
+    "kind": "random",
+    "band": null,
+    "end": null,
+    "swing_deg": 7.783273935317993,
+    "end_swing_deg": 0.3983229750301689,
+    "end_tilt_deg": 0.023734907759353517,
+    "end_corner_gap_in": 3.0978864431381226,
+    "corner_on_table": false,
+    "hold_only_swing_deg": 0.3756330795586109,
+    "hold_only_range_deg": 0.6711207085754722
+   },
+   {
+    "env": 186,
+    "kind": "random",
+    "band": null,
+    "end": null,
+    "swing_deg": 9.867888450622559,
+    "end_swing_deg": 0.01845517149195075,
+    "end_tilt_deg": 0.004122702265158295,
+    "end_corner_gap_in": 2.35399706363678,
+    "corner_on_table": false,
+    "hold_only_swing_deg": 0.7016106992959976,
+    "hold_only_range_deg": 0.7016106992959976
+   }
+  ]
+ },
+ {
+  "kp": 35.0,
+  "rods": "true",
+  "seed": 4242,
+  "hold_s": 15.0,
+  "lifted": 953,
+  "swing_deg": {
+   "largest": 2.3782172203063965,
+   "over_5deg": []
+  },
+  "hold_only_swing_deg": {
+   "largest": 1.8554618954658508,
+   "over_5deg": []
+  },
+  "hold_only_range_deg": {
+   "largest": 2.722854971885681,
+   "over_5deg": []
+  },
+  "over_5deg_by_p6b": []
+ },
+ {
+  "kp": 35.0,
+  "rods": "true",
+  "seed": 4243,
+  "hold_s": 15.0,
+  "lifted": 952,
+  "swing_deg": {
+   "largest": 2.3034812808036804,
+   "over_5deg": []
+  },
+  "hold_only_swing_deg": {
+   "largest": 1.5861201584339142,
+   "over_5deg": []
+  },
+  "hold_only_range_deg": {
+   "largest": 1.5861201584339142,
+   "over_5deg": []
+  },
+  "over_5deg_by_p6b": []
+ },
+ {
+  "kp": 35.0,
+  "rods": "true",
+  "seed": 4244,
+  "hold_s": 15.0,
+  "lifted": 955,
+  "swing_deg": {
+   "largest": 3.9818225502967834,
+   "over_5deg": []
+  },
+  "hold_only_swing_deg": {
+   "largest": 2.91435968875885,
+   "over_5deg": []
+  },
+  "hold_only_range_deg": {
+   "largest": 2.91435968875885,
+   "over_5deg": []
+  },
+  "over_5deg_by_p6b": []
+ }
+]
