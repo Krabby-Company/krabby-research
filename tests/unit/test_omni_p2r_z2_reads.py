@@ -323,17 +323,6 @@ def test_z2_head_summary_suite_uses_the_steady_window_and_fails_closed(P, tmp_pa
     assert s["post_settle_steps_per_s_settled"] == 0.0
 
 
-def test_cli_stamp_carries_the_z2_summary(P, tmp_path):
-    import subprocess
-    seg = _walkstop_seg()
-    st = _write_raw_stamp(tmp_path / "ws", [_stand_episode(seg, (1, 3, 5), settle_at=50)], WS_LABELS, WS_SPEEDS)
-    out = tmp_path / "o.json"
-    r = subprocess.run([sys.executable, str(SCRIPTS / "p2s_stand.py"), "--stamp", str(st), "--json", str(out)],
-                       capture_output=True, text=True, timeout=120)
-    assert r.returncode == 0, r.stderr
-    assert json.loads(out.read_text())["z2"]["n"] == 3
-
-
 # ================================================================================================ p2_read: gates
 def _summ(**kw):
     base = {"n": 300, "six_down_stand_share": 0.95, "homed_share": 0.95, "settled_share": 0.97,

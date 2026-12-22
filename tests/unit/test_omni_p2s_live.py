@@ -58,6 +58,11 @@ def test_self_test_passes(live, capsys):
     assert live._self_test() == 0
     out = capsys.readouterr().out
     assert "[FAIL]" not in out and "p2s guards: crab_failure +0.09 over C0's from +500 is NOTIFY-ONLY" in out
+    # two p2b reads the self-test leaves out: a chain name with no seed, and C0's note that it has no term of its own
+    assert live.seed_of("no-seed-here") is None
+    facts = {"have_env": True, "curriculum_null": True, "weights": {}, "dr_events": {}}
+    c0 = live.judge_wiring("C0", {}, facts, {"any/tag": [(300, 1.0)]}, 0, [], None)
+    assert "no arm-specific term" in c0["notes"][0]
 
 
 # ================================================================================== the sibling-pair replay (real logs)

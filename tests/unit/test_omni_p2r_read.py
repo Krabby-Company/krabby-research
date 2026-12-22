@@ -212,20 +212,36 @@ def _tree(out: Path, heads: dict):
         _record(out, ref, _point(out, ref, driver=True, **kw))
 
 
-def test_end_to_end_tier1_still_survives(tmp_path, monkeypatch):
+@pytest.mark.parametrize("ref, head, still, verdict, survives, fields", [
+    pytest.param("P2R_HOLD_s18", {}, {}, "STILL", True,
+                 {("stand", "outcome"): "STILL", ("obstacle", "ring_obst"): "not read in tier 1"}, id="still_survives"),
+    # field_hard well below REFS 0.81 - margin: field_hard itself failed
+    pytest.param("P2R_ST2M_s18", {"mode": "st2", "fh": 0.60}, {}, "OBSTACLE LOSS", False,
+                 {("obstacle", "field_hard", 3): False}, id="obstacle_loss_field_hard"),
+    # field_hard fine, field_light tanked: reads as surviving tier 1 -- the plan's literal "no OBSTACLE LOSS on
+    # field_hard (n = 400)" wording, per p2r_survives_tier1's docstring
+    pytest.param("P2R_HOLD_s18", {"fh": 0.82, "fl": 0.50}, {}, "OBSTACLE LOSS", True,
+                 {("obstacle", "field_hard", 3): True, ("obstacle", "field_light", 3): False},
+                 id="obstacle_loss_field_light_only_still_survives"),
+    # the arm's suite stamp (and only the arm's) reads a pile of stand-hold falls; REFS stays clean
+    pytest.param("P2R_HOLD_s18", {}, {"falls": 60, "n": 100}, "COST", False, {("cost",): ["stand_falls"]},
+                 id="cost_on_stand_falls"),
+])
+def test_end_to_end_tier1(tmp_path, monkeypatch, ref, head, still, verdict, survives, fields):
     out = tmp_path / "out"
-    _tree(out, {"P2R_HOLD_s18": {}})
+    _tree(out, {ref: head})
     r = _load(out, monkeypatch)
-    monkeypatch.setattr(r, "p2s_raw", _raws(r, {}))
+    monkeypatch.setattr(r, "p2s_raw", _raws(r, {ref: r._p2s_summ(**dict(STILL_SUMM, **still))} if still else {}))
     res = r.load_p2r_step1()
     refs = res["refs"]
-    bd = r.bands(refs, refs)
-    sbd = r.p2s_stand_bands(refs)
-    pt = res["heads"]["P2R_HOLD_s18"]
-    v = r.p2r_tier1_verdict(pt, refs, refs, bd, sbd)
-    assert v["verdict"] == "STILL" and v["stand"]["outcome"] == "STILL"
-    assert r.p2r_survives_tier1(v) is True
-    assert v["obstacle"]["ring_obst"] == "not read in tier 1"
+    v = r.p2r_tier1_verdict(res["heads"][ref], refs, refs, r.bands(refs, refs), r.p2s_stand_bands(refs))
+    assert v["verdict"] == verdict
+    assert r.p2r_survives_tier1(v) is survives
+    for path, want in fields.items():
+        got = v
+        for key in path:
+            got = got[key]
+        assert (got is want) if isinstance(want, bool) else (got == want), path
     assert set(v["skipped_rungs"]) == set(r.P2R_TIER1_SKIPPED_RUNGS)
 
 
@@ -246,54 +262,6 @@ def test_end_to_end_tier1_flat_fail(tmp_path, monkeypatch):
     pt = r.load_p2s_point("P2R_HOLD_s18", suite_stamp=newest, with_tb=False, lrout=out / "lr")
     v = r.p2r_tier1_verdict(pt, refs, refs, bd, sbd)
     assert v["verdict"] == "FLAT FAIL"
-    assert r.p2r_survives_tier1(v) is False
-
-
-def test_end_to_end_tier1_obstacle_loss_field_hard(tmp_path, monkeypatch):
-    out = tmp_path / "out"
-    _tree(out, {"P2R_ST2M_s18": {"mode": "st2", "fh": 0.60}})            # well below REFS 0.81 - margin
-    r = _load(out, monkeypatch)
-    monkeypatch.setattr(r, "p2s_raw", _raws(r, {}))
-    res = r.load_p2r_step1()
-    refs = res["refs"]
-    bd, sbd = r.bands(refs, refs), r.p2s_stand_bands(refs)
-    pt = res["heads"]["P2R_ST2M_s18"]
-    v = r.p2r_tier1_verdict(pt, refs, refs, bd, sbd)
-    assert v["verdict"] == "OBSTACLE LOSS"
-    assert v["obstacle"]["field_hard"][3] is False
-    assert r.p2r_survives_tier1(v) is False               # field_hard itself failed
-
-
-def test_end_to_end_tier1_obstacle_loss_field_light_only_still_survives(tmp_path, monkeypatch):
-    """A field_light-only OBSTACLE LOSS (field_hard itself fine) reads as surviving tier 1 -- the plan's literal
-    "no OBSTACLE LOSS on field_hard (n = 400)" wording, per :func:`p2r_survives_tier1`'s docstring."""
-    out = tmp_path / "out"
-    _tree(out, {"P2R_HOLD_s18": {"fh": 0.82, "fl": 0.50}})               # field_hard fine, field_light tanked
-    r = _load(out, monkeypatch)
-    monkeypatch.setattr(r, "p2s_raw", _raws(r, {}))
-    res = r.load_p2r_step1()
-    refs = res["refs"]
-    bd, sbd = r.bands(refs, refs), r.p2s_stand_bands(refs)
-    pt = res["heads"]["P2R_HOLD_s18"]
-    v = r.p2r_tier1_verdict(pt, refs, refs, bd, sbd)
-    assert v["verdict"] == "OBSTACLE LOSS"
-    assert v["obstacle"]["field_hard"][3] is True and v["obstacle"]["field_light"][3] is False
-    assert r.p2r_survives_tier1(v) is True
-
-
-def test_end_to_end_tier1_cost_on_stand_falls(tmp_path, monkeypatch):
-    out = tmp_path / "out"
-    _tree(out, {"P2R_HOLD_s18": {}})
-    r = _load(out, monkeypatch)
-    # the arm's suite stamp (and only the arm's) reads a pile of stand-hold falls; REFS stays clean
-    arm_still = r._p2s_summ(**dict(STILL_SUMM, falls=60, n=100))  # noqa: this n overrides the default
-    monkeypatch.setattr(r, "p2s_raw", _raws(r, {"P2R_HOLD_s18": arm_still}))
-    res = r.load_p2r_step1()
-    refs = res["refs"]
-    bd, sbd = r.bands(refs, refs), r.p2s_stand_bands(refs)
-    pt = res["heads"]["P2R_HOLD_s18"]
-    v = r.p2r_tier1_verdict(pt, refs, refs, bd, sbd)
-    assert v["verdict"] == "COST" and v["cost"] == ["stand_falls"]
     assert r.p2r_survives_tier1(v) is False
 
 
@@ -575,10 +543,6 @@ def test_drift_zero_for_identical_checkpoints_and_positive_for_a_perturbed_one(d
     r_pert = drift.drift(bank, sd_pert, sd_s1, w)
     assert r_pert["D"] > 0.0
     assert set(r_pert["by_label"]) == {"fwd", "diag"}
-
-
-def test_drift_self_test_passes(drift):
-    assert drift._self_test() == 0
 
 
 def test_cli_end_to_end_json_and_errors(drift, tmp_path, capsys):

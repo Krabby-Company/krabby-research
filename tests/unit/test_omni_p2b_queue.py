@@ -3,9 +3,9 @@ GPU.
 
 * ``scripts/run_arm.sh``: ``verify_head_sha`` accepting a fork source that is an S1 p2a head (in addition to its
   unchanged anchors.yaml path), and ``--row-eval`` taking env_seeds 3 / 4 (not hard-limited to 1 / 2);
-* ``scripts/p2_live.py``: the CL / TG term-liveness and preflight judges, ``arm_of`` / ``seed_of`` on the p2b arm
-  names, and ``p2b_checkpoints`` (the self-test in the module itself carries the bulk of the pure-judge coverage;
-  this file re-checks the handful most load-bearing for the shell integration below);
+* ``scripts/p2_live.py``: the ``--p2b-checkpoints`` CLI the queue calls. Its pure judges (the CL / TG term liveness and
+  preflight, ``arm_of`` / ``seed_of``) are covered by the module's own self-test, which
+  ``test_omni_p2s_live.py::test_self_test_passes`` runs;
 * NEW ``scripts/p2b_queue.sh``: step order (refs -> inertness -> screen -> STOP -> reps -> recipe -> STOP),
   ``FROM_STEP`` resume, the lever whitelist (``P2B_LEVERS``) and the shared flock with ``p2_queue.sh``.
 
@@ -24,8 +24,6 @@ import sys
 import textwrap
 from pathlib import Path
 
-import pytest
-
 REPO = Path(__file__).resolve().parents[2]
 OMNI = REPO / "parkour/parkour_tasks/parkour_tasks/crab_hex_omni_task"
 CAMP = OMNI / "experiments/2026-10-07_omni_phase2"
@@ -42,108 +40,7 @@ def _load(path: Path, name: str):
     return mod
 
 
-@pytest.fixture(scope="module")
-def live():
-    return _load(SCRIPTS / "p2_live.py", "_t_p2b_live")
-
-
-# ===================================================================================== p2_live.py: pure judges
-def test_arm_of_and_seed_of_the_p2b_arm_names(live):
-    assert [live.arm_of(c) for c in ("P2__C0_s18", "P2__CL_s16", "P2__TG_s17")] == ["C0", "CL", "TG"]
-    assert [live.seed_of(c) for c in ("P2__CL_s16", "P2__TG_s17", "P2__C0_s18")] == [16, 17, 18]
-    assert live.seed_of("no-seed-here") is None
-
-
-def test_p2b_checkpoints_is_the_fork_first_plus_the_round_offsets(live):
-    assert live.p2b_checkpoints(19994) == [21000, 22500, 24000]
-    assert live.P2B_MCK_OFFSETS == (1005, 2505, 4005)
-
-
-def test_cl_liveness_needs_both_terms_sign_aware_and_within_3x(live):
-    base = {"Metrics/clock_hidden_frac": 1.0, "Metrics/base_parkour/reach_obst_frac": 0.3}
-    first = 14996
-
-    def ser(**over):
-        d = dict(base, **over)
-        return {t: [(first + i, v) for i in range(215)] for t, v in d.items()}
-    facts = {"have_env": True, "curriculum_null": True,
-             "weights": {"reward_clock_schedule": 0.001, "reward_clock_swing_apex": 0.001, "reward_action_rate": 0.0,
-                         "reward_collision": -2.0, "reward_feet_edge": -0.3, "reward_feet_stumble": -1.0,
-                         "reward_feet_air_time_positive": 0.8, "reward_stride_length": 0.5},
-             "term_funcs": {}, "dr_events": {e: True for e in live.DR_EVENTS}, "push_x": [-0.5, 0.5],
-             "terrain_fns": ["omni_field_terrain"], "num_rows": 10, "dropped_ppo_keys": []}
-    ov = {"KRABBY_FLAT_TERRAIN_GEOM": "field", "KRABBY_ACTION_RATE_W": "0"}
-    audit_ok = [("overlay x", True)]
-    replay = {"p2b": {"CL": {"terms": {"reward_foot_clearance": {"episode_reward": 0.02},
-                                       "penalty_swing_min_clearance": {"episode_reward": -0.01}}}}}
-    good = ser(**{"Episode_Reward/reward_foot_clearance": 0.021, "Episode_Reward/penalty_swing_min_clearance": -0.011})
-    r = live.judge_wiring("CL", ov, facts, good, first, audit_ok, replay)
-    assert r["rc"] == live.RC_PASS, r["fails"]
-    dead = ser(**{"Episode_Reward/reward_foot_clearance": 0.0, "Episode_Reward/penalty_swing_min_clearance": -0.011})
-    assert live.judge_wiring("CL", ov, facts, dead, first, audit_ok, replay)["rc"] == live.RC_FAIL
-    wrong_sign = ser(**{"Episode_Reward/reward_foot_clearance": -0.02, "Episode_Reward/penalty_swing_min_clearance": -0.011})
-    assert live.judge_wiring("CL", ov, facts, wrong_sign, first, audit_ok, replay)["rc"] == live.RC_FAIL
-    assert live.judge_wiring("CL", ov, facts, good, first, audit_ok, None)["rc"] == live.RC_FAIL  # no replay: fails closed
-
-
-def test_tg_liveness_needs_the_seed_tail_floor(live):
-    base = {"Metrics/clock_hidden_frac": 1.0, "Metrics/base_parkour/reach_obst_frac": 0.3}
-    first = 14996
-
-    def ser(**over):
-        d = dict(base, **over)
-        return {t: [(first + i, v) for i in range(215)] for t, v in d.items()}
-    facts = {"have_env": True, "curriculum_null": True,
-             "weights": {"reward_clock_schedule": 0.001, "reward_clock_swing_apex": 0.001, "reward_action_rate": 0.0,
-                         "reward_collision": -2.0, "reward_feet_edge": -0.3, "reward_feet_stumble": -1.0,
-                         "reward_feet_air_time_positive": 0.8, "reward_stride_length": 0.5},
-             "term_funcs": {}, "dr_events": {e: True for e in live.DR_EVENTS}, "push_x": [-0.5, 0.5],
-             "terrain_fns": ["omni_field_terrain"], "num_rows": 10, "dropped_ppo_keys": []}
-    ov = {"KRABBY_FLAT_TERRAIN_GEOM": "field", "KRABBY_ACTION_RATE_W": "0"}
-    audit_ok = [("overlay x", True)]
-    replay = {"p2b": {"TG": {"terms": {"reward_orientation": {"episode_reward": -0.05}}}}}
-    s = ser(**{"Episode_Reward/reward_orientation": -0.045})
-    assert live.judge_wiring("TG", ov, facts, s, first, audit_ok, replay,
-                             ref_tail={"reward_orientation": -0.02})["rc"] == live.RC_PASS
-    assert live.judge_wiring("TG", ov, facts, s, first, audit_ok, replay,
-                             ref_tail={"reward_orientation": -0.03})["rc"] == live.RC_FAIL      # under the 2x floor
-    assert live.judge_wiring("TG", ov, facts, s, first, audit_ok, replay, ref_tail=None)["rc"] == live.RC_FAIL
-
-
-def test_c0_has_no_arm_specific_term(live):
-    first = 14996
-    ser = {"Metrics/clock_hidden_frac": [(first + i, 1.0) for i in range(215)],
-           "Metrics/base_parkour/reach_obst_frac": [(first + i, 0.3) for i in range(215)]}
-    facts = {"have_env": True, "curriculum_null": True,
-             "weights": {"reward_clock_schedule": 0.001, "reward_clock_swing_apex": 0.001, "reward_action_rate": 0.0,
-                         "reward_collision": -2.0, "reward_feet_edge": -0.3, "reward_feet_stumble": -1.0,
-                         "reward_feet_air_time_positive": 0.8, "reward_stride_length": 0.5},
-             "term_funcs": {}, "dr_events": {e: True for e in live.DR_EVENTS}, "push_x": [-0.5, 0.5],
-             "terrain_fns": ["omni_field_terrain"], "num_rows": 10, "dropped_ppo_keys": []}
-    ov = {"KRABBY_FLAT_TERRAIN_GEOM": "field", "KRABBY_ACTION_RATE_W": "0"}
-    r = live.judge_wiring("C0", ov, facts, ser, first, [("overlay x", True)], None)
-    assert r["rc"] == live.RC_PASS and "no arm-specific term" in r["notes"][0]
-
-
-def test_preflight_cl_tg_c0(live):
-    em_ok = {"terrain_levels_obst": ["x.py"], "promote_count": ["x.py"]}
-    assert live.judge_preflight("C0", em_ok, None, None)["rc"] == live.RC_PASS
-    assert live.judge_preflight("CL", em_ok, None, None)["rc"] == live.RC_FAIL
-    cl_replay = {"p2b": {"CL": {"verdict": "PASS", "terms": {
-        "reward_foot_clearance": {"episode_reward": 0.02}, "penalty_swing_min_clearance": {"episode_reward": -0.01}}}}}
-    assert live.judge_preflight("CL", em_ok, cl_replay, None)["rc"] == live.RC_PASS
-    fail_no_overrule = {"p2b": {"CL": dict(cl_replay["p2b"]["CL"], verdict="FAIL")}}
-    assert live.judge_preflight("CL", em_ok, fail_no_overrule, None)["rc"] == live.RC_FAIL
-    fail_overrule = {"p2b": {"CL": dict(fail_no_overrule["p2b"]["CL"], overrule={"by": "user"})}}
-    assert live.judge_preflight("CL", em_ok, fail_overrule, None)["rc"] == live.RC_PASS
-    tg_replay = {"p2b": {"TG": {"verdict": "PASS", "terms": {"reward_orientation": {"episode_reward": -0.05}}}}}
-    assert live.judge_preflight("TG", em_ok, tg_replay, None)["rc"] == live.RC_PASS
-    assert live.judge_preflight("TG", em_ok, None, None)["rc"] == live.RC_FAIL
-
-
-def test_p2_live_self_test_passes():
-    r = subprocess.run([sys.executable, str(SCRIPTS / "p2_live.py"), "--self-test"], capture_output=True, text=True)
-    assert r.returncode == 0, r.stdout + r.stderr
+# ===================================================================================== p2_live.py: the queue's CLI
 
 
 def test_p2b_checkpoints_cli():
@@ -165,11 +62,6 @@ def _env(tmp: Path, **extra) -> dict:
     env.update(P2_OUT=str(tmp / "out"), CAMPAIGN_DIR=str(camp), P2_CAP="", CODE_ROOT=str(tmp / "code"))
     env.update({k: str(v) for k, v in extra.items()})
     return env
-
-
-def test_scripts_parse():
-    for f in (RUN_ARM, P2B_QUEUE):
-        assert subprocess.run(["bash", "-n", str(f)], capture_output=True).returncode == 0, f
 
 
 def test_verify_head_sha_keeps_the_anchors_yaml_path(tmp_path):

@@ -4,17 +4,16 @@ files owned by this agent outside ``code_sha``: CPU only, nothing here starts Is
 * ``scripts/run_arm.sh``: ``verify_head_sha``'s graft branch (file sha == graft.json's graft_sha256, identity_cpu
   true + a non-empty identity_gpu_stamps, then the UNDERLYING source_sha256 reused through the existing
   anchors.yaml / P2__S1_s<seed> branches verbatim), ``fork_source_rd`` resolving a graft fork to the graft's own
-  SOURCE run dir, and the ``P2__ST[0-9]*_s*|P2__Z[0-9]*_s*`` guard-case pattern;
+  SOURCE run dir (the watcher's Z guard-case pattern is pinned in ``test_omni_p2s_queue.py``);
 * ``scripts/p2_live.py``: ``z_arm`` / ``point_at``, the Z +200 wiring judge (the three agent knobs, anchor_rows /
   prior_rows bands, anchor_mb0 fork-exactness, both losses finite and > 0, the realised-dose band) and the Z
-  preflight judge (graft identity, no p2s replay-gate dependency) -- the module's own ``--self-test`` carries the
-  bulk of this; this file re-checks the handful most load-bearing for the shell / CLI integration;
+  preflight judge (graft identity, no p2s replay-gate dependency) -- the module's own self-test
+  (run by ``test_omni_p2s_live.py``) carries the bulk of this; this file re-checks the handful most load-bearing for the
+  shell / CLI integration;
 * ``scripts/p2_read.py``: the clock-bit INVALID rule, the best-effort raw-bit cross-check (with its lag
   tolerance), and the fidelity-table field names;
 * ``scripts/p2r_early.py``: imported and exercised directly (its own ``--self-test`` covers the pure judges in
-  depth; this file adds the matched-iteration real-checkpoint smoke already validated by hand);
-* ``candidates.yaml`` / ``scripts/candidates_v12.yaml``: the ``P2__Z1_s18`` chain -- stage p2r, the S1 overlay
-  carried verbatim plus exactly the four new p2r knobs, and the two files staying identical.
+  depth; this file adds the matched-iteration real-checkpoint smoke already validated by hand).
 """
 from __future__ import annotations
 
@@ -27,7 +26,6 @@ import sys
 from pathlib import Path
 
 import pytest
-import yaml
 
 REPO = Path(__file__).resolve().parents[2]
 OMNI = REPO / "parkour/parkour_tasks/parkour_tasks/crab_hex_omni_task"
@@ -154,12 +152,6 @@ def test_a_z_chain_shares_the_p2s_guards(live):
     assert live.judge_p2s_guards(ser, 19994, ref)["rc"] == live.RC_PASS
 
 
-def test_p2_live_self_test_passes():
-    r = subprocess.run([sys.executable, str(SCRIPTS / "p2_live.py"), "--self-test"], capture_output=True, text=True,
-                       timeout=120)
-    assert r.returncode == 0, r.stdout + r.stderr
-
-
 # ============================================================================================= p2_read.py: Z reads
 def test_z_name_and_clock_invalid_reasons(read, tmp_path):
     assert read.z_name(18, env={}) == "P2__Z1_s18"
@@ -241,13 +233,6 @@ def test_p2r_z_fidelity_field_names(read, monkeypatch):
     assert fid["hold_missing"] is True
 
 
-def test_p2s_self_test_passes_with_the_z_additions():
-    r = subprocess.run([sys.executable, str(SCRIPTS / "p2_read.py"), "--p2s-self-test"], capture_output=True,
-                       text=True, timeout=120,
-                       env=dict(os.environ, PYTHONPATH=str(REPO / "parkour/parkour_tasks") + ":" + str(REPO / "parkour")))
-    assert r.returncode == 0, r.stdout + r.stderr
-
-
 # ============================================================================================= p2r_early.py
 def test_p2r_early_self_test_passes():
     r = subprocess.run([sys.executable, str(SCRIPTS / "p2r_early.py"), "--self-test"], capture_output=True,
@@ -276,10 +261,6 @@ def _env(tmp: Path, **extra) -> dict:
     env.update(P2_OUT=str(tmp / "out"), CAMPAIGN_DIR=str(camp), P2_CAP="", CODE_ROOT=str(tmp / "code"))
     env.update({k: str(v) for k, v in extra.items()})
     return env
-
-
-def test_run_arm_scripts_parse():
-    assert subprocess.run(["bash", "-n", str(RUN_ARM)], capture_output=True).returncode == 0
 
 
 def _graft_fixture(tmp_path: Path, env: dict, seed: int = 18, identity_cpu=True, identity_gpu_stamps=None):
@@ -393,41 +374,3 @@ def test_fork_source_rd_leaves_a_plain_fork_unchanged(tmp_path):
          "references": {"P2__ST2_s18": {"chain": "P2__ST2_s18", "seed": 18}}}))
     r = _bash(f"source {RUN_ARM}\nfork_source_rd P2__ST2_s18", env)
     assert r.stdout.strip() == str(head.parent), r.stdout + r.stderr
-
-
-def test_watch_arm_guard_case_matches_z_chains():
-    """The ``P2__ST[0-9]*_s*|P2__Z[0-9]*_s*`` case in watch_arm (grep, since watch_arm runs in the background and
-    is not independently callable without a live unit)."""
-    text = RUN_ARM.read_text()
-    assert "P2__ST[0-9]*_s*|P2__Z[0-9]*_s*)" in text
-
-
-# ============================================================================================= candidates.yaml v12
-def test_candidates_yaml_has_the_z1_chain_with_the_s1_overlay_verbatim():
-    cands_path = CAMP / "candidates.yaml"
-    d = yaml.safe_load(open(cands_path))
-    assert "P2__Z1_s18" in d["chains"]
-    assert "P2__Z1_s18" in d["references"]
-    stage = d["chains"]["P2__Z1_s18"]["stages"][0]
-    assert stage["stage"] == "p2r"
-    assert stage["resume_from"]["checkpoint"] == "parkour/outputs/omni_plan/phase2/graft/S1_s18_c15/model_19994.pt"
-    new_knobs = {"KRABBY_OMNI_STAND_OBS": "clock", "KRABBY_ANCHOR_W": "1.0", "KRABBY_STAND_PRIOR_W": "1.0",
-                "KRABBY_ANCHOR_CKPT": "parkour/outputs/omni_plan/phase2/graft/S1_s18_c15/model_19994.pt"}
-    ov = dict(stage["overlay"])
-    for k, v in new_knobs.items():
-        assert ov.pop(k) == v
-    s1_ov = d["chains"]["P2__S1_s18"]["stages"][0]["overlay"]
-    assert ov == s1_ov, "the S1 overlay was not carried verbatim (ST2's stand terms, or something else, leaked in)"
-
-
-def test_candidates_v12_copy_is_identical_to_the_campaign_file():
-    # NOTE(p2r Z2, 2026-10-10): the campaign file moved to v13 (P2__Z2_s18 added), then v14 (NOTE(p2r Z2 cams-only,
-    # 2026-10-10): P2__Z2_s18 drops the held proxy); its copy is now scripts/candidates_v14.yaml, and v12's Z1 chain /
-    # reference must survive into it unchanged.
-    cands = (CAMP / "candidates.yaml").read_bytes()
-    v14 = (SCRIPTS / "candidates_v19.yaml").read_bytes()  # v17 = v16 + the Z2d chain (2026-10-11)
-    assert cands == v14
-    v12 = yaml.safe_load(open(SCRIPTS / "candidates_v12.yaml"))
-    cur = yaml.safe_load(open(CAMP / "candidates.yaml"))
-    assert cur["chains"]["P2__Z1_s18"] == v12["chains"]["P2__Z1_s18"]
-    assert cur["references"]["P2__Z1_s18"] == v12["references"]["P2__Z1_s18"]

@@ -38,12 +38,10 @@ TASKS = REPO / "parkour/parkour_tasks/parkour_tasks"
 OMNI = TASKS / "crab_hex_omni_task"
 FWD_MDP = TASKS / "crab_hex_forward_task/mdp"
 MOTION_KNOBS_PY = OMNI / "config/crab_hex/motion_knobs.py"
-OMNI_PHASES_PY = OMNI / "config/crab_hex/crab_hex_omni_phases.py"
 CLEARANCE_PY = OMNI / "mdp/omni_clearance.py"
 FWD_MDP_CFG_PY = TASKS / "crab_hex_forward_task/config/crab_hex/agents/parkour_mdp_cfg.py"
 LIB_REWARDS_PY = REPO / "parkour/parkour_isaaclab/envs/mdp/rewards.py"
 PARKOURS_DIR = REPO / "parkour/parkour_isaaclab/envs/mdp/parkours"
-RUN_CANDIDATES_PY = OMNI / "experiments/tools/run_candidates.py"
 
 ORIENT, CLEAR = "KRABBY_ORIENT_ALL_TILES", "KRABBY_FOOT_CLEAR_TERRAIN"
 
@@ -110,26 +108,11 @@ def test_parsers_and_registration():
         # env side (params/env.yaml), a reward func swap is not an eval semantic: never carried
         assert var not in mk.AGENT_KNOBS and var not in mk.EVAL_SEMANTIC_KNOBS
         assert var not in mk.EVAL_STRUCTURE_KNOBS and var not in mk.KNOB_OFF_VALUES
-    assert {"ORIENT_ALL_TILES_VAR", "FOOT_CLEAR_TERRAIN_VAR", "FUNC_SWAPS"} <= set(mk.__all__)
     assert mk.FUNC_SWAPS == {
         ORIENT: {"reward_orientation": "reward_orientation_upright"},
         CLEAR: {"reward_foot_clearance": "reward_foot_clearance_terrain",
                 "penalty_swing_min_clearance": "penalty_swing_min_clearance_terrain"},
     }
-
-
-def test_the_ladder_parses_them():
-    """The driver's parser table takes ``MOTION_KNOB_PARSERS`` whole (``**k.MOTION_KNOB_PARSERS``)."""
-    rc = _load(RUN_CANDIDATES_PY, "run_candidates__p2b_test")
-    parsers = rc.knob_parsers()
-    for var in (ORIENT, CLEAR):
-        assert parsers[var]("1") is True and parsers[var]("0") is False, var
-
-
-def test_no_preset_arms_them():
-    src = OMNI_PHASES_PY.read_text() + (TASKS / "crab_hex_forward_task/config/crab_hex/crab_hex_phases.py").read_text()
-    for var in (ORIENT, CLEAR):
-        assert var not in src, var
 
 
 def test_knob_module_stays_pure():

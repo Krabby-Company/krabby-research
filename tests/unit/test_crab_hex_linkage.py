@@ -148,14 +148,6 @@ def test_knee_capability_characterization():
 
 
 # ---------------------------------------------------------------------------- defaults
-def test_mid_stroke_defaults_inside_soft_limits():
-    factor = 0.9  # crab_hex_scene_cfg soft_joint_pos_limit_factor
-    for default, (lo, hi) in (
-        (lk.hip_default_rad(), HIP_ROM),
-        (lk.knee_default_left_rad(), KNEE_ROM),
-    ):
-        mid, half = (lo + hi) / 2, (hi - lo) / 2
-        assert mid - factor * half < default < mid + factor * half
 
 
 def test_defaults_are_mid_stroke_exactly():

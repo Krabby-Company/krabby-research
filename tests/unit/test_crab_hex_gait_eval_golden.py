@@ -80,18 +80,6 @@ def test_forward_and_sideways_scoring_is_exactly_the_golden_fixture(scored, gold
     _assert_json_equal(scored, golden["results"], root="results")
 
 
-@pytest.mark.parametrize("key", ["yaw_0", "yaw_half_pi"])
-def test_each_episode_matches_key_by_key(scored, golden, key):
-    """Same assertion, reported per episode/field so a regression names itself."""
-    want, got = golden["results"][key], scored[key]
-    assert len(got) == len(want)
-    for i, (scored_ep, golden_ep) in enumerate(zip(got, want)):
-        assert set(scored_ep) == set(golden_ep), f"{key}[{i}]: metric keys changed"
-        for field in golden_ep:
-            sub = _format_json_mismatch(scored_ep[field], golden_ep[field], f"{key}[{i}].{field}")
-            assert sub is None, sub
-
-
 def test_the_fixture_actually_exercises_the_paths_under_test(golden):
     """Guard against a fixture that would match trivially."""
     for key in ("yaw_0", "yaw_half_pi"):

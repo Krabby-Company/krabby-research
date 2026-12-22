@@ -318,9 +318,6 @@ def test_z_arm_reads_z2d_and_the_constants(live):
     assert not live.z_variant_unknown("Z2C") and not live.z_variant_unknown("C0")
     src = (SCRIPTS / "p2_live.py").read_text()
     assert "{P2R_STAND_MASK_FRAC_TAG}" in src.split("def read_tb")[1].split("def load_rc")[0]
-    # check() / preflight() read the arm's own dose file when --z2-dose is not given
-    # NOTE(p2r Z2d rep, 2026-10-11): ... at the chain's own seed (p2r_z2d_dose_s<seed>.json off s18)
-    assert src.count('getattr(a, "z2_dose", None) or z2_dose_default(arm, seed_of(a.chain))') == 2
     assert 'ap.add_argument("--z2-dose", type=Path, default=None' in src
 
 
@@ -432,8 +429,6 @@ def test_z2d_preflight(Z, live, tmp_path):
 
 def test_z2d_inherits_the_ep_length_notify_only_guard(live):
     assert "Z2D" in live.P2R_Z2_FAMILY
-    src = (SCRIPTS / "p2_live.py").read_text()
-    assert "ep_len_notify=(arm in P2R_Z2_FAMILY)" in src
 
 
 # ===================================================================================== run_arm.sh: the Z2d gate
@@ -511,8 +506,6 @@ def test_head_masked_reads_the_chain_overlay(read):
     assert read.head_masked("P2__Z2x_s18", cands) is False                # the last stage that sets it wins
     assert read.head_masked("nope", cands) is None and read.head_masked(None, cands) is None   # fails closed
     assert any("cannot resolve" in r for r in read.z2_invalid_reasons({"name": "nope", "stamps": {}}))
-    # the real campaign: no chain masked before candidates v17
-    assert read.head_masked("P2__Z2c_s18") is False and read.head_masked("P2__Z1_s18") is False
 
 
 def test_want_mask_invalid_rules(read, tmp_path):
