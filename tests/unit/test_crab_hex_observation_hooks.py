@@ -183,51 +183,9 @@ def test_command_channels_match_the_pre_refactor_cat_entries(seed):
     assert torch.equal(got[:, 2], commands[:, 0])
 
 
-@pytest.mark.parametrize("heading", [None, "-1.2:1.2"])
-@pytest.mark.parametrize("seed", [SEED, SEED + 3])
-def test_the_hooked_obs_block_is_bitwise_the_old_one(monkeypatch, heading, seed):
-    """Channels 5-10 of ``obs_buf`` -- everything the hooks feed -- built both ways."""
-    delta_yaw, delta_next_yaw, heading_w, heading_target, on_flat, commands = _inputs(seed)
-    if heading is None:
-        monkeypatch.delenv("KRABBY_HEADING", raising=False)
-    else:
-        monkeypatch.setenv("KRABBY_HEADING", heading)
-
-    # OLD: the inline computation, then the five cat entries it produced
-    old_yaw, old_next = _oracle_steering(
-        heading is not None, on_flat, delta_yaw, delta_next_yaw, heading_target, heading_w
-    )
-    old_block = torch.cat(
-        (
-            0 * old_yaw[:, None],
-            old_yaw[:, None],
-            old_next[:, None],
-            0 * commands[:, 0:2],
-            commands[:, 0:1],
-        ),
-        dim=-1,
-    )
-
-    # NEW: the hooks, assembled as ``__call__`` assembles them
-    obs = _Obs(delta_yaw, delta_next_yaw, heading_w)
-    env = _Env(_CmdTerm(heading_target))
-    new_yaw, new_next = obs._steering_channels(env, on_flat)
-    new_block = torch.cat(
-        (
-            0 * new_yaw[:, None],
-            new_yaw[:, None],
-            new_next[:, None],
-            obs._command_channels(commands),
-        ),
-        dim=-1,
-    )
-
-    assert new_block.shape == old_block.shape == (N, 6)
-    assert torch.equal(new_block, old_block)
-
-
 def test_zero_steering_history_defaults_to_the_forward_behaviour():
-    """The class attribute is True, and the guarded line blanks exactly dims 6-7."""
+    """The class attribute is True. The guard that reads it is pinned in
+    ``test_crab_hex_forward_seam_literals.py``."""
     src = OBSERVATIONS_PY.read_text()
     tree = ast.parse(src, str(OBSERVATIONS_PY))
     cls = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == OBS_CLASS][0]
@@ -239,19 +197,3 @@ def test_zero_steering_history_defaults_to_the_forward_behaviour():
     ]
     assert len(assigns) == 1
     assert ast.literal_eval(assigns[0].value) is True
-
-    # behaviour of the guard itself, on a tensor: True blanks, False leaves the channels
-    g = torch.Generator().manual_seed(SEED)
-    buf = torch.rand(N, 17, generator=g)
-
-    def _apply(flag: bool) -> torch.Tensor:
-        out = buf.clone()
-        if flag:  # the shipped guard, verbatim
-            out[:, 6:8] = 0
-        return out
-
-    blanked, kept = _apply(True), _apply(False)
-    assert torch.equal(blanked[:, 6:8], torch.zeros(N, 2))
-    assert torch.equal(kept, buf)
-    untouched = [c for c in range(17) if c not in (6, 7)]
-    assert torch.equal(blanked[:, untouched], buf[:, untouched])

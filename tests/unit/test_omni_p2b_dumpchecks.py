@@ -140,16 +140,9 @@ def _check(rc, key):
 
 # ============================================================ registration / parsers
 def test_every_p2b_key_has_an_env_side_dump_check(rc):
+    # that each key HAS a check is held by test_off_passes_on_stock_and_fails_on_the_arm_dump, which runs all seven
     for key in P2B_KEYS:
-        assert key in rc.OVERLAY_DUMP_CHECKS, key
         assert key not in rc.AGENT_DUMP_KEYS, f"{key} is env side (params/env.yaml)"
-
-
-def test_the_reused_forward_knobs_are_whitelisted_and_parsed(rc):
-    whitelist, parsers = rc.knob_whitelist(), rc.knob_parsers()
-    for key in set(P2B_KEYS) - set(NEW_FLAGS):
-        assert key in whitelist, key            # named by the forward mdp cfg
-        assert key in parsers, key
 
 
 def test_the_new_flags_come_from_motion_knobs(rc):

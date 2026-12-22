@@ -59,8 +59,8 @@ EXPECTED_HOOK_BODIES = {
     "_command_channels": "return torch.cat([0 * commands[:, 0:2], commands[:, 0:1]], dim=-1)",
 }
 
-# ... and the third hook: a class attribute, read at the history-blanking line.
-EXPECTED_ZERO_STEERING_HISTORY = True
+# ... and the third hook: a class attribute, read at the history-blanking line. That it is True is checked in
+# ``test_crab_hex_observation_hooks.py``.
 ZERO_STEERING_GUARD = (
     "if self.ZERO_STEERING_HISTORY:\n    obs_buf[:, 6:8] = 0"
 )
@@ -203,18 +203,6 @@ def test_observation_hook_bodies_are_the_pre_refactor_expressions():
     cls = _obs_class()
     for name, expected in EXPECTED_HOOK_BODIES.items():
         assert _method_body_source(cls, name) == expected, f"{OBS_CLASS}.{name} changed"
-
-
-def test_forward_zero_steering_history_default_is_true():
-    cls = _obs_class()
-    assigns = [
-        n
-        for n in cls.body
-        if isinstance(n, ast.Assign)
-        and any(isinstance(t, ast.Name) and t.id == "ZERO_STEERING_HISTORY" for t in n.targets)
-    ]
-    assert len(assigns) == 1, f"{OBS_CLASS}.ZERO_STEERING_HISTORY not declared (once)"
-    assert ast.literal_eval(assigns[0].value) is EXPECTED_ZERO_STEERING_HISTORY
 
 
 def test_history_blanking_is_guarded_by_the_class_attribute():

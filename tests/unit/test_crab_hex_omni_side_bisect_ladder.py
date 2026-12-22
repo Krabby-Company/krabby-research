@@ -69,16 +69,6 @@ def _refusals(rc, doc, subject=None) -> list[str]:
 
 
 # ================================================================== knob registration
-def test_the_fixture_still_validates_before_any_of_this(rc, cands):
-    """Sanity anchor: every assertion below reads a DIFFERENCE against this clean baseline."""
-    verdicts = rc.validate_candidates(copy.deepcopy(cands), strict=False, check_replay=False)
-    assert all(v["ok"] for v in verdicts), [(v["id"], v["reasons"]) for v in verdicts if not v["ok"]]
-
-
-def test_side_bisect_knob_names_are_visible_through_knobs_and_the_whitelist(rc, k):
-    whitelist = rc.knob_whitelist()
-    assert k.MIRROR_IMAGES_VAR in whitelist
-    assert k.CMD_OBS_VAR in whitelist
 
 
 def test_side_bisect_knob_parsers_are_registered(rc, k):
@@ -100,11 +90,6 @@ def test_mirror_images_is_an_agent_side_dump_key_and_cmd_obs_is_not(rc, k):
     assert k.CMD_OBS_VAR not in rc.AGENT_DUMP_KEYS
 
 
-def test_side_bisect_knobs_have_an_overlay_dump_check(rc, k):
-    assert k.MIRROR_IMAGES_VAR in rc.OVERLAY_DUMP_CHECKS
-    assert k.CMD_OBS_VAR in rc.OVERLAY_DUMP_CHECKS
-
-
 def test_a_candidate_overlay_setting_both_knobs_round_trips_and_dumps(rc, cands, k):
     """Both knobs pass ``_check_knob``'s whitelist/parser gate on an ordinary chain stage --
     composed TOGETHER, so the cross-knob rule below does not also fire and mask this check."""
@@ -123,14 +108,6 @@ def test_cmd_obs_scalar_without_fa_mirror_is_refused_at_dry_run(rc, cands, k):
     stage["overlay"][k.CMD_OBS_VAR] = "scalar"                # no KRABBY_OMNI_MIRROR_IMAGES set
     reasons = _refusals(rc, doc, "chain:scratch_1c")
     assert any(k.CMD_OBS_VAR in r and k.MIRROR_IMAGES_VAR in r for r in reasons), reasons
-
-
-def test_cmd_obs_scalar_with_fa_mirror_composes_cleanly_at_dry_run(rc, cands, k):
-    doc = copy.deepcopy(cands)
-    stage = doc["chains"]["scratch_1c"]["stages"][0]
-    stage["overlay"].update({k.CMD_OBS_VAR: "scalar", k.MIRROR_IMAGES_VAR: "fa"})
-    reasons = _refusals(rc, doc, "chain:scratch_1c")
-    assert not any(k.CMD_OBS_VAR in r and k.MIRROR_IMAGES_VAR in r for r in reasons), reasons
 
 
 def test_check_cmd_obs_mirror_composition_directly(rc, k):

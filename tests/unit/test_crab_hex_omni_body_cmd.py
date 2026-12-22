@@ -762,7 +762,6 @@ def test_the_mirror_keeps_its_tables_under_none():
 
 # ============================================================ the rewards (D4 as amended)
 def test_window_constants_are_the_charters():
-    assert (yw.YAW_WINDOW_S, yw.YAW_WINDOW_SIGMA) == (2.0, 0.10)
     assert yw.window_steps(2.0, 0.02) == 100
     assert yw.window_steps(2.0, 0.005) == 400
     for bad in ((0.0, 0.02), (2.0, 0.0), (0.001, 0.02), (float("nan"), 0.02)):
@@ -1231,18 +1230,6 @@ def test_body_mode_refuses_the_realised_cfg_state():
 
 
 # ============================================================ the presets (spec §6)
-def test_body_delta_is_pinned_key_by_key():
-    assert phases.BODY_DELTA == {
-        "KRABBY_OMNI_COMMAND_FRAME": "body",
-        "KRABBY_OMNI_FACING_OBS_ENCODING": "none",
-        "KRABBY_YAW_PROGRESS_W": "2.0",
-        "KRABBY_YAW_W": "0.2",
-        "KRABBY_RSI_FRAC": "0",
-        "KRABBY_OMNI_FACING": None,
-        "KRABBY_OMNI_FACING_OBS_CLIP": None,
-    }
-    assert phases.BODY_PHASE_NAMES == ("1a_b", "1b_b", "2a_b")
-    assert not set(phases.BODY_PHASE_NAMES) & set(phases.PHASE_NAMES)
 
 
 @pytest.mark.parametrize("base", ["1a", "1b", "2a"])

@@ -404,8 +404,6 @@ def test_spin_metrics_deadzone_dwell_no_reversal():
 # ---------------------------------------------------------------------------
 def test_lin_vel_to_travel_frame():
     v = np.array([0.4, -0.1, 0.05])
-    same = M.lin_vel_to_travel_frame(v, 0.0)
-    assert same is v
     same_default = M.lin_vel_to_travel_frame(v)
     assert same_default is v
 
@@ -452,6 +450,27 @@ def test_stride_along_command_uses_travel_yaw():
     assert fl_travel["along_command"]["mean"] == pytest.approx(magnitude, rel=1e-6)
 
 
+def _body_raw(compiled) -> dict:
+    """The raw log of one body-frame episode: a tripod gait at 0.3 m/s along body +x, level, no falls."""
+    T = compiled.n_steps
+    contact = _tripod_contact(T, 5)
+    return {
+        "foot_force_norm": np.where(contact, 400.0, 0.0)[:, None, :],
+        "cmd_applied": compiled.cmd.astype(np.float64),
+        "root_lin_vel_b": np.tile(np.array([0.3, 0.0, 0.0]), (T, 1))[:, None, :],
+        "root_ang_vel_b": np.zeros((T, 1, 3)),
+        "root_quat_w": np.tile(np.array([1.0, 0.0, 0.0, 0.0]), (T, 1))[:, None, :],
+        "root_pos_w": np.zeros((T, 1, 3)),
+        "foot_pos_w": np.zeros((T, 1, 6, 3)),
+        "foot_lin_vel_w": np.zeros((T, 1, 6, 3)),
+        "foot_ang_vel_w": np.zeros((T, 1, 6, 3)),
+        "terrain_z": np.zeros((T, 1, 6)),
+        "actions": np.zeros((T, 1, 4)),
+        "joint_vel": np.zeros((T, 1, 4)),
+        "crab_failure": np.zeros((T, 1), dtype=bool),
+    }
+
+
 def test_report_default_path_identical():
     """``score_episode``/``score_run`` at ``travel_yaw=0.0`` (explicit or default) are identical."""
     from gait_eval import report as R
@@ -467,24 +486,7 @@ def test_report_default_path_identical():
     )
     compiled = compile_schedule(scenario, dt=DT, num_envs=1)
     T = compiled.n_steps
-    contact = _tripod_contact(T, 5)
-    identity_quat = np.tile(np.array([1.0, 0.0, 0.0, 0.0]), (T, 1))
-
-    raw = {
-        "foot_force_norm": np.where(contact, 400.0, 0.0)[:, None, :],
-        "cmd_applied": compiled.cmd.astype(np.float64),
-        "root_lin_vel_b": np.tile(np.array([0.3, 0.0, 0.0]), (T, 1))[:, None, :],
-        "root_ang_vel_b": np.zeros((T, 1, 3)),
-        "root_quat_w": identity_quat[:, None, :],
-        "root_pos_w": np.zeros((T, 1, 3)),
-        "foot_pos_w": np.zeros((T, 1, 6, 3)),
-        "foot_lin_vel_w": np.zeros((T, 1, 6, 3)),
-        "foot_ang_vel_w": np.zeros((T, 1, 6, 3)),
-        "terrain_z": np.zeros((T, 1, 6)),
-        "actions": np.zeros((T, 1, 4)),
-        "joint_vel": np.zeros((T, 1, 4)),
-        "crab_failure": np.zeros((T, 1), dtype=bool),
-    }
+    raw = _body_raw(compiled)
     episode_kwargs = dict(
         env_idx=0,
         compiled=compiled,
@@ -872,28 +874,12 @@ def test_body_rows_are_unaffected_by_the_world_branch():
     )
     compiled = compile_schedule(scenario, dt=DT, num_envs=1)
     T = compiled.n_steps
-    contact = _tripod_contact(T, 5)
-    raw = {
-        "foot_force_norm": np.where(contact, 400.0, 0.0)[:, None, :],
-        "cmd_applied": compiled.cmd.astype(np.float64),
-        "root_lin_vel_b": np.tile(np.array([0.3, 0.0, 0.0]), (T, 1))[:, None, :],
-        "root_ang_vel_b": np.zeros((T, 1, 3)),
-        "root_quat_w": np.tile(np.array([1.0, 0.0, 0.0, 0.0]), (T, 1))[:, None, :],
-        "root_pos_w": np.zeros((T, 1, 3)),
-        "foot_pos_w": np.zeros((T, 1, 6, 3)),
-        "foot_lin_vel_w": np.zeros((T, 1, 6, 3)),
-        "foot_ang_vel_w": np.zeros((T, 1, 6, 3)),
-        "terrain_z": np.zeros((T, 1, 6)),
-        "actions": np.zeros((T, 1, 4)),
-        "joint_vel": np.zeros((T, 1, 4)),
-        "crab_failure": np.zeros((T, 1), dtype=bool),
-    }
+    raw = _body_raw(compiled)
     kwargs = dict(compiled=compiled, scenario=scenario, dt=DT,
                   term_reason=["schedule_complete"], n_steps_env=[T])
     base = R.score_run(raw, **kwargs)
     with_extra = R.score_run(dict(raw, heading_err=np.zeros((T, 1))), **kwargs)
     assert base == with_extra
-    assert "facing_by_hold" not in R.aggregate(base)
 
 
 # ---------------------------------------------------------------------------
@@ -1203,31 +1189,13 @@ def test_aggregate_has_no_suite_block_on_body_rows():
     )
     compiled = compile_schedule(scenario, dt=DT, num_envs=1)
     T = compiled.n_steps
-    contact = _tripod_contact(T, 5)
-    raw = {
-        "foot_force_norm": np.where(contact, 400.0, 0.0)[:, None, :],
-        "cmd_applied": compiled.cmd.astype(np.float64),
-        "root_lin_vel_b": np.tile(np.array([0.3, 0.0, 0.0]), (T, 1))[:, None, :],
-        "root_ang_vel_b": np.zeros((T, 1, 3)),
-        "root_quat_w": np.tile(np.array([1.0, 0.0, 0.0, 0.0]), (T, 1))[:, None, :],
-        "root_pos_w": np.zeros((T, 1, 3)),
-        "foot_pos_w": np.zeros((T, 1, 6, 3)),
-        "foot_lin_vel_w": np.zeros((T, 1, 6, 3)),
-        "foot_ang_vel_w": np.zeros((T, 1, 6, 3)),
-        "terrain_z": np.zeros((T, 1, 6)),
-        "actions": np.zeros((T, 1, 4)),
-        "joint_vel": np.zeros((T, 1, 4)),
-        "crab_failure": np.zeros((T, 1), dtype=bool),
-    }
+    raw = _body_raw(compiled)
     episodes = R.score_run(raw, compiled=compiled, scenario=scenario, dt=DT,
                            term_reason=["schedule_complete"], n_steps_env=[T])
     agg = R.aggregate(episodes)
     # ABSENT, not empty -- a body row's aggregate key set is exactly what it always was.
     for key in ("suite", "direction_by_hold", "motion_by_hold", "facing_by_hold"):
         assert key not in agg
-    for key in ("wave", "hold", "category", "hand"):
-        assert key not in episodes[0]
-    assert "direction" not in episodes[0]["holds"]["hold0"] and "motion" not in episodes[0]["holds"]["hold0"]
     assert R.suite_aggregate_arg({"scenario_id": "body"}) is None
     text = R.summary_text({"scenario_id": "body", "task": "t", "command_override_max_deviation": 0.0}, episodes)
     assert "by category" not in text

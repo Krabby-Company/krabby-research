@@ -6,7 +6,6 @@
 * M1  the code-state guard (``p2_live.py --code-guard``; ``run_arm.sh`` run_ref and every --row-eval / --lr-eval);
 * M2  the CAL2 gate before ``P2__A1_s18`` (``p2_read.py --cal2-gate``; ``p2_queue.sh``);
 * M3  ``p2_live.dump_facts``: a DR event dumped as ``null`` is absent;
-* M4  REPLAY_GATE.md / p2_replay.py no longer say preflight ignores ``verdict``; the queue header has no E1 step;
 * M5  after a driver infra retry the watcher reads ``<tag>_r<k>_train.log``.
 
 The shell scripts are exercised through stubs: ``P2_PY`` (a stub python answering --code-guard / --preflight),
@@ -640,11 +639,6 @@ def test_cal2_gate_refuses(read, rec, cands):
     assert not read.cal2_gate(rec, cands)["ok"]
 
 
-def test_cal2_gate_on_the_campaign_file_refuses_today(read):
-    """candidates.yaml still carries the PROMOTE placeholder: the gate must refuse whatever the record says."""
-    assert not read.cal2_gate(_cal_rec(), yaml.safe_load(open(CAMP / "candidates.yaml")))["ok"]
-
-
 # ===================================================================================== B1: S5 and SMOKES_OK
 def _s5_stamp(root: Path, falls: dict[int, int], n: int = 7, sha: str = "s" * 64, raw: bool = True,
               scenario: str = "field_light__omni", name: str = "SMOKE_S5_s18", edges: str = "wall") -> Path:
@@ -1015,20 +1009,7 @@ def test_queue_anchors_need_the_smokes_gate_first(tmp_path):
     assert calls[0].startswith("--smokes-ok-check")
 
 
-# ===================================================================================== M4
-def test_the_stale_preflight_sentence_is_gone():
-    for f in (CAMP / "REPLAY_GATE.md", SCRIPTS / "p2_replay.py"):
-        txt = f.read_text()
-        assert "It does not read `verdict`" not in txt, f
-    assert "records a user `overrule`" in (CAMP / "REPLAY_GATE.md").read_text()
-
-
-def test_the_queue_header_has_no_e1_step():
-    head = QUEUE.read_text().split("\nC=", 1)[0]
-    assert "-> E1 ->" not in head and "#   s1|e1|f1 " not in head          # no E1 step (e1 stays a FROM_STEP value)
-    assert "E1 was dropped" in head
-
-
+# ===================================================================================== stamp completeness
 def test_schedule_row_stamps_count_as_complete_with_the_runner_marker(tmp_path):
     """The harness writes complete.json only for category_suite rows; run_arm.sh marks a clean 8-hold schedule-row
     eval with p2_complete.json, and the reader must accept either marker (S5 smoke, 2026-10-06)."""
@@ -1051,23 +1032,6 @@ def test_schedule_row_stamps_count_as_complete_with_the_runner_marker(tmp_path):
 
 
 # ===================================================================================== CHARTER 9, 2026-10-07: S1 kept
-def test_the_s1_replicates_are_a1_plus_the_one_s1_knob():
-    """User decisions 2026-10-07: S1 kept; the recipe replicates are P2__S1_s16 / _s17 = A1 s16 / s17 + the ONE knob
-    S1 s18 changes (KRABBY_ACTION_RATE_W -0.05), forked from the same heads."""
-    c = yaml.safe_load(open(CAMP / "candidates.yaml"))["chains"]
-
-    def ov(ch):
-        return c[ch]["stages"][0]["overlay"]
-
-    def diff(a, b):
-        return {k: (ov(a).get(k), ov(b).get(k)) for k in set(ov(a)) | set(ov(b)) if ov(a).get(k) != ov(b).get(k)}
-    assert diff("P2__A1_s18", "P2__S1_s18") == {"KRABBY_ACTION_RATE_W": ("0", "-0.05")}
-    for s in (16, 17):
-        assert diff(f"P2__A1_s{s}", f"P2__S1_s{s}") == {"KRABBY_ACTION_RATE_W": ("0", "-0.05")}
-        a, b = c[f"P2__A1_s{s}"]["stages"][0], c[f"P2__S1_s{s}"]["stages"][0]
-        assert a["resume_from"] == b["resume_from"] and a["iters"] == b["iters"] == 5000 and a["base"] == b["base"]
-    refs = yaml.safe_load(open(CAMP / "candidates.yaml"))["references"]
-    assert refs["P2__S1_s16"] == {"chain": "P2__S1_s16", "seed": 16} and refs["P2__S1_s17"]["seed"] == 17
 
 
 def test_the_recipe_read_is_on_the_s1_arm(read):

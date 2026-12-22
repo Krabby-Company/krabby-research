@@ -64,15 +64,12 @@ def _refusals(rc, doc, subject=None) -> list[str]:
 
 # ================================================================== knob registration
 def test_the_fixture_still_validates_before_any_of_this(rc, cands):
-    """Sanity anchor: every assertion below reads a DIFFERENCE against this clean baseline."""
+    """Sanity anchor: every assertion below reads a DIFFERENCE against this clean baseline. The
+    fixture has no ``require_env`` key, so the clean verdicts also show that an absent key adds no
+    reason (the existing behaviour stays byte-identical)."""
+    assert "require_env" not in cands
     verdicts = rc.validate_candidates(copy.deepcopy(cands), strict=False, check_replay=False)
     assert all(v["ok"] for v in verdicts), [(v["id"], v["reasons"]) for v in verdicts if not v["ok"]]
-
-
-def test_stroke_knob_names_are_visible_through_knobs_and_the_whitelist(rc, k):
-    whitelist = rc.knob_whitelist()
-    for var in (k.STROKE_W_VAR, k.CENTRING_W_VAR, k.REWARD_SPLIT_VAR, k.STROKE_CAT_W_VAR):
-        assert var in whitelist, var
 
 
 def test_stroke_knob_parsers_are_registered(rc, k):
@@ -97,15 +94,6 @@ def test_stroke_cat_w_without_stroke_w_is_refused_at_dry_run(rc, cands, k):
     stage["overlay"][k.STROKE_CAT_W_VAR] = "side:4.8,diag:1.2,fwd:1,back:1"    # no STROKE_W set
     reasons = _refusals(rc, doc, "chain:scratch_1c")
     assert any(k.STROKE_CAT_W_VAR in r and k.STROKE_W_VAR in r for r in reasons), reasons
-
-
-def test_stroke_cat_w_with_stroke_w_composes_cleanly(rc, cands, k):
-    doc = copy.deepcopy(cands)
-    stage = doc["chains"]["scratch_1c"]["stages"][0]
-    stage["overlay"].update({k.STROKE_W_VAR: "0.117",
-                             k.STROKE_CAT_W_VAR: "side:4.8,diag:1.2,fwd:1,back:1"})
-    reasons = _refusals(rc, doc, "chain:scratch_1c")
-    assert not any(k.STROKE_CAT_W_VAR in r for r in reasons), reasons
 
 
 def test_check_stroke_cat_w_composition_directly(rc, k):
@@ -145,13 +133,16 @@ def test_len_may_never_be_adopt_requires(rc):
 
 
 def test_a_candidate_overlay_setting_the_stroke_knobs_round_trips_and_dumps(rc, cands, k):
-    """The three knobs pass ``_check_knob``'s whitelist/parser gate on an ordinary chain stage, and
-    each has an ``OVERLAY_DUMP_CHECKS`` entry (the loud refusal every other overlay key gets)."""
+    """The four knobs pass ``_check_knob``'s whitelist/parser gate on an ordinary chain stage, and
+    each has an ``OVERLAY_DUMP_CHECKS`` entry (the loud refusal every other overlay key gets).
+    CAT_W beside a non-zero STROKE_W in the same stage also composes cleanly."""
     doc = copy.deepcopy(cands)
     stage = doc["chains"]["scratch_1c"]["stages"][0]
-    stage["overlay"].update({k.STROKE_W_VAR: "0.02", k.CENTRING_W_VAR: "0.01", k.REWARD_SPLIT_VAR: "1"})
+    stage["overlay"].update({k.STROKE_W_VAR: "0.02", k.CENTRING_W_VAR: "0.01", k.REWARD_SPLIT_VAR: "1",
+                             k.STROKE_CAT_W_VAR: "side:4.8,diag:1.2,fwd:1,back:1"})
     reasons = _refusals(rc, doc, "chain:scratch_1c")
     assert not any("not a known knob" in r or "no entry in OVERLAY_DUMP_CHECKS" in r for r in reasons), reasons
+    assert not any(k.STROKE_CAT_W_VAR in r for r in reasons), reasons
     for var in (k.STROKE_W_VAR, k.CENTRING_W_VAR, k.REWARD_SPLIT_VAR):
         assert var in rc.OVERLAY_DUMP_CHECKS
 
@@ -266,14 +257,6 @@ def test_check_require_env_flags_a_missing_or_mismatched_var_and_ok_when_it_matc
     reasons3: list[str] = []
     rc._check_require_env({}, "where", {}, reasons3)
     assert reasons3 == []
-
-
-def test_require_env_absent_is_byte_identical_to_the_fixture(rc, cands):
-    """No ``require_env`` key at all -> not a single ``require_env`` reason anywhere (the existing
-    behaviour stays byte-identical when the key is absent)."""
-    assert "require_env" not in cands
-    verdicts = rc.validate_candidates(copy.deepcopy(cands), strict=False, check_replay=False)
-    assert not any("require_env" in reason for v in verdicts for reason in v["reasons"])
 
 
 def test_require_env_refuses_every_composed_run_missing_it(rc, cands):
