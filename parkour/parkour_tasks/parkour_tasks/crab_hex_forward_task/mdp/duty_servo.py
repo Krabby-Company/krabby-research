@@ -9,9 +9,10 @@ Plan section 4 (``plans/orin-stand-net/P6-duty-retrain/P6a2-PLAN.md``):
   (:func:`duty_for_speed`) for the duty that moves each rod at the speed it wants: the target's own rate plus a
   proportional pull on the rod error, with no force feed-forward by default (:data:`PRIV_FORCE_FF`). Its targets come from the teacher rule (:class:`TeacherRule`): q(h_lim) plus
   each leg's floor offset (from the start by default since Nick's 12-19 decision; sn3 ramped it in over 1 s after the
-  leg's touchdown) plus sn3's tilt integral (gain 0.1 per 0.109 s goal tick, sn3's own rule 0.3, on the tilt-induced
-  hip-pivot heights once the belly is off the table, clamped +-40 mm), and, with ``from_start``, a height loop on the
-  true body height (the SLA08 slop PR, 2026-12-20).
+  leg's touchdown) plus a tilt loop on the tilt-induced hip-pivot heights once the belly is off the table: sn3's
+  integral (gain 0.05 per 0.109 s goal tick, sn3's own rule 0.3) and, since P6b PR 2's rock trace (Nick 12-21), a
+  proportional term (0.5, at every step; none in sn3's rule), each clamped +-40 mm; and, with ``from_start``, a height
+  loop on the true body height (the SLA08 slop PR, 2026-12-20).
 * **The posture-only servo** (:class:`PostureServo`, G3's control and decision 5's 20 Hz test). Its targets are
   q(h_lim) alone (sn3 res0's rule); it reads rod lengths from the contract's delayed 20 Hz board frames and sets duty
   from the rod-length error with a dead band, at the 50 Hz tick.
@@ -35,12 +36,16 @@ import torch
 
 #: sn3's teacher (``sn3_train.py``: ``--cl-max 0.04``, the 0.109 s T line, the 1 s touchdown ramp, a leg
 #: "loaded" at 0.15 of its share; ``sn3_wrapper.LOAD_FRAC_LOADED``), and "lifted" = every belly corner 0.1 in clear.
-#: ``cl_gain`` 0.1 (P6b PR 2, Nick 12-21; was sn3's 0.3): on soft legs 0.3 per 0.109 s tick (2.75 /s) is faster than the
-#: body's own decay (2.4 /s, fitted), so the tilt integral pushed a 2 s fore-and-aft rock up instead of damping it and
-#: unloaded legs: 79 of 506 lifted slop robots missed G3 at 0.3, 1 of 506 at 0.1
-#: (``experiments/2026-12-20_p6b_bands/slop_trace_report.md``).
-TEACHER = {"cl_gain": 0.1, "cl_max_m": 0.04, "goal_dt_s": 0.109, "td_ramp_s": 1.0, "load_frac_loaded": 0.15,
-           "lift_gap_m": 0.1 * 0.0254,
+#: ``cl_gain`` 0.05 and ``cl_kp`` 0.5 (P6b PR 2, Nick 12-21 "Apply the fix"; sn3 had 0.3 and no proportional term).
+#: The tilt integral adds 90 deg of lag, and on soft legs the body has little pitch stiffness about its toes, so above a
+#: gain that falls with the legs' stiffness the integral pushes a 2-4 s fore-and-aft rock up instead of damping it.
+#: At 0.3 per 0.109 s tick 79 of 506 lifted slop robots missed G3 (``slop_trace_report.md``); at 0.1 the softest still
+#: rocked (3 of 748 lifted robots never settled in a 15 s hold; on 4242/32 holding the tilt integral stopped the rock at
+#: all 16 hold times and holding the height integral never did). Halved, with ``P_cl = clamp(-cl_kp e, +-cl_max_m)`` per
+#: leg under the integral's conditions (:meth:`TeacherRule.step`), no robot swung over 5 deg on three seeds and the
+#: softest settled up to gain 0.08 (1.6x margin) (``experiments/2026-12-20_p6b_bands/rock_trace_report.md``).
+TEACHER = {"cl_gain": 0.05, "cl_kp": 0.5, "cl_max_m": 0.04, "goal_dt_s": 0.109, "td_ramp_s": 1.0,
+           "load_frac_loaded": 0.15, "lift_gap_m": 0.1 * 0.0254,
            # the from_start teacher's height loop (SLA08 slop PR, Nick 12-20 "Fix it here"): an integral on the true
            # body height's shortfall, 0.5 /s (a 2 s time constant against the duty law's 35 /s), clamped at 0.15 m (the
            # whole robot's sag at the softest band end, kv 2500 N/m, is 0.10 m), running only while the legs carry
@@ -56,7 +61,8 @@ TEACHER = {"cl_gain": 0.1, "cl_max_m": 0.04, "goal_dt_s": 0.109, "td_ramp_s": 1.
 #: search (an untouched leg extending until it touches) was tried and rejected (experiments/2026-12-18_p6a2_servos_check).
 TEACHER_RULES = ("from_start", "sn3")
 TEACHER_RULE_DEFAULT = "from_start"
-#: sn3's own tilt gain (``sn3_train.py --cl-gain 0.3``), kept for ``rule="sn3"`` so its earlier runs reproduce.
+#: sn3's own tilt gain (``sn3_train.py --cl-gain 0.3``), kept for ``rule="sn3"`` (with no proportional term) so its
+#: earlier runs reproduce.
 SN3_CL_GAIN = 0.3
 #: The privileged servo's proportional gain on the rod error (1/s). With no force feed-forward the rod error itself
 #: asks for the load's share of the duty, so the gain sets the lag under load: on the pilot's table rise (PR D phase 1,
@@ -148,7 +154,9 @@ class TeacherRule:
     the start (``rule="from_start"``, the default) or, with ``rule="sn3"``, ramps 0 -> 1 over :data:`TEACHER`
     ``td_ramp_s`` from the leg's touchdown (its load at or above ``load_frac_loaded`` of its share);
     ``I_cl`` integrates the tilt-induced height of each hip pivot (mean removed) at every goal tick once the belly is off
-    the table and the leg has touched down: ``I_cl <- clamp(I_cl - cl_gain e, +-cl_max)``.
+    the table and the leg has touched down: ``I_cl <- clamp(I_cl - cl_gain e, +-cl_max)``; under the same conditions,
+    at every :meth:`step` (not only at a goal tick), ``P_cl = clamp(-cl_kp e, +-cl_max)``, else 0 (P6b PR 2's rock
+    trace; ``cl_kp`` 0 with ``rule="sn3"``). ``h_leg`` adds ``P_cl`` to the sum above.
 
     The ``from_start`` rule also (SLA08 slop PR, 2026-12-20; ``sn3`` stays sn3's): takes each leg's floor offset net
     of its hidden toe drop (:meth:`reset`'s ``toe_drop_m``: the floors sit under the dropped toes, so the raw offset
@@ -161,11 +169,12 @@ class TeacherRule:
         if rule not in TEACHER_RULES:
             raise ValueError(f"TeacherRule: rule {rule!r} is not one of {TEACHER_RULES}")
         self.rule = rule
-        self.cfg = {**TEACHER, **({"cl_gain": SN3_CL_GAIN} if rule == "sn3" else {}), **overrides}
+        self.cfg = {**TEACHER, **({"cl_gain": SN3_CL_GAIN, "cl_kp": 0.0} if rule == "sn3" else {}), **overrides}
         shape = (int(num_envs), int(n_legs))
         self.f_leg = torch.zeros(shape, device=device)
         self.t_td = torch.full(shape, math.inf, device=device)
         self.i_cl = torch.zeros(shape, device=device)
+        self.p_cl = torch.zeros(shape, device=device)
         self.i_h = torch.zeros(int(num_envs), device=device)
         self.lifted_once = torch.zeros(int(num_envs), dtype=torch.bool, device=device)
         self.next_goal = torch.zeros(int(num_envs), device=device)
@@ -182,14 +191,16 @@ class TeacherRule:
         self.f_leg[env_ids] = f
         self.t_td[env_ids] = math.inf
         self.i_cl[env_ids] = 0.0
+        self.p_cl[env_ids] = 0.0
         self.i_h[env_ids] = 0.0
         self.lifted_once[env_ids] = False
         self.next_goal[env_ids] = float(t0)
 
     def step(self, t: float, load_frac: torch.Tensor, lifted: torch.Tensor, pivot_dz: torch.Tensor,
              h_err: torch.Tensor | None = None) -> None:
-        """Advance to time ``t`` (s): touchdowns from ``load_frac`` ``(N, 6)``; at a goal tick the integral on
-        ``pivot_dz`` ``(N, 6)`` (each hip pivot's tilt-induced height, m) where ``lifted`` ``(N,)``. ``h_err`` ``(N,)``
+        """Advance to time ``t`` (s): touchdowns from ``load_frac`` ``(N, 6)``; the proportional term on
+        ``pivot_dz`` ``(N, 6)`` (each hip pivot's tilt-induced height, m) where ``lifted`` ``(N,)``, and at a goal tick
+        the integral on it. ``h_err`` ``(N,)``
         (m; None = no height loop): ``h_lim`` less the true body height, as G2 measures the rise (``h_start`` plus the
         belly corners' mean gap gain); with ``from_start`` it is integrated at the goal ticks where the belly is off the
         table or the legs carry ``h_load_share`` of the weight, ``I_h <- clamp(I_h + h_ki dt e, -h_max, h_max)``, its
@@ -198,10 +209,12 @@ class TeacherRule:
         new_td = (load_frac >= c["load_frac_loaded"]) & torch.isinf(self.t_td)
         self.t_td = torch.where(new_td, torch.full_like(self.t_td, float(t)), self.t_td)
         self.lifted_once = self.lifted_once | lifted.to(self.lifted_once.device)
+        e = pivot_dz - pivot_dz.mean(dim=1, keepdim=True)
+        on = lifted[:, None] & torch.isfinite(self.t_td)
+        self.p_cl = torch.where(on, (-c["cl_kp"] * e).clamp(-c["cl_max_m"], c["cl_max_m"]), torch.zeros_like(e))
         tick = float(t) + 1e-9 >= self.next_goal
         if bool(tick.any()):
-            e = pivot_dz - pivot_dz.mean(dim=1, keepdim=True)
-            upd = tick[:, None] & lifted[:, None] & torch.isfinite(self.t_td)
+            upd = tick[:, None] & on
             self.i_cl = torch.where(upd, (self.i_cl - c["cl_gain"] * e).clamp(-c["cl_max_m"], c["cl_max_m"]),
                                     self.i_cl)
             if h_err is not None and self.rule == "from_start":
@@ -221,7 +234,7 @@ class TeacherRule:
 
     def heights(self, h_lim: torch.Tensor, t: float) -> torch.Tensor:
         """``(N, 6)`` per-leg posture heights at time ``t`` for the ramp's ``h_lim`` ``(N,)``."""
-        return h_lim[:, None] + self.weight(t) * self.f_leg + self.i_cl + self.i_h[:, None]
+        return h_lim[:, None] + self.weight(t) * self.f_leg + self.i_cl + self.i_h[:, None] + self.p_cl
 
 
 # ------------------------------------------------------------------------------------------------ the servos

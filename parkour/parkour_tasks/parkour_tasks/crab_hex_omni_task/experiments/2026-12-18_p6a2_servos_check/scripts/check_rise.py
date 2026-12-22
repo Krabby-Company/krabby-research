@@ -45,7 +45,7 @@ Envs (``--set check``, the same rows and draws for either servo at one seed):
 dead band in ``--sweep-gains`` x ``--sweep-bands``.
 
 Servos (``--servo``): ``priv`` = ``duty_servo.PrivilegedServo`` (true rods, pins and law, on the teacher's per-leg
-heights: the floor offsets and sn3's tilt integral); ``posture`` = ``duty_servo.PostureServo`` (q(h_lim) alone, rods
+heights: the floor offsets and the tilt loop); ``posture`` = ``duty_servo.PostureServo`` (q(h_lim) alone, rods
 read from ``ContractSampler.evaluate()``: the contract's delayed 20 Hz board frames through the nominal calibration);
 ``posture_floors`` = the same posture servo on the teacher's per-leg heights (``TeacherRule.heights``, as the
 privileged servo uses them). ``--teacher-rule`` picks how the teacher brings in the floor offsets
@@ -174,7 +174,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--out", required=True)
 ap.add_argument("--seed", type=int, default=4242)
 ap.add_argument("--servo", choices=("priv", "posture", "posture_floors"), required=True,
-                help="posture_floors: the posture servo on the teacher's per-leg heights (floor offsets, tilt integral)")
+                help="posture_floors: the posture servo on the teacher's per-leg heights (floor offsets, tilt loop)")
 ap.add_argument("--teacher-rule", choices=("from_start", "sn3"), default="from_start",
                 help="how the teacher brings in the floor offsets (priv and posture_floors): from the start (Nick "
                      "12-19) or sn3's ramp from touchdown")
@@ -187,7 +187,7 @@ ap.add_argument("--slop-env", default=None, help="with --slop, a control run: VA
 ap.add_argument("--n-random", type=int, default=256)
 ap.add_argument("--kp", type=float, default=None, help="priv: kp (1/s); default duty_servo.PRIV_KP_PER_S")
 ap.add_argument("--cl-gain", type=float, default=None, help="the teacher's tilt gain per goal tick, a control run's; "
-                "default the rule's own (duty_servo: from_start 0.1, sn3 0.3)")
+                "default the rule's own (duty_servo: from_start 0.05, sn3 0.3)")
 ap.add_argument("--gain", type=float, default=None, help="posture: duty per m; default duty_servo.POSTURE_GAIN_PER_M")
 ap.add_argument("--band-mm", type=float, default=None, help="posture: dead band; default POSTURE_DEAD_BAND_M")
 ap.add_argument("--sweep-gains", default="50,100,200,400")
