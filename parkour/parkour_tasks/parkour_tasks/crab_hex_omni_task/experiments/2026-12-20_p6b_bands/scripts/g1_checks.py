@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""P6b PR 4: the numbers behind the record's notes on G1's yaw rows and on how its instrument reads (review of #67).
-Checks beside the gate, not part of it: nothing here changes a verdict. CPU only; reads files.
+"""P6b PR 4: the numbers behind the record's notes on G1's yaw rows, on what the corrected current reading changes for
+the network, and on how G1's instrument reads (review of #67). Checks beside the gate, not part of it: nothing here
+changes a verdict. CPU only; reads files.
 
 A. The yaw pulses in large draws, counts read whole: how many robots break away at or before the log, how many can move
    and how far, at the nominal current limit (3.3 mA/mV) and at other true limits.
-B. What the wider yaw ``i_idle`` changes at the limits training draws (this checkout against ``--before``).
+B. The current reading at the limits training draws, on ``--before`` (main's bands) and on this checkout's: how many
+   robots read past the ADC's top, and at what current the network's current input reads full.
 C. Run 7's speed read as the log's was, the tool's rule on 2 Hz samples.
 D. The other measurement differences between the logs and G1's reading of the model, each applied alone to the
    verdict's 256 robots.
@@ -114,7 +116,7 @@ def part_a(da):
     logged = {k: int(VERDICT[("yaw_m1_2026_12_17", item, "count change")]["log_value"])
               for k, item in enumerate(("pulse 1 (-0.15, 0.50 s)", "pulse 2 (+0.15, 0.50 s)"))}
     print(f"A1. 100,000 yaws, whole counts (10 phase draws), at the nominal limit {nominal:.3f} A")
-    for low in (0.10, 0.15):
+    for low in (0.15, 0.10):
         params = yaw_draw(da, low, 100000)
         can = params["i_idle"][:, 0] < nominal
         for k in (0, 1):
@@ -134,7 +136,7 @@ def part_a(da):
         ma = [c for t, c in e["current"] if pl["t0"] <= t <= pl["t1"]]
         print(f"  the board's reading during pulse {k + 1}: {min(c for c in ma if c > 0):.0f}-{max(ma):.0f} mA")
     print("A2. 20,000 yaws, whole counts, + pulse: breakaway at or before the log, by the true current limit")
-    for low, lims in ((0.10, (nominal, 0.5, 0.66, 0.84, 1.0)), (0.25, (0.66, 0.84, 1.0))):
+    for low, lims in ((0.15, (nominal, 0.5, 0.66, 0.84, 1.0)), (0.25, (0.66, 0.84, 1.0))):
         params = yaw_draw(da, low, 20000)
         for lim in lims:
             _, shares, travel, _ = yaw_pulse(da, params, 1, lim, 1)
@@ -143,28 +145,26 @@ def part_a(da):
                   f"the rest's median travel {float(travel[can].median()):.0f} counts")
 
 
-# ------------------------------------------------------------------------------------------------- B. the duty mode
+# ------------------------------------------------------------------------------------------------- B. the reading
 def part_b(da, before):
-    n, laws, runs = 4096, {}, {}
-    for name, mod in (("final", da), ("before", before)):
-        types = ("hip", "knee", "yaw")
-        laws[name] = {t: dr.ensemble_draw(mod, t, n, SEED) for t in types}
-        law = mod.DutyLaw({q: v.clone() for q, v in laws[name]["yaw"].items()}, travel_limits=False)
-        gen, dx, amps = torch.Generator().manual_seed(1), [], []
-        for i in range(300):  # 1.5 s at 5 ms, a new random duty every 50 ms
-            if i % 10 == 0:
-                law.command(2.0 * torch.rand((n, 1), generator=gen, dtype=torch.float64) - 1.0)
-            dx.append(law.step(0.005).clone())
-            amps.append(law.current.clone())
-        runs[name] = (torch.stack(dx), torch.stack(amps))
-    differ = [f"{t}.{q}" for t in laws["final"] for q, v in laws["final"][t].items()
-              if not torch.equal(v, laws["before"][t][q])]
-    p = laws["final"]["yaw"]
-    print(f"B. {n} robots, final against before: parameters that differ {differ}; at no load the yaw's motion is "
-          f"{'identical' if torch.equal(runs['final'][0], runs['before'][0]) else 'DIFFERENT'} and its current is "
-          f"{'identical' if torch.equal(runs['final'][1], runs['before'][1]) else 'different'} (drawn limits "
-          f"{float(p['i_lim'].min()):.1f}-{float(p['i_lim'].max()):.1f} A, idle currents up to "
-          f"{float(p['i_idle'].max()):.2f} A)")
+    """The network's current input is the reading over the calibration's stall reading (``stall_reading_ma``; both go
+    through the ADC), held at 1; here without the calibration's own error. The yaw's current isn't an input."""
+    n, co = 20000, dr._load("contract_obs__g1_checks", dr.FWD_MDP / "contract_obs.py")
+    top = co.ADC_MAX * co.MA_NUM / co.MA_DEN / 1000.0
+    print(f"B. {n} robots at the current limits training draws; the ADC's top reads {top:.3f} A")
+    for name, mod in (("before (main)", before), ("final", da)):
+        for typ in ("hip", "knee", "yaw"):
+            p = dr.ensemble_draw(mod, typ, n, SEED)
+            line = f"  {name}, {typ}: {pct(p['i_lim'] * p['read_scale'] > top):.1f} % read past the top at their limit"
+            if typ == "yaw":
+                print(line + "; not an input")
+                continue
+            stall = torch.minimum(p["i_lim"], p["i_idle"] + p["f_stall"] / p["k_f"])  # the most it can draw
+            full = co.stall_reading_ma(p) / 1000.0 / p["read_scale"]  # the true current that reads the stall reading
+            q = torch.quantile((full / p["i_lim"])[:, 0], torch.tensor([0.05, 0.5, 0.95], dtype=torch.float64)).tolist()
+            print(f"{line}; the input reads full at {100 * q[1]:.0f} % of the true limit (median; p5-p95 "
+                  f"{100 * q[0]:.0f}-{100 * q[2]:.0f} %), in {pct(full < 0.995 * stall):.1f} % of robots because the "
+                  "ADC tops out")
 
 
 # ------------------------------------------------------------------------------------- C, D. the instrument's reading
@@ -260,16 +260,17 @@ def part_c(da):
 
 
 def tell(what, pairs):
-    """The largest move in percentile and any verdict that changes."""
+    """The judged rows' largest move in percentile and any that goes in or out."""
+    pairs = [(o, n) for o, n in pairs if not o["not_judged"]]
     old, new = max(pairs, key=lambda r: abs(r[1]["percentile"] - r[0]["percentile"]))
-    flips = [f"{o['log']} {o['item']} {o['statistic']}" for o, n in pairs if o["pass"] != n["pass"]]
+    flips = [f"{o['log']} {o['item']} {o['statistic']}" for o, n in pairs if o["inside"] != n["inside"]]
     print(f"  {what}: {len(pairs)} rows, largest move {old['log']} {old['item']} {old['statistic'].split(' (')[0]} pct "
-          f"{old['percentile']} -> {new['percentile']}; verdicts that change: {flips or 'none'}")
+          f"{old['percentile']} -> {new['percentile']}; rows that go in or out: {flips or 'none'}")
 
 
 def part_d(da):
     same = pulses(da, later(lambda e, count: 0.0))
-    assert all(o["percentile"] == n["percentile"] and o["pass"] == n["pass"] for o, n in same), "not G1's own rows"
+    assert all(o["percentile"] == n["percentile"] and o["inside"] == n["inside"] for o, n in same), "not G1's own rows"
     print(f"D. The verdict's {dr.G1_ROBOTS} robots, one difference at a time ({len(same)} pulse rows reproduce the "
           "verdict's with none applied)")
     commission = lambda e: "commission" in e["name"]  # noqa: E731
@@ -326,7 +327,7 @@ def running_movers(da, e):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--before", required=True, help="main's duty_actuator.py at 351fa8e2 (the yaw's 0.15 A)")
+    ap.add_argument("--before", required=True, help="main's duty_actuator.py at 351fa8e2 (read scale 1-3)")
     a = ap.parse_args()
     da = dr._load("duty_actuator__g1_checks", dr.DUTY_PY)
     part_a(da)
