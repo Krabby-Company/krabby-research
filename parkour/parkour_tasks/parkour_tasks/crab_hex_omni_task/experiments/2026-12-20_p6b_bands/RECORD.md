@@ -1396,7 +1396,7 @@ The last set (`F_`, at `a5b66971`) had the old current reading, the YH8's idle t
   - **Duty mode, 150 steps: `742d02275365e2c4`, was `7c091493150093f6`.** The YH8's idle top alone moves it: a run with
     only that changed gives the new hash, and one with only the reading changed gives the old one, all 15 arrays
     identical. A higher idle current leaves a loaded knee less of its limit to push with. This run doesn't arm the
-    network's sensor contract, so the reading isn't in its arrays; no same-seed run covers it.
+    network's sensor contract, so the reading isn't in its arrays. The rise runs do arm it.
   - On the way here: with the knee's speed widened (`3b13b6b5`) the duty hash was `71e7abeac9d9fc49`, and undoing that
     brought it back.
 - **sn3's tag check** was not re-run: sn3's res0 runs the position path (`parkour_actions` builds the duty actuator
@@ -1419,7 +1419,9 @@ The last set (`F_`, at `a5b66971`) had the old current reading, the YH8's idle t
 - **The count and current scales:** the SLA08's 2.96 counts/mm is unverified. The VREF limit's 3.3 mA/mV is the nominal
   figure; two bench logs agree with it at 0.66 and 1.65 A, and nothing on file checks it at the 3.3-9.9 A training
   draws.
-- **The corrected reading in a trained policy.** No Isaac run here arms the sensor contract; its unit tests do.
+- **The corrected reading in a policy that uses it.** The 16 rise runs arm the sensor contract, so the reading goes
+  through the network's inputs in Isaac, but the teacher doesn't use it and no stop depends on it. What it does to a
+  trained policy is P6c's to find.
 - **The yaw's true current limit in the 12-17 pulses,** and so what its idle current is.
 - **The verdict seed:** the verdict is at seed 4242. At other seeds one judged row, the current reading of the YH8's
   first Y12b pulse, lands outside about one time in four.
