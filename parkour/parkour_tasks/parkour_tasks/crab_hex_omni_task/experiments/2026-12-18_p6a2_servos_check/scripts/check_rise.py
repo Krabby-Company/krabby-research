@@ -21,7 +21,7 @@ Before P6b (the text below keeps PR D's and the slop PR's account): the scenario
 the table at a hover, its floors placed below the hover toes at sn3's clearances (``sn3_res0.L1_CELL["clear"]`` plus
 U(-25, 25) mm per leg, ``floor_clear_in`` at the env's table: world-fixed floors), table 22.5-24 in, rise 2-4 in at
 5 mm/s, T_end 5 s at the top, then duty 0 for 3 s. Plant ``A15+B_hw1124_sla08`` in duty mode with the hip pin draws
-and the observation contract armed (``KRABBY_DR_HIP_PINS=1``, ``KRABBY_OBS_CONTRACT=1`` and the body command frame it
+and the observation contract armed (``KRABBY_DR_HIP_PINS=1``, ``KRABBY_OBS_CONTRACT=2`` and the body command frame it
 needs); no leg slop (its constants are the hw1124 leg's; SLA08 slop is its own PR after PR D, Nick 12-18). The hover
 is sn3's: the real robot's measured hover counts (``sn3_replay.HOVER``) plus sn3's U(-10, 10)-count draw per joint,
 through sn3's count -> angle maps (``sn3_wrapper.CountMaps``) to joint angles, set on the SLA08 plant as they are (the
@@ -147,7 +147,7 @@ if float(_cm) > 0.0:
 want.update({"KRABBY_PLANT": "A15+B_hw1124_sla08", "KRABBY_LEG_GEOMETRY": "hw_2026_11_24_sla08",
              "KRABBY_HEX_SPAWN_Z": "0.964",
              "KRABBY_HEX_USD_PATH": str(REPO / "assets/variants/crab_simple__splay15_axis2p5in_body194lb_hw1124sla08.usda"),
-             "KRABBY_ACTION_MODE": "duty", "KRABBY_DR_HIP_PINS": "1", "KRABBY_OBS_CONTRACT": "1",
+             "KRABBY_ACTION_MODE": "duty", "KRABBY_DR_HIP_PINS": "1", "KRABBY_OBS_CONTRACT": "2",
              # the contract needs the body command frame (PR C's smoke_body.py knobs)
              "KRABBY_OMNI_COMMAND_FRAME": "body", "KRABBY_OMNI_BODY_ENVELOPE": "0.05:0.168:0.21",
              "KRABBY_OMNI_BODY_CAP": "0@0.21,0.22@0.105,0.3@0.065", "KRABBY_OMNI_FACING_OBS_ENCODING": "none"})

@@ -234,7 +234,7 @@ class CrabHexDelayedJointPositionAction(DelayedJointPositionAction):
         self._stress_push = build_stress_push(
             cfg, self.num_envs, env.step_dt, self.device, getattr(env.cfg, "seed", None)
         )
-        # NOTE(P6a2 PR C, 2026-12-18): the observation contract (mdp/contract_obs.py, ``KRABBY_OBS_CONTRACT=1``, duty mode
+        # NOTE(P6a2 PR C, 2026-12-18): the observation contract (mdp/contract_obs.py, ``KRABBY_OBS_CONTRACT=2``, duty mode
         # only), DEFAULT OFF -- None unless the contract knob wrote ``actions.joint_pos.obs_contract``. Its hooks are
         # ``if contract is not None`` blocks: reset (after the duty actuator's), the end of every substep, every tick.
         self._contract = build_obs_contract(cfg, self, env, linkage)
