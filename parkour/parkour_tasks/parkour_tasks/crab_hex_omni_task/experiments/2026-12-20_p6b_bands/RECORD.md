@@ -488,17 +488,19 @@ Under `scripts/` and `results/` here, `pr3_` files (the scratch scripts as run; 
 
 ## PR 2: the leg's slop bands
 
-Branch `p6b-slop-bands` from main @ `bce378ab`; #59 and #61 merged in since. PR 62. The teacher's tilt gain goes from
-0.3 to 0.1, and the slop bands follow the construction check. This is the third version of the bands: Nick changed four
-things after the first, and the lash spread after the second ("Nick's decisions", below). The tables are the third
-version's unless they say otherwise.
+Branch `p6b-slop-bands` from main @ `bce378ab`; #59 and #61 merged in since. PR 62. The teacher's tilt loop changes
+twice: its integral's gain goes from 0.3 to 0.1 after the first trace, then to 0.05 with a new proportional term of 0.5
+after the second (Part E). The slop bands follow the construction check. This is the third version of the bands: Nick
+changed four things after the first, and the lash spread after the second ("Nick's decisions", below). The tables are
+the third version's unless they say otherwise; Parts A and D are at gain 0.1.
 
-- **The privileged slop rise misses Nick's bar on one clause: one robot tilted past 15 degrees, and the bar allows
-  none.** Falls are 6 of the 9 allowed over three seeds, G2 is 98.4-100 % and G3 0-1 robot a seed. Nothing was adjusted
-  to pass.
-- **That robot (seed 4242, env 32) rocks fore and aft under power until it reaches 16 degrees.** It is the failure the
-  gain change was for. At gain 0.1, 8 of 748 lifted robots still pitch over 5 degrees peak to peak under power, 7 of
-  them softer than 5 kN/m.
+- **With the teacher fix, the privileged slop rise meets Nick's bar on all three seeds** (Part E): 5 falls of the 9
+  allowed, none past 15 degrees, G2 98.4-100 % and G3 0 of 256 in each seed. Nothing was adjusted to pass. At gain 0.1
+  it missed on one clause: one robot (seed 4242, env 32) rocked fore and aft under power to 16.3 degrees (Part D).
+- **The fix is the rock trace's option E** (Nick 12-21, "Apply the fix"): the tilt integral at 0.05 per goal tick and a
+  proportional tilt term of 0.5. It changes the teacher only. No lifted robot pitches over 5 degrees peak to peak under
+  power on any seed (8 of 748 at 0.1), and in a 15 s powered hold every one of the 748 lifted robots settles (3 never
+  did at 0.1).
 - **The sim tips and leans at duty 0, and nothing here was changed to stop it.** Of 1024 robots drawn from the bands and
   dropped 3-31 mm onto their feet, **92 (9 %) tip over within 14.5 s at duty 0**, at 159 kg on flat ground. The count
   was still rising when the runs ended, so it isn't a plateau. None tips with the hip rods held still, so it is the
@@ -519,7 +521,8 @@ used PR #57's code.
   s), and none shows a 2 s rock. Run 11's IMU has about 0.16 degrees of pitch in the 1.5-3 s band, against more than 1
   degree for a rocking sim robot. Runs 14 and 15 are read from written notes only.
 
-Nick, 12-21: "yes, 0.1". The default rule now has 0.1; the `sn3` rule keeps 0.3, so its past runs reproduce.
+Nick, 12-21: "yes, 0.1". The default rule then had 0.1; the `sn3` rule keeps 0.3, so its past runs reproduce. The
+second trace (Part E) took the default on to 0.05 with a proportional term.
 
 ### Part A: the baselines at gain 0.1, on PR 3's actuator bands
 
@@ -577,6 +580,11 @@ After the review:
 8. **Two load-loop corners that fail are accepted:** 2.3 kN/m, ratio 1/3, no lash (a soft robot that really keeps
    creeping and leaning), and 25 kN/m, ratio 1/3, no lash (0.5 mm over a 33.6 mm limit).
 9. **The pre-lift cap stays on**, though PR 1's rule would pick off on seed 4242.
+
+After the three-seed runs and the rock trace:
+
+10. **The teacher's tilt loop takes the trace's option E:** the integral at 0.05 per goal tick and a proportional term
+    of 0.5, in `TeacherRule` so both servos get it (Part E). "Apply the fix".
 
 ### Part B: the bands as drawn
 
@@ -721,7 +729,7 @@ hip creeps more than 0.5 mm from 0.5 to 4.5 s, and none of those tips.
 end, in the spawn pose. In the rise, at drawn masses and after a powered hold, no robot of the 748 that lifted passed 15
 degrees at duty 0 unless it was already rocking.
 
-### Part D: the slop rise on the new bands
+### Part D: the slop rise on the new bands, at gain 0.1
 
 K=4, cap on. G4 is over all 960 envs a seed, the rest over the 256 random draws:
 
@@ -742,7 +750,7 @@ K=4, cap on. G4 is over all 960 envs a seed, the rest over the 256 random draws:
 | Part A | 96.1 % | 162 / 256 | 119 / 164 | 163 | 107 (24) | 92 | 171 / 174 |
 | second version | 78.9 % | 200 / 256 | 71 / 201 | 104 | 28 (7) | 55 | 171 / 174 |
 
-**The bar fails on the tilt clause alone.** `check_gates.py`'s own verdicts: privileged, its 2 % G3 passes in every seed
+**At 0.1 the bar fails on the tilt clause alone.** `check_gates.py`'s own verdicts: privileged, its 2 % G3 passes in every seed
 (0.4 % at most) and its G4 fails in every seed, because it allows no fall. Posture + floors fails both.
 
 **The six falls** (a fall is a tilt past 15 degrees, or a corner over 0.5 in below its start or the table):
@@ -761,8 +769,8 @@ K=4, cap on. G4 is over all 960 envs a seed, the rest over the 256 random draws:
 peak within 4 s, under power (`results/pr2_duty0_lean.json`): 1 of 249, 4 of 248 and 3 of 251 on the three seeds; 1 of
 251 in Part A, 4 of 240 in the first version, 1 of 249 in the second. The earlier text said the teacher levels every
 lifted robot, from a p95 that hides them. The eight have mean stiffness 2.4-5.1 kN/m. The largest tilt among the other
-seven is 11.3 degrees. It looks like the trace's fore-and-aft rock, slower (2.4-4 s against 2 s) at the lower gain. Its
-cause at 0.1 isn't traced.
+seven is 11.3 degrees. It looks like the trace's fore-and-aft rock, slower (2.4-4 s against 2 s) at the lower gain. The
+second trace found its cause, and the fix removes it (Part E).
 
 **By the robot's own stiffness** (the mean of its legs; privileged pooled over the three seeds, posture + floors on seed
 4242):
@@ -793,6 +801,123 @@ on either side over 200,000 robots, but 43 % of left and 40 % of right hips in t
 draw alone gives 30 right-only and 58 left-only. The other two seeds are even. An earlier version of this text gave 13
 and 18 without its threshold and didn't recount.
 
+### Part E: the teacher fix (the rock trace)
+
+The full report is `rock_trace_report.md` here. Its patch to `check_rise.py` is `results/rock_trace_check_rise.patch`
+and its per-robot numbers are `results/rock_trace_per_robot.json`; the report names both as files beside it. Its 22
+runs used this branch at `2f888e4c` and changed nothing in the repository.
+
+- **Cause:** at 0.1 a goal tick the tilt integral is still too fast for the softest robots. The deciding run is on seed
+  4242, env 32. Holding the tilt integral at any of 16 times from 1 to 12.25 s after lift-off stopped the rock every
+  time. Holding the height integral never did (swing 24-29 degrees). Seed 4243's env 206 and seed 4244's env 18 agree.
+- **Why the soft ones (inferred):** on soft legs the body pitches about its toes with little stiffness left, and the
+  integral's 90 degrees of lag leaves no phase margin above a gain that falls with stiffness. A linear model of this
+  ranks the robots that rock near the top; it is used only as a ranking.
+- **The trigger is the ground:** on flat ground none of the rockers swings, even at 0.3. On rough ground they lift off
+  leaning 3-7 degrees, and the integral amplifies the correction.
+- **Ruled out as the cause:** the height integral, lash, low damping, the motors' limits, breakaway / ramp / delay,
+  creep, the servo's gain, the hold's length, and the integral stopping when a corner touches. Making the plant stiffer,
+  better damped or quicker raised the threshold, but none of it removed the rock on the softest robot. Every one of
+  those would also move the sim away from the robot (Nick's rule).
+- **The gates under-count it:** the table stops a rocking robot's tilt at about 12 degrees for a 3 in gap, so the
+  15 degree bar sees only robots with a large gap. In the PR's 5 s hold, two of the three rockers were still building
+  up at power-off.
+
+**The options it tested.** Each changes the teacher only. Cells are seeds 4242 / 4243 / 4244, 5 s hold. A0 is Part D's
+own runs; B-D ran side by side in one 4800-env run a seed, with each option on its own copy of the 960 rows; E is
+option E in the PR's own layout. "Swing over 5 deg" and "corner rows" use the trace's measures. "Corner rows" counts
+the check's soft-band corner rows (every joint at 2.3 kN/m) that swing over 5 degrees or end on a table corner.
+
+| option | falls | past 15 deg | swing over 5 deg | corner rows | what it costs |
+|---|---|---|---|---|---|
+| A0. gain 0.1 | 4 / 1 / 1 | 1 / 0 / 0 | 1 / 3 / 3 | 3 / 3 / 1 | in a 15 s hold 3 of 748 never settle |
+| B. gain 0.05 | 3 / 1 / 1 | 0 / 0 / 0 | 1 / 0 / 2 | 2 / 1 / 0 | soft corner rows still rock; 206 sits about 1.5x under its threshold |
+| C. a rate term, Kd 0.2 s | 4 / 1 / 1 | 0 / 0 / 0 | 0 / 0 / 3 | 2 / 2 / 0 | the servo works 30x harder; low-damping corner rows dip 0.28-0.64 in into the table, and one falls; needs the gyro |
+| D. Kp 0.5 + Kd 0.2 s | 3 / 1 / 1 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | the largest margin (2x), with C's costs |
+| E. gain 0.05 + Kp 0.5 | 3 / 1 / 1 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | one new term; a 1.6x margin on the softest robot (206) |
+
+**Nick's choice (12-21): E, "Apply the fix".** `TEACHER["cl_gain"]` goes to 0.05, and a new `cl_kp` of 0.5 adds
+`-0.5 e` to each leg's height target. `e` is the leg's hip-pivot tilt-induced height with the six legs' mean removed,
+the same `e` the integral uses. The term is clamped to +-40 mm on its own, so with the integral's own +-40 mm the tilt
+loop can move a leg up to 80 mm. It is on under the integral's conditions: the belly lifted and the leg touched down. It
+is computed at every 50 Hz step from the current tilt, not only at the 0.109 s goal tick, and the same value goes into
+the now and next-tick heights. That is how the trace tested it. It lives in `TeacherRule` (`duty_servo.py`), so
+`heights()` carries it to both servos; the trace had put it in `check_rise.py`. The `sn3` rule keeps 0.3 and no
+proportional term, and `pilot_rise.py` passes `cl_kp=0`, so their past runs reproduce.
+
+**The acceptance check matched.** With the new defaults the PR's own three-seed runs reproduce the trace's option-E
+runs (`X_s4242/3/4`, made with the patch's per-slot switches) row for row. Every field of every one of the 960 rows is
+identical in each seed, the gates included.
+
+| privileged, slop | G2 | G2 and lifted | G3 robots of lifted | not six-loaded | G4 falls (past 15 deg) | never lifted | corners passing all | swing over 5 deg |
+|---|---|---|---|---|---|---|---|---|
+| **seed 4242, the fix** | 98.4 % | 249 / 256 | 0 / 249 | 0 | 3 (0) | 7 | 174 / 174 | 0 |
+| seed 4242, gain 0.1 | 98.4 % | 249 / 256 | 1 / 249 | 1 | 4 (1) | 7 | 174 / 174 | 1 |
+| **seed 4243, the fix** | 98.8 % | 248 / 256 | 0 / 248 | 0 | 1 (0) | 8 | 174 / 174 | 0 |
+| seed 4243, gain 0.1 | 98.8 % | 248 / 256 | 0 / 248 | 0 | 1 (0) | 8 | 174 / 174 | 4 |
+| **seed 4244, the fix** | 100 % | 251 / 256 | 0 / 251 | 1 | 1 (0) | 5 | 174 / 174 | 0 |
+| seed 4244, gain 0.1 | 100 % | 251 / 256 | 1 / 251 | 1 | 1 (0) | 5 | 174 / 174 | 3 |
+| **the three, the fix** | | 748 / 768 | 0 / 748 | 1 | **5 (0)** | 20 | | 0 |
+| the three, gain 0.1 | | 748 / 768 | 2 / 748 | 2 | 6 (1) | 20 | | 8 |
+| Nick's bar | at least 90 % each | | at most 9 each | | at most 9 **(0)** | | | |
+
+"Swing over 5 deg" here is `duty0_lean.py`'s measure: pitch over 5 degrees peak to peak in any 4 s window, from 2 s
+after lift-off to power-off.
+
+- **The bar holds on the fix.** `check_gates.py`'s own verdicts: its 2 % G3 passes in every seed. Its G4 fails in every
+  seed, because it allows no fall.
+- **The falls are Part D's, without env 32:** seed 4242's envs 44 and 129 and seed 4243's env 151 creep on one side at
+  duty 0; seed 4242's env 226 and seed 4244's env 62 never lift off. Env 32's worst tilt goes from 16.3 to 1.0
+  degrees.
+- **The largest tilt of a random robot** is 8.3 / 9.6 / 13.7 degrees. The 13.7 is seed 4244's env 163, which never
+  lifts and leans on the table, the same at 0.1.
+
+**A 15 s powered hold** (`results/pr2_hold15.json`): the same three seeds with `check_rise.py`'s hold at 15 s in place of
+5 s. Classes as the trace's report defines them, counted the same way on the trace's own 0.1 runs:
+
+| over the 15 s hold, 748 lifted random robots | the fix | gain 0.1 |
+|---|---|---|
+| never settle (still growing, or a steady swing) | **0** | 3 (4242/32, 4243/206, 4244/18) |
+| pass 15 degrees while powered | **0** | 1 (4242/32) |
+| end leaning on a table corner | 1 (4242/166) | 1 (4242/166) |
+| swing over 5 degrees | 0 | 7 |
+| soft-band corner rows swinging over 5 degrees or leaning, of 12 | 0 | 8 |
+| G4 falls, all 2,880 envs | 5 | 6 |
+
+4242/166 lifts off only at 29 s and then leans on a corner, in either teacher: a lift failure, not a rock. Three
+robots grow to a 2.2-2.4 degree swing and settle.
+
+**Rigid, privileged**, now on all three seeds (the trace ran seed 4242 only):
+
+| rigid, privileged | G2 | G3 robots | not six-loaded | G4 falls | corners passing all |
+|---|---|---|---|---|---|
+| seed 4242, the fix | 100 % | 5 / 256 | 6 | 0 | 160 / 160 |
+| seed 4243, the fix | 100 % | 3 / 256 | 1 | 0 | 160 / 160 |
+| **seed 4244, the fix** | 100 % | **12 / 256** | 7 | 0 | 160 / 160 |
+| Part A, seed 4242, gain 0.1 | 100 % | 4 / 256 | 4 | 0 | 159 / 160 |
+
+**Seed 4244 misses the rigid G3 bar (at most 9 of 256) with 12.** Eleven of the twelve leave a middle leg unloaded,
+and six of the twelve stay unloaded under 1 s (0.54-0.98 s). There is no rigid run at 0.1 on seeds 4243 or 4244, so these runs can't
+say whether the fix or the seed causes it. On seed 4242 the fix gives 5 against Part A's 4, and the trace's
+side-by-side run at seed 4242 gave 7 at 0.1 and 6 on the fix. Nothing was changed for it.
+
+**Posture + floors, seed 4242** (it gets the proportional term too; the trace didn't run it): G2 79.3 % (79.7 % at 0.1), G3 55 of 203 lifted robots (63),
+not six-loaded 66 (96), 22 falls with 2 past 15 degrees (29 and 4), 53 never lifted (53), corners 172 of 174 (169). It
+still misses G3 on a quarter of its lifted robots.
+
+**Not re-run:** the load loop and the drawn duty-0 robots (`slop_load_loop.py`, Part C). They drive fixed duty and
+never import the teacher, so the fix doesn't touch them.
+
+**Not verified:**
+- **The real robot.** Nothing here ran on hardware. Whether real soft legs rock under this teacher depends on the real
+  damping and play, which the bands only bracket.
+- **The proportional term at the goal tick only.** It was tested only as built, at every 50 Hz step.
+- **The margin.** The softest robot traced (4243/206) settles up to a gain of 0.08 with the proportional term, against
+  the 0.05 used: 1.6x. The trace's model says the margin falls with lag, so P6c's network, with its own lag and a noisy
+  tilt, may use it up (inferred).
+- Whether the fix or the seed gives seed 4244's 12 rigid G3 misses.
+- Posture + floors on one seed.
+
 ### The pre-lift cap
 
 Run on the second version (lash +-1 mm), seed 4242; not repeated on the third. All 7 robots that never lift there sit at
@@ -816,17 +941,25 @@ few that rock aren't. After 3-13 s at duty 0:
 | rigid | 0.0 / 0.2 / 0.4 deg | 0 of 256 | 0 |
 | slop, Part A | 0.1 / 2.6 / 7.9 | 4 of 251 | 7 |
 | slop, first version | 0.7 / 5.9 / 12.1 | 29 of 240 | 15 |
-| **slop, seed 4242** | 0.6 / 5.1 / 8.3 | **22 of 249** | 8 |
-| **slop, seed 4243** | 0.7 / 4.4 / 8.7 | **16 of 248** | 12 |
-| **slop, seed 4244** | 0.7 / 4.0 / 10.6 | **13 of 251** | 8 |
+| slop, seed 4242, gain 0.1 | 0.6 / 5.1 / 8.3 | 22 of 249 | 8 |
+| slop, seed 4243, gain 0.1 | 0.7 / 4.4 / 8.7 | 16 of 248 | 12 |
+| slop, seed 4244, gain 0.1 | 0.7 / 4.0 / 10.6 | 13 of 251 | 8 |
+| **slop, seed 4242, the fix** | 0.5 / 5.1 / 8.3 | **22 of 249** | 9 |
+| **slop, seed 4243, the fix** | 0.7 / 4.5 / 8.7 | **19 of 248** | 13 |
+| **slop, seed 4244, the fix** | 0.7 / 3.9 / 10.5 | **12 of 251** | 5 |
 
 | three seeds, over 4 degrees by stiffness (kN/m) | 2.3-4 | 4-6 | 6-9 | 9-25 |
 |---|---|---|---|---|
-| robots | 18 of 80 | 25 of 215 | 7 of 210 | 1 of 243 |
+| the fix | 20 of 80 | 25 of 215 | 7 of 210 | 1 of 243 |
+| gain 0.1 | 18 of 80 | 25 of 215 | 7 of 210 | 1 of 243 |
 
 | three seeds, over 4 degrees by knee / hip ratio | 1/3-0.6 | 0.6-1 | 1-1.7 | 1.7-3 |
 |---|---|---|---|---|
-| robots | 19 of 211 | 20 of 179 | 9 of 167 | 3 of 191 |
+| the fix | 19 of 211 | 21 of 179 | 9 of 167 | 4 of 191 |
+| gain 0.1 | 19 of 211 | 20 of 179 | 9 of 167 | 3 of 191 |
+
+The teacher fix barely moves the lean: 53 of 748 lean over 4 degrees on the fix, 51 at 0.1. The lean is the hips'
+creep at duty 0, after the teacher has stopped.
 
 It follows how unevenly the hips creep: the rods' creep differs by 20-22 mm at the median in robots leaning over 4
 degrees and 3-4 mm in those under 1. Soft legs and soft knees make it worse. The lower hold (centre 375 N, was 600) is
@@ -835,26 +968,44 @@ the likely reason there is more of it than in Part A; no run separates it from t
 ### Checks
 
 - **Same-seed hashes**, unchanged by this PR, 15 arrays each: 300 steps `0dfcff5c5f566837`, 500 steps
-  `0d492c58fd3379f5`, duty mode 150 steps `7c091493150093f6`.
+  `0d492c58fd3379f5`, duty mode 150 steps `7c091493150093f6`. Re-run on the
+  teacher fix: all 45 arrays identical.
 - **sn3's tag check**, seeds 11, 12, 13, against P6a1 PR 2's references: every array and every result identical; the 9
   fields that differ are folder paths. Run on the second version; of the library code, only `duty_actuator.py`'s labels
-  have changed since.
-- **Unit suite:** 8837 passed, 219 skipped, 3 failed: the two task4 tests and the rod-speed test that need recorded data
-  missing here. The battery test needs tkinter and was left out.
+  have changed since, and the teacher fix. sn3's scripts keep their own tilt integral and don't use `TeacherRule`.
+- **Unit suite**, on the fix: 8837 passed, 219 skipped, 3 failed: the two task4 tests and the rod-speed test that need
+  recorded data missing here. The battery test needs tkinter and was left out.
+- **The teacher fix's test:** the teacher test is extended, about one check each. The default is 0.05 with a
+  proportional term of 0.5. A tilt gives opposing heights, clamped at 40 mm, at every step, and none on a leg not yet
+  touched down or a robot not lifted. The `sn3` rule keeps 0.3 and no proportional term.
+- **The fix's acceptance check:** the three seeds reproduce the rock trace's option-E runs field for field (Part E).
 - **Tests:** the plan's one, extended (`test_ranges_are_honoured`: common and per-leg draws, the ratio's and the wider
   lash's included). Also extended: the pins' draws, the hold's share, the knob spellings and the gain's pinned line,
   because each pinned the old behaviour. The pins test's `hip_plate` case is dropped, as planned.
 - **The load loop's readout** was checked by running its scoring functions on the saved traces: the old code reproduces
   the old verdicts exactly.
-- **`pilot_rise.py`** passes the tilt gain 0.3 its recorded runs used. It takes the rule's default, so this PR had
-  changed it.
+- **`pilot_rise.py`** passes the tilt gain 0.3 and no proportional term, as its recorded runs used. It takes the rule's
+  default, so this PR had changed it.
 - **One seed** for the load loop, the drawn robots and posture + floors.
 
 ### Hand-offs
 
 - **P6c:** hold with power, and don't count on resting at duty 0. Record the tilt at duty 0 as well as G4's corners: the
-  gates miss a slow lean. The teacher's gain is 0.1, and about 1 robot in 100 still rocks under power at it. Posture +
-  floors is no reference for a stand on these bands.
+  gates miss a slow lean. Posture + floors is no reference for a stand on these bands. From the rock trace (its section
+  6):
+  - **Train from a teacher that doesn't rock.** This one doesn't on these three seeds: none of 748 lifted robots
+    swings over 5 degrees, in a 5 s or a 15 s hold. At 0.1 about 1 robot in 250, and 8 of the 12 soft-band corner rows,
+    gave rocking demonstrations, some of them leaning on a table corner with the tilt loop off.
+  - **Tilt control starts only once all four belly corners clear.** Robots lift off leaning 3-7 degrees, the first
+    correction overshoots, and a robot that puts a corner back on the table loses tilt control for good. The network
+    will see that regime, and the teacher's labels there are weak. Starting the tilt loop once the legs carry the
+    weight is untested.
+  - **Measure swing and "a corner back on the table after lift-off" directly**, in a 15 s hold, on the soft band edge
+    (2.3 kN/m) and on clones of 4242/32, 4243/206 and 4244/18. The 15 degree bar and G4 miss most of it, because the
+    table stops the tilt, and one run's count moves by a robot or two with the landing.
+  - **The proportional term needs only the body's tilt**, which the contract gives the network as IMU roll and pitch.
+    The network's own lag and its noisy tilt eat into the 1.6x margin (inferred); check the robots above if it adds a
+    tick or two of delay.
 - **PR 4:** the SLA08 hold and creep are unmeasured, and they decide the lean and the 9 % that tip. Any log of the robot
   resting at duty 0 tests them, and whether the hips give way alike or one by one. Test the sag (1.00 / 2.11 / 3.74 in)
   against the pooled 1.5 in. `band_table.py`'s scenario rows for table pitch and floor clearance still describe the rise
@@ -862,12 +1013,16 @@ the likely reason there is more of it than in Part A; no run separates it from t
 
 ### Backing data
 
-`results/pr2_campaign.json` (all fourteen rise runs, by stiffness too; `D_` is the current bands, `lash1_` the second
-version, `first_bands_` the first) and `results/pr2_check_{A,D}_*.json` (per robot; rounded to five digits, without
-`phases`, `contract_truth`, `read_err_mm` and `hover_d_counts`). The earlier versions' rises are there as summaries
+`results/pr2_campaign.json` (all the rise runs, by stiffness too; `E_` is the teacher fix, `E_hold15_` its 15 s hold,
+`D_` the current bands at 0.1, `lash1_` the second version, `first_bands_` the first) and
+`results/pr2_check_{A,D,E}_*.json` (per robot; rounded to five digits, without `phases`, `contract_truth`, `read_err_mm`
+and `hover_d_counts`). `results/pr2_hold15.json` holds the 15 s hold's classes and the robots that aren't quiet, on the
+fix and on the trace's 0.1 runs. The rock trace: `rock_trace_report.md`, `results/rock_trace_check_rise.patch` and
+`results/rock_trace_per_robot.json`; its traces are not kept. The earlier versions' rises are there as summaries
 only; their per-robot files are in this branch's history at `50e3cc68` and `f96b0f23`. In `pr2_load_loop.json` the
 corners at zeta 0.03 and the drawn robots are the re-run; the maps and the corners at zeta 0.3 are the second version's
 traces scored with the current readout (they set lash themselves, so its draw doesn't touch them). Scripts:
 `summarize.py`, `band_stats.py`, `soft_corner.py`, `duty0_lean.py`. The `trace.npz` files are not kept. `check_rise.py`
 traces only 32 random robots; the lean needs all of them, so these runs used a copy with that one line widened, which
-changes no result.
+changes no result. Part E's copy also traces the lowest belly corner (`gap_min`, as the trace's patch does) for the
+"on a table corner" class, which changes no result, and its 15 s hold sets `T_END_S` to 15.
