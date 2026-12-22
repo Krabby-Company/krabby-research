@@ -123,7 +123,8 @@ def test_motor_priors_follow_the_labels():
     # YH8-523D: 40 mm/s at 500 N on the line; the current limit from the VREF band (1000-3000 mV), not the
     # label's 80 W / 24 V, which put the rated point at stall (review round 1, D3)
     y = da.motor_priors("yh8", "knee")
-    assert y["v_max"][1] == pytest.approx(0.040) and y["v_max"][0] == pytest.approx(0.040 * 38.0 / 33.0)
+    # the band's low end under the rated speed: P6b PR 4's G1 widened it to 0.85x for the 200 mV seek stroke
+    assert y["v_max"][1] == pytest.approx(0.034) and y["v_max"][0] == pytest.approx(0.040 * 38.0 / 33.0)
     assert y["i_lim"][:3] == pytest.approx((6.6, 3.3, 9.9))
     assert y["k_f"][0] * (y["i_lim"][0] - y["i_idle"][0]) > 2.0 * 500.0               # the rated load under the cap
     assert y["k_f"][0] * (80.0 / 24.0 - y["i_idle"][0]) == pytest.approx(500.0)       # k_f: the label's 80 W point

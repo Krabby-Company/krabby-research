@@ -238,6 +238,7 @@ def case_mask(code):
 for typ in da.TYPES:                                     # every law parameter at its prior centre
     for name in da.LAW_PARAMS:
         duty.laws[typ].p[name][:] = float(duty.priors[typ][name][0])
+    duty.laws[typ].p["i_lim"].clamp_(max=da.I_LIM_MAX_A)  # the most the board can set (the SLA08's 10 A: 9.9 A)
 duty.duty_cap[:] = float(da.ENV_PRIORS["duty_cap"][0])
 duty.delay_s[:] = float(da.ENV_PRIORS["delay_s"][0])
 mb, mc = case_mask("b"), case_mask("c")
