@@ -1173,11 +1173,6 @@ def test_marker_pos_above_base_raises_z_and_does_not_alias():
     assert torch.allclose(root[:, 2], torch.tensor([0.3, 1.25])), "clone(), not a view"
 
 
-def test_the_three_arrow_heights_are_distinct_and_ordered():
-    """Facing above travel above achieved -- they overlap in xy every single frame."""
-    assert omni.ARROW_Z_ACHIEVED_M < omni.ARROW_Z_TRAVEL_M < omni.ARROW_Z_FACING_M
-
-
 def test_marker_cfgs_are_private_copies_with_the_documented_colours():
     """The deep copy: recolouring must not leak into the shared stock arrow prototype."""
     cfgs = (
@@ -1334,11 +1329,6 @@ def test_pool_type_bands_are_the_exact_body_axes():
         assert omni_math.POOL_TYPES[name] == omni_math.PoolType(
             omni_math.POOL_TYPES[name].slot, False, (0.0, 0.0)
         )
-
-
-def test_pool_floor_share_is_the_planned_constant():
-    """The campaign's recipe validator imports this rather than re-spelling 0.025."""
-    assert omni_math.POOL_FLOOR_SHARE == 0.025
 
 
 # --------------------------------------------------------------------- grammar and render

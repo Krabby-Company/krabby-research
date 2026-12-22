@@ -1143,24 +1143,16 @@ def test_the_reference_launcher_runs_t3_s2_with_no_decision_and_no_early_abort(r
     # a second launch has nothing to run
     assert rc.main(["--campaign-dir", str(cdir), "--reference-chain", "t3_s2"]) == 0
     assert len(calls["train"]) == 1
+    # a reference launch restores the main ladder's recorded phase (e.g. a flag park ``ledger_cli
+    # pending`` shows), here set before the confirm tail
+    st = json.loads((cdir / "state.json").read_text())
+    st["phase"] = "await_user:D05 flag"
+    (cdir / "state.json").write_text(json.dumps(st))
     # the confirm tail forks t3_s2's recorded head (resolved at launch)
     assert rc.main(["--campaign-dir", str(cdir), "--reference-chain", "confirm_held"]) == 0
     tail = calls["train"][-1]
     assert tail["resume"] == ref["ckpt"] and tail["iters"] == 1500 and tail["early_abort"] is False
     assert rc.reference_recipe(cands, "confirm_held")["resume_references"] == {"c4": "t3_s2"}
-
-
-def test_a_reference_launch_leaves_the_main_ladders_recorded_phase_alone(rc, H, cands, tmp_path,
-                                                                         monkeypatch):
-    """Step-6 fix 10: a --reference-chain launch parks on its notify line and restores the main
-    ladder's recorded state.phase (e.g. a flag park ``ledger_cli pending`` shows)."""
-    cdir = H._main_env(rc, cands, tmp_path, monkeypatch, code=CODE)
-    install_clock_fakes(rc, H, monkeypatch, tmp_path, eval_summary=rscreen(H))
-    assert rc.main(["--campaign-dir", str(cdir), "--reference-chain", "t3_s2"]) == 0
-    st = json.loads((cdir / "state.json").read_text())
-    st["phase"] = "await_user:D05 flag"
-    (cdir / "state.json").write_text(json.dumps(st))
-    assert rc.main(["--campaign-dir", str(cdir), "--reference-chain", "confirm_held"]) == 0
     st = json.loads((cdir / "state.json").read_text())
     assert st["ladder"]["references"]["confirm_held"], "the reference ran and was recorded"
     assert st["phase"] == "await_user:D05 flag"

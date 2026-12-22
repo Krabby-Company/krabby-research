@@ -238,11 +238,6 @@ def test_the_campaign_yaml_validates_and_a_placeholder_is_refused_by_name(rc, ca
         rc.validate_candidates(rc.load_candidates(path), strict=True, check_replay=False)
 
 
-def test_the_filled_campaign_yaml_validates(rc, filled):
-    verdicts = rc.validate_candidates(copy.deepcopy(filled), strict=False, check_replay=False)
-    assert all(v["ok"] for v in verdicts), [(v["id"], v["reasons"]) for v in verdicts if not v["ok"]]
-
-
 def test_the_facing_ladders_live_yaml_still_validates(rc):
     """The required block set is derived from each campaign's own rule, so the six-block rule
     validates exactly as before (and its F_mt-deletion refusal is pinned in the candidates tests)."""

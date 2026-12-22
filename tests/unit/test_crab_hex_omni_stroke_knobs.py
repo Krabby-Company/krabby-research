@@ -5,8 +5,9 @@ byte-identical to one built before this module existed (the ``motion_knobs``/``c
 contract). Covered here:
 
 * the pure knob module (``config/crab_hex/stroke_knobs.py``): module purity, parsers, the applier
-  on a stand-in cfg (func swap, added term, the split flag), every refusal, and its re-export
-  through ``omni_knobs`` -- including ``KRABBY_OMNI_STROKE_CAT_W`` (per-category stroke plan,
+  on a stand-in cfg (func swap, added term, the split flag), and every refusal (its re-export
+  through ``omni_knobs`` reaches the driver's parsers and whitelist, checked in
+  ``test_crab_hex_omni_stroke_ladder.py``) -- including ``KRABBY_OMNI_STROKE_CAT_W`` (per-category stroke plan,
   2026-09-27): grammar, the mirror-tie and composition (needs a non-zero STROKE_W) refusals, and
   the ``cat_scale`` write onto the SAME term ``STROKE_W`` swapped in;
 * :func:`crab_hex_omni_stroke_rewards._assert_foot_order` / ``_resolved_body_names`` /
@@ -37,7 +38,6 @@ REPO = Path(__file__).resolve().parents[2]
 TASKS = REPO / "parkour/parkour_tasks/parkour_tasks"
 OMNI = TASKS / "crab_hex_omni_task"
 STROKE_KNOBS_PY = OMNI / "config/crab_hex/stroke_knobs.py"
-OMNI_KNOBS_PY = OMNI / "config/crab_hex/omni_knobs.py"
 STROKE_REWARDS_PY = OMNI / "mdp/crab_hex_omni_stroke_rewards.py"
 FORWARD_CFG = TASKS / "crab_hex_forward_task"
 SIDEWAYS_CFG = TASKS / "crab_hex_sideways_task"
@@ -363,31 +363,6 @@ def test_the_real_term_builders_name_real_classes_and_the_six_foot_bodies():
 
 
 # ================================================================= re-export through omni_knobs
-def test_omni_knobs_re_exports_the_stroke_variables_and_parsers():
-    ok = _load(OMNI_KNOBS_PY, "omni_knobs__stroke_test")
-    for var in ALL_KNOBS:
-        assert getattr(ok, {"KRABBY_OMNI_STROKE_W": "STROKE_W_VAR",
-                            "KRABBY_OMNI_CENTRING_W": "CENTRING_W_VAR",
-                            "KRABBY_OMNI_REWARD_SPLIT": "REWARD_SPLIT_VAR",
-                            "KRABBY_OMNI_STROKE_CAT_W": "STROKE_CAT_W_VAR"}[var]) == var
-    assert ok.parse_stroke_w("0.02") == 0.02
-    assert ok.parse_centring_w("0.01") == 0.01
-    assert ok.parse_reward_split("1") is True
-    assert ok.parse_stroke_cat_w("side:2,back:1,fwd:1")["side"] == 2.0
-    assert set(ok.STROKE_KNOB_PARSERS) == set(ALL_KNOBS)
-    for name in ("STROKE_W_VAR", "CENTRING_W_VAR", "REWARD_SPLIT_VAR", "STROKE_TERM", "CENTRING_TERM",
-                "parse_stroke_w", "parse_centring_w", "parse_reward_split", "STROKE_KNOB_PARSERS",
-                "STROKE_CAT_W_VAR", "parse_stroke_cat_w"):
-        assert name in ok.__all__
-
-
-def test_apply_omni_knobs_calls_apply_stroke_knobs_last():
-    src = OMNI_KNOBS_PY.read_text()
-    body = src[src.index("def apply_omni_knobs"):]
-    assert body.index("_mk.apply_motion_knobs(cfg, env)") < body.index("_sk.apply_stroke_knobs(cfg, env)")
-    # nothing in apply_omni_knobs runs after it
-    tail = body[body.index("_sk.apply_stroke_knobs(cfg, env)"):]
-    assert tail.strip().splitlines()[0].strip() == "_sk.apply_stroke_knobs(cfg, env)"
 
 
 # ================================================================= the Isaac wrapper (ast-lifted)

@@ -393,13 +393,13 @@ ROUTES = {
 }
 
 
-@pytest.mark.parametrize("rows", ["v3", "world", "body"])
-@pytest.mark.parametrize("frame", ["body", "world", None])
-@pytest.mark.parametrize("adapter", ["none", "body_hold", "world_rate"])
-@pytest.mark.parametrize("grid", [False, True])
+# every combination, with grid=True only on the v3 rows
+@pytest.mark.parametrize("grid, adapter, frame, rows", [
+    (grid, adapter, frame, rows)
+    for grid in (False, True) for adapter in ("none", "body_hold", "world_rate")
+    for frame in ("body", "world", None) for rows in ("v3", "world", "body")
+    if not grid or rows == "v3"])
 def test_route_check_table(rows, frame, adapter, grid):
-    if grid and rows != "v3":
-        return
     want = ROUTES.get((rows, frame, adapter, grid))
     if want is None:
         with pytest.raises(SystemExit, match="INVALID EVAL"):

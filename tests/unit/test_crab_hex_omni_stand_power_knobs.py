@@ -4,7 +4,7 @@ Both are DEFAULT OFF and set by no preset. Pinned here, without Isaac:
 
 * the knob module (``config/crab_hex/motion_knobs.py``): ``KRABBY_STAND_STANCE_W`` (an INCOME
   weight, >= 0) and ``KRABBY_POWER_JOINTS`` (``actuated`` | off) -- parsers, registration in
-  ``MOTION_KNOB_PARSERS`` / the ``omni_knobs`` re-export / the ladder whitelist, env-side (not
+  ``MOTION_KNOB_PARSERS`` / the ladder whitelist (built from ``omni_knobs``), env-side (not
   runner-side, not eval-carried), and the applier on a stand-in cfg: unset / blank / off writes
   NOTHING (the knob-off rewards block is byte-identical), armed writes exactly one term or one
   param, mis-use is refused;
@@ -37,7 +37,6 @@ TASKS = REPO / "parkour/parkour_tasks/parkour_tasks"
 OMNI = TASKS / "crab_hex_omni_task"
 FWD_MDP = TASKS / "crab_hex_forward_task/mdp"
 MOTION_KNOBS_PY = OMNI / "config/crab_hex/motion_knobs.py"
-OMNI_KNOBS_PY = OMNI / "config/crab_hex/omni_knobs.py"
 OMNI_PHASES_PY = OMNI / "config/crab_hex/crab_hex_omni_phases.py"
 OMNI_REWARDS_PY = OMNI / "mdp/crab_hex_omni_rewards.py"
 FWD_MDP_CFG_PY = TASKS / "crab_hex_forward_task/config/crab_hex/agents/parkour_mdp_cfg.py"
@@ -106,14 +105,6 @@ def test_variables_are_env_side_and_registered():
         assert var not in mk.EVAL_STRUCTURE_KNOBS and var not in mk.KNOB_OFF_VALUES
     assert mk.STAND_STANCE_TERM == "reward_stand_stance_quality"
     assert mk.POWER_TERM == mk.REUSED_WEIGHT_KNOBS[mk.POWER_W_VAR] == "penalty_mechanical_power"
-
-
-def test_omni_knobs_reexports_them():
-    knobs = _load(OMNI_KNOBS_PY, "omni_knobs__stand_power_test")
-    names = {getattr(knobs, a) for a in dir(knobs) if a.endswith("_VAR")}
-    assert {STAND_W, POWER_J} <= names
-    assert {"STAND_STANCE_W_VAR", "POWER_JOINTS_VAR"} <= set(knobs.__all__)
-    assert knobs.MOTION_KNOB_PARSERS is knobs._mk.MOTION_KNOB_PARSERS
 
 
 def test_the_ladder_whitelists_and_parses_them():

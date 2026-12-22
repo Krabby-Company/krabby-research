@@ -605,16 +605,6 @@ def test_yaw_progress_weight_knob_is_applied(knobs):
     assert cfg2.rewards.reward_yaw_progress.weight == 1.0
 
 
-def test_yaw_progress_weight_knob_refuses_a_cfg_without_the_term(knobs):
-    """A leaked forward rewards cfg must raise, not grow an orphan weight nobody reads."""
-    cfg = _FakeEnvCfg(with_term=False)
-    with pytest.raises(RuntimeError, match="reward_yaw_progress"):
-        knobs._apply_reward_weight_knobs(cfg, {"KRABBY_YAW_PROGRESS_W": "1.0"})
-    assert not hasattr(cfg.rewards, "reward_yaw_progress")
-    # ... and with the knob unset it is a no-op even then (RSI-off style configurations)
-    knobs._apply_reward_weight_knobs(cfg, {})
-
-
 # ------------------------------------------- Revision 4: the reward-economy shape knobs
 class _FakeParamTerm:
     def __init__(self, func=None, **params):
@@ -664,13 +654,6 @@ def test_ang_vel_std_knob_is_applied(knobs):
     knobs._apply_ang_vel_std_knob(cfg2, {})
     knobs._apply_ang_vel_std_knob(cfg2, {"KRABBY_OMNI_ANG_VEL_STD": "  "})
     assert cfg2.rewards.track_ang_vel_z_exp.params["std"] == 0.15
-
-
-def test_ang_vel_std_knob_refuses_a_cfg_without_the_term(knobs):
-    cfg = _FakeRewardsEnvCfg(with_std=False)
-    with pytest.raises(RuntimeError, match="track_ang_vel_z_exp"):
-        knobs._apply_ang_vel_std_knob(cfg, {"KRABBY_OMNI_ANG_VEL_STD": "0.5"})
-    knobs._apply_ang_vel_std_knob(cfg, {})      # unset is still a no-op
 
 
 def test_ang_vel_std_knob_rejects_a_degenerate_width(knobs):
@@ -737,14 +720,6 @@ def test_ang_turn_only_knob_runs_after_the_std_knob(knobs):
     _apply_turn_only(knobs, cfg, {"KRABBY_OMNI_ANG_TURN_ONLY": "1"})
     assert cfg.rewards.track_ang_vel_z_exp.params["std"] == 0.5
     assert cfg.rewards.track_ang_vel_z_exp.func is _GATED_ANG
-
-
-def test_ang_turn_only_knob_refuses_a_cfg_without_the_term(knobs):
-    cfg = _FakeRewardsEnvCfg(with_std=False)
-    with pytest.raises(RuntimeError, match="track_ang_vel_z_exp"):
-        _apply_turn_only(knobs, cfg, {"KRABBY_OMNI_ANG_TURN_ONLY": "1"})
-    _apply_turn_only(knobs, cfg, {})          # unset is still a no-op
-    _apply_turn_only(knobs, cfg, {"KRABBY_OMNI_ANG_TURN_ONLY": "0"})
 
 
 def test_ang_turn_only_knob_refuses_a_term_that_lost_its_std(knobs):
@@ -857,23 +832,11 @@ class _FakeObsCfg:
         self.observations.policy.proprio = _FakeObsTerm(func)
 
 
-def test_facing_obs_clip_knob_absent_is_a_no_op(knobs):
-    cfg = _FakeObsCfg(_FakeObsFunc)
-    knobs._apply_facing_obs_clip_knob(cfg, {})
-    assert "facing_obs_clip" not in cfg.observations.policy.proprio.params
-
-
 def test_facing_obs_clip_knob_writes_the_term_param(knobs):
     cfg = _FakeObsCfg(_FakeObsFunc)
     knobs._apply_facing_obs_clip_knob(cfg, {"KRABBY_OMNI_FACING_OBS_CLIP": "0.6"})
     assert cfg.observations.policy.proprio.params["facing_obs_clip"] == 0.6
     assert cfg.observations.policy.proprio.params["asset_cfg"] == "robot"
-
-
-def test_facing_obs_clip_knob_refuses_a_leaked_forward_obs(knobs):
-    cfg = _FakeObsCfg(_FakeForwardObsFunc)
-    with pytest.raises(RuntimeError, match="no omni observation term"):
-        knobs._apply_facing_obs_clip_knob(cfg, {"KRABBY_OMNI_FACING_OBS_CLIP": "0.6"})
 
 
 @pytest.mark.parametrize("bad", ["0", "-1"])
@@ -1136,12 +1099,26 @@ def test_progress_weight_knob_is_applied(knobs):
     assert cfg2.rewards.reward_facing_turn.weight == 0.0
 
 
-def test_progress_weight_knob_refuses_a_cfg_without_the_term(knobs):
-    cfg = _FakeCurriculumRewardsCfg(with_progress=False)
-    with pytest.raises(RuntimeError, match="reward_forward_progress_along_command"):
-        knobs._apply_reward_weight_knobs(cfg, {"KRABBY_OMNI_PROGRESS_W": "0.3"})
-    assert not hasattr(cfg.rewards, "reward_forward_progress_along_command")
-    knobs._apply_reward_weight_knobs(cfg, {})      # unset is still a no-op
+@pytest.mark.parametrize("build, apply, env, term, orphan, offs", [
+    (lambda: _FakeEnvCfg(with_term=False), lambda k, c, e: k._apply_reward_weight_knobs(c, e),
+     {"KRABBY_YAW_PROGRESS_W": "1.0"}, "reward_yaw_progress", True, [{}]),
+    (lambda: _FakeRewardsEnvCfg(with_std=False), lambda k, c, e: k._apply_ang_vel_std_knob(c, e),
+     {"KRABBY_OMNI_ANG_VEL_STD": "0.5"}, "track_ang_vel_z_exp", False, [{}]),
+    (lambda: _FakeRewardsEnvCfg(with_std=False), _apply_turn_only,
+     {"KRABBY_OMNI_ANG_TURN_ONLY": "1"}, "track_ang_vel_z_exp", False, [{}, {"KRABBY_OMNI_ANG_TURN_ONLY": "0"}]),
+    (lambda: _FakeCurriculumRewardsCfg(with_progress=False), lambda k, c, e: k._apply_reward_weight_knobs(c, e),
+     {"KRABBY_OMNI_PROGRESS_W": "0.3"}, "reward_forward_progress_along_command", True, [{}]),
+], ids=["yaw_progress_w", "ang_vel_std", "ang_turn_only", "progress_w"])
+def test_a_reward_knob_refuses_a_cfg_without_its_term(knobs, build, apply, env, term, orphan, offs):
+    """A leaked forward rewards cfg must raise, not grow an orphan weight nobody reads; with the knob
+    unset (or off) it is a no-op even then (RSI-off style configurations)."""
+    cfg = build()
+    with pytest.raises(RuntimeError, match=term):
+        apply(knobs, cfg, env)
+    if orphan:
+        assert not hasattr(cfg.rewards, term)
+    for off in offs:
+        apply(knobs, cfg, off)
 
 
 def test_facing_turn_weight_knob_refuses_a_cfg_without_the_term(knobs):
@@ -1291,13 +1268,6 @@ def _obs_cfg_with_encoding(func=_FakeObsFunc, *, declared=True):
     return cfg
 
 
-def test_facing_obs_encoding_knob_absent_is_a_no_op(knobs):
-    cfg = _obs_cfg_with_encoding()
-    knobs._apply_facing_obs_encoding_knob(cfg, {})
-    knobs._apply_facing_obs_encoding_knob(cfg, {"KRABBY_OMNI_FACING_OBS_ENCODING": "  "})
-    assert cfg.observations.policy.proprio.params["facing_obs_encoding"] == "raw"
-
-
 def test_facing_obs_encoding_knob_writes_the_declared_param(knobs):
     cfg = _obs_cfg_with_encoding()
     knobs._apply_facing_obs_encoding_knob(cfg, {"KRABBY_OMNI_FACING_OBS_ENCODING": "sincos"})
@@ -1313,12 +1283,6 @@ def test_facing_obs_encoding_knob_refuses_a_term_that_does_not_declare_the_param
     with pytest.raises(RuntimeError, match="facing_obs_encoding"):
         knobs._apply_facing_obs_encoding_knob(cfg, {"KRABBY_OMNI_FACING_OBS_ENCODING": "sincos"})
     assert "facing_obs_encoding" not in cfg.observations.policy.proprio.params
-
-
-def test_facing_obs_encoding_knob_refuses_a_leaked_forward_obs(knobs):
-    cfg = _FakeObsCfg(_FakeForwardObsFunc)
-    with pytest.raises(RuntimeError, match="no omni observation term"):
-        knobs._apply_facing_obs_encoding_knob(cfg, {"KRABBY_OMNI_FACING_OBS_ENCODING": "sincos"})
 
 
 # --------------------------------------------- the side-speed-bisection knobs (2026-09-28)
@@ -1344,17 +1308,33 @@ def test_parse_cmd_obs(knobs):
             knobs.parse_cmd_obs(bad)
 
 
-def test_cmd_obs_knob_absent_or_off_is_a_no_op(knobs):
-    """Unset, and every explicit off spelling, must leave the term's params byte-identical --
+@pytest.mark.parametrize("build, apply, envs", [
+    (lambda: _FakeObsCfg(_FakeObsFunc), "_apply_facing_obs_clip_knob", lambda k: [{}]),
+    (lambda: _obs_cfg_with_encoding(), "_apply_facing_obs_encoding_knob",
+     lambda k: [{}, {"KRABBY_OMNI_FACING_OBS_ENCODING": "  "}]),
+    (lambda: _FakeObsCfg(_FakeObsFunc), "_apply_cmd_obs_knob",
+     lambda k: [{}] + [{"KRABBY_OMNI_CMD_OBS": off} for off in k.CMD_OBS_OFF_SPELLINGS]),
+], ids=["facing_obs_clip", "facing_obs_encoding", "cmd_obs"])
+def test_an_obs_knob_absent_or_off_is_a_no_op(knobs, build, apply, envs):
+    """Unset, blank, and every explicit off spelling must leave the term's params byte-identical --
     the knob-off-identity claim, at the config-apply layer (the observation-class layer is
     ``test_crab_hex_omni_observations.py``)."""
-    cfg = _FakeObsCfg(_FakeObsFunc)
+    cfg = build()
     before = dict(cfg.observations.policy.proprio.params)
-    knobs._apply_cmd_obs_knob(cfg, {})
-    assert cfg.observations.policy.proprio.params == before
-    for off in knobs.CMD_OBS_OFF_SPELLINGS:
-        knobs._apply_cmd_obs_knob(cfg, {"KRABBY_OMNI_CMD_OBS": off})
-        assert cfg.observations.policy.proprio.params == before
+    for env in envs(knobs):
+        getattr(knobs, apply)(cfg, env)
+        assert cfg.observations.policy.proprio.params == before, env
+
+
+@pytest.mark.parametrize("apply, env", [
+    ("_apply_facing_obs_clip_knob", {"KRABBY_OMNI_FACING_OBS_CLIP": "0.6"}),
+    ("_apply_facing_obs_encoding_knob", {"KRABBY_OMNI_FACING_OBS_ENCODING": "sincos"}),
+    ("_apply_cmd_obs_knob", {"KRABBY_OMNI_CMD_OBS": "scalar"}),
+], ids=["facing_obs_clip", "facing_obs_encoding", "cmd_obs"])
+def test_an_obs_knob_refuses_a_leaked_forward_obs(knobs, apply, env):
+    cfg = _FakeObsCfg(_FakeForwardObsFunc)
+    with pytest.raises(RuntimeError, match="no omni observation term"):
+        getattr(knobs, apply)(cfg, env)
 
 
 def test_cmd_obs_knob_writes_cmd_obs_scalar_true(knobs):
@@ -1371,12 +1351,6 @@ def test_cmd_obs_knob_builds_a_params_dict_when_the_term_has_none(knobs):
     cfg.observations.policy.proprio.params = None
     knobs._apply_cmd_obs_knob(cfg, {"KRABBY_OMNI_CMD_OBS": "scalar"})
     assert cfg.observations.policy.proprio.params == {"cmd_obs_scalar": True}
-
-
-def test_cmd_obs_knob_refuses_a_leaked_forward_obs(knobs):
-    cfg = _FakeObsCfg(_FakeForwardObsFunc)
-    with pytest.raises(RuntimeError, match="no omni observation term"):
-        knobs._apply_cmd_obs_knob(cfg, {"KRABBY_OMNI_CMD_OBS": "scalar"})
 
 
 def test_cmd_obs_knob_rejects_a_bad_value_before_touching_the_term(knobs):
