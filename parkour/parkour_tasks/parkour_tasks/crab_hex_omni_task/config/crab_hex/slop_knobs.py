@@ -9,21 +9,28 @@ a knob-off config dump is byte-identical to one built before this module existed
 =================================  =======================================  =========================================
 variable                           value (all ranges ``lo:hi``, lo <= hi)    spec key, per, draw
 =================================  =======================================  =========================================
-``KRABBY_DR_SLOP_KV``              N/m vertical-equivalent, > 0             ``kv``, leg, log-uniform
-``KRABBY_DR_SLOP_RATIO``           knee/hip rod-axial stiffness, > 0        ``ratio``, leg, log-uniform; 1:1 with KV
+``KRABBY_DR_SLOP_KV``              N/m vertical-equivalent, > 0             ``kv``, leg, log-uniform (S: below)
+``KRABBY_DR_SLOP_RATIO``           knee/hip rod-axial stiffness, > 0        ``ratio``, leg, log-uniform (S: below);
+                                                                            1:1 with KV
 ``KRABBY_DR_SLOP_ZETA``            damping ratio in (0, 2]                  ``zeta``, joint, uniform; 0.5:0.5 with KV
-``KRABBY_DR_SLOP_PLAY``            rod-pin lash, MM of rod, full width,     ``play_mm``, joint, uniform; half
-                                   >= 0 (intended 0:7)                      width 0.5 lash / run-8 rod arm
+``KRABBY_DR_SLOP_PLAY``            rod-pin lash, MM of rod, full width,     ``play_mm``, joint, uniform (S: below);
+                                   >= 0 (intended 0:7)                      half width 0.5 lash / run-8 rod arm
 ``KRABBY_DR_SLOP_YAW``             counts, full width, >= 0                 ``yaw_counts``, leg, uniform
 ``KRABBY_DR_SLOP_HOME_HIP``        counts, |d| in [lo, hi], >= 0            ``home_hip_counts``, joint, random sign
 ``KRABBY_DR_SLOP_HOME_KNEE``       counts, |d| in [lo, hi], >= 0            ``home_knee_counts``, joint, random sign
-``KRABBY_DR_SLOP_TOE``             inches the toe hangs LOWER, >= 0         ``toe_in``, leg, uniform
+                                   (the knee's linkage error, in rod counts:
+                                   homing itself repeats to +-0.5 mm)
+``KRABBY_DR_SLOP_TOE``             inches the toe hangs LOWER, >= 0         ``toe_in``, leg, uniform (S: below)
 ``KRABBY_DR_SLOP_DEADZONE``        counts, half width, >= 0                 ``deadzone_counts``, joint, uniform
 ``KRABBY_DR_SLOP_BREAKAWAY``       s delay, >= 0                            ``breakaway_s``, joint, uniform
 ``KRABBY_DR_SLOP_RAMP``            s to rated speed, > 0                    ``ramp_s``, joint; 0.5:0.5 with
                                                                             DEADZONE / BREAKAWAY
 ``KRABBY_DR_SLOP_ROD_OBS``         ``1``                                    ``rod_obs``: hip / knee obs = rod side
 =================================  =======================================  =========================================
+
+KV, RATIO, PLAY and TOE also take ``lo:hi:S`` (P6b PR 2, 2026-12-21): the robot draws ONE common value over ``lo:hi`` and
+each leg (each joint for PLAY) lies within ``S`` of it, a factor for KV and RATIO (>= 1), mm for PLAY, inches for TOE
+(``slop_dr.SlopDR._around_common`` has the shapes). Without ``S`` every leg is drawn alone.
 
 Unset range keys are ``None`` in the dict; ``rod_obs`` is a bool. RATIO / ZETA without KV, and RAMP without DEADZONE or
 BREAKAWAY, are refused (they would be inert). Any OTHER ``KRABBY_DR_SLOP*`` name in the environment is refused (a typo
@@ -70,6 +77,8 @@ SPEC_KEYS = tuple(SPEC_KEY[v] for v in SLOP_VARS)
 DEFAULT_RATIO = (1.0, 1.0)
 DEFAULT_ZETA = (0.5, 0.5)
 DEFAULT_RAMP_S = (0.5, 0.5)
+#: The knobs that take a per-leg spread, ``lo:hi:S`` (``slop_dr.SPREAD_KEYS``) -> the least ``S``.
+SPREAD_MIN = {KV_VAR: 1.0, RATIO_VAR: 1.0, PLAY_VAR: 0.0, TOE_VAR: 0.0}
 
 #: ``(lo_min, lo_open, hi_max)``: lo >= lo_min (> when lo_open), hi <= hi_max (the typo-guard ceiling). Mirrors
 #: ``slop_dr.DOMAINS`` (pinned equal by the unit test).
@@ -109,13 +118,14 @@ def _number(text, var: str, what: str) -> float:
     return value
 
 
-def parse_range(var: str, text) -> tuple[float, float] | None:
-    """``lo:hi`` -> ``(lo, hi)`` floats inside the variable's domain; blank = off (None)."""
+def parse_range(var: str, text) -> tuple[float, ...] | None:
+    """``lo:hi`` -> ``(lo, hi)`` floats inside the variable's domain, ``lo:hi:S`` -> ``(lo, hi, S)`` for a
+    :data:`SPREAD_MIN` variable; blank = off (None)."""
     if _blank(text):
         return None
     parts = str(text).strip().split(":")
-    if len(parts) != 2:
-        raise ValueError(f"{var} must be lo:hi, got {text!r}")
+    if len(parts) != 2 and not (len(parts) == 3 and var in SPREAD_MIN):
+        raise ValueError(f"{var} must be lo:hi{' or lo:hi:S' if var in SPREAD_MIN else ''}, got {text!r}")
     lo = _number(parts[0], var, "lo") + 0.0
     hi = _number(parts[1], var, "hi") + 0.0
     lo_min, lo_open, hi_max = DOMAINS[var]
@@ -124,6 +134,11 @@ def parse_range(var: str, text) -> tuple[float, float] | None:
     if (lo <= lo_min if lo_open else lo < lo_min) or hi > hi_max:
         rel = ">" if lo_open else ">="
         raise ValueError(f"{var} needs lo {rel} {lo_min:g} and hi <= {hi_max:g}, got {text!r}")
+    if len(parts) == 3:
+        spread = _number(parts[2], var, "the per-leg spread") + 0.0
+        if spread < SPREAD_MIN[var]:
+            raise ValueError(f"{var} needs a per-leg spread >= {SPREAD_MIN[var]:g}, got {text!r}")
+        return lo, hi, spread
     return lo, hi
 
 
@@ -180,7 +195,7 @@ def slop_spec(armed: dict) -> dict | None:
             spec[key] = bool(armed.get(var, False))
         else:
             v = armed.get(var)
-            spec[key] = None if v is None else [float(v[0]), float(v[1])]
+            spec[key] = None if v is None else [float(x) for x in v]
     if spec["kv"] is not None:
         if spec["ratio"] is None:
             spec["ratio"] = list(DEFAULT_RATIO)

@@ -27,6 +27,13 @@ DRAWS. At every reset of an env, ONE ``(k, N_DRAW_COLS)`` block of uniforms from
 layout (:data:`DRAW_COLS`) is fixed and every column is drawn whether or not its knob is armed, so one knob's draws do
 not depend on which other knobs a cell arms. No draw from the global CPU or CUDA streams.
 
+ONE ROBOT'S LEGS ARE ALIKE (P6b PR 2, 2026-12-21). A :data:`SPREAD_KEYS` range with a third number, ``[lo, hi, spread]``,
+draws one common value per robot over ``lo:hi`` and puts each leg (each joint for ``play_mm``) within ``spread`` of it
+(:meth:`SlopDR._around_common`): the legs are the same bolts through holes cut from one sheet, so a whole robot is soft
+or stiff together, and soft in the same joint. Without the third number every leg is drawn alone, as before. The common
+values come from one more ``(k, 4)`` block after the main one, drawn only when some spread is set, so runs without one
+keep their draws.
+
 Pure: torch / math / hashlib only (the linkage module is handed in by the action term).
 """
 
@@ -47,6 +54,13 @@ SLOP_DR_SEED_SALT = 0x6C6567736C6F70
 RANGE_KEYS = ("kv", "ratio", "zeta", "play_mm", "yaw_counts", "home_hip_counts", "home_knee_counts", "toe_in",
               "deadzone_counts", "breakaway_s", "ramp_s")
 SPEC_KEYS = RANGE_KEYS + ("rod_obs",)
+
+#: The ranges that take a per-leg spread about a per-robot common value: ``kv`` and ``ratio`` a factor (>= 1),
+#: ``play_mm`` (mm) and ``toe_in`` (in) added. The common-draw block's column order.
+SPREAD_KEYS = ("kv", "ratio", "play_mm", "toe_in")
+#: Where the common ``kv``'s draw peaks (N/m): the middle, in log, of the 4-9 kN/m the construction check calls likely.
+#: Fixed, so moving an end of the range doesn't shift the bulk of the robots.
+KV_PEAK = 6000.0
 
 LEGS = ("FL", "FR", "ML", "MR", "RL", "RR")
 IN_TO_M = 0.0254
@@ -152,26 +166,31 @@ DOMAINS = {
 }
 
 
-def check_range(key: str, value) -> tuple[float, float] | None:
-    """``None`` or a valid ``(lo, hi)`` for ``key`` (finite, lo <= hi, inside :data:`DOMAINS`); raises ValueError."""
+def check_range(key: str, value) -> tuple[float, ...] | None:
+    """``None`` or a valid ``(lo, hi)`` for ``key`` (finite, lo <= hi, inside :data:`DOMAINS`), with its per-leg spread
+    third when one is given (:data:`SPREAD_KEYS`); raises ValueError."""
     if value is None:
         return None
     try:
-        lo, hi = (float(v) for v in value)
+        lo, hi, *spread = (float(v) for v in value)
     except (TypeError, ValueError) as exc:
         raise ValueError(f"{SLOP_DR_ATTR}.{key} must be None or [lo, hi], got {value!r}") from exc
+    if spread and (key not in SPREAD_KEYS or len(spread) != 1 or not math.isfinite(spread[0])
+                   or spread[0] < (1.0 if key in LOG_UNIFORM else 0.0)):
+        raise ValueError(f"{SLOP_DR_ATTR}.{key}: a third number is the per-leg spread, for {SPREAD_KEYS} only (kv, "
+                         f"ratio: a factor >= 1; the others >= 0), got {value!r}")
     lo_min, lo_open, hi_max = DOMAINS[key]
     if not (math.isfinite(lo) and math.isfinite(hi) and lo <= hi):
         raise ValueError(f"{SLOP_DR_ATTR}.{key}: need finite lo <= hi, got {value!r}")
     if (lo <= lo_min if lo_open else lo < lo_min) or hi > hi_max:
         rel = ">" if lo_open else ">="
         raise ValueError(f"{SLOP_DR_ATTR}.{key}: need lo {rel} {lo_min:g} and hi <= {hi_max:g}, got {value!r}")
-    return lo, hi
+    return (lo, hi, *spread)
 
 
 def check_spec(spec: dict) -> dict:
-    """The spec, validated and normalized: every :data:`RANGE_KEYS` entry None or ``(lo, hi)`` floats, ``rod_obs``
-    bool. Refuses unknown / missing keys, a dependent knob without its parent (ratio / zeta need kv; ramp needs
+    """The spec, validated and normalized: every :data:`RANGE_KEYS` entry None or ``(lo, hi)`` floats (``(lo, hi,
+    spread)`` with a per-leg spread), ``rod_obs`` bool. Refuses unknown / missing keys, a dependent knob without its parent (ratio / zeta need kv; ramp needs
     deadzone or breakaway), a parent without its dependants (the knob parser fills the defaults) and a spec that arms
     nothing."""
     unknown = sorted(set(spec) - set(SPEC_KEYS))
@@ -389,7 +408,26 @@ class SlopDR:
             setattr(self, f"{name}_knee", pair[1])
 
     # ------------------------------------------------------------------ draws
-    def _range(self, key, u):
+    def _around_common(self, key, u, common):
+        """A ``[lo, hi, spread]`` range: the robot's common value over ``lo:hi`` from ``common`` ``(k, 1)``, each leg's
+        within ``spread`` of it from ``u`` ``(k, 6 or 12)``, uniform. ``kv`` and ``ratio``: the spread a factor
+        (log-uniform), the common value triangular in log peaking at :data:`KV_PEAK` and log-uniform. ``play_mm`` and
+        ``toe_in``: the common value uniform, the spread added. All but ``toe_in`` are held inside ``lo:hi``, the range
+        any one leg can have; ``toe_in``'s range is the robot's own, and a leg may hang past it."""
+        lo, hi, spread = self.spec[key]
+        off = 2.0 * u - 1.0
+        if key in LOG_UNIFORM:
+            width = math.log(hi / lo)
+            if key == "kv" and width > 0.0:
+                c = min(max(math.log(KV_PEAK / lo) / width, 0.0), 1.0)
+                common = torch.where(common < c, torch.sqrt(c * common), 1.0 - torch.sqrt((1.0 - c) * (1.0 - common)))
+            return (lo * torch.exp(width * common + math.log(spread) * off)).clamp(lo, hi)
+        x = lo + (hi - lo) * common + spread * off
+        return x if key == "toe_in" else x.clamp(lo, hi)
+
+    def _range(self, key, u, common=None):
+        if len(self.spec[key]) == 3:
+            return self._around_common(key, u, common[:, [SPREAD_KEYS.index(key)]])
         lo, hi = self.spec[key]
         if lo == hi:
             return torch.full_like(u, lo)
@@ -400,8 +438,12 @@ class SlopDR:
 
     def draw(self, k: int) -> dict:
         """One reset's draws for ``k`` envs (float64 CPU, ``(k, 6)`` per leg / ``(k, 12)`` per joint), as values in
-        the spec's units; keys absent for off knobs. Consumes exactly ``k * N_DRAW_COLS`` uniforms."""
+        the spec's units; keys absent for off knobs. Consumes exactly ``k * N_DRAW_COLS`` uniforms, and ``k`` times
+        ``len(SPREAD_KEYS)`` more when some range has a per-leg spread."""
         u = torch.rand((k, N_DRAW_COLS), generator=self.gen, dtype=torch.float64)
+        common = None
+        if any(self.spec[key] is not None and len(self.spec[key]) == 3 for key in SPREAD_KEYS):
+            common = torch.rand((k, len(SPREAD_KEYS)), generator=self.gen, dtype=torch.float64)
 
         def col(name):
             a, b = DRAW_COLS[name]
@@ -411,7 +453,7 @@ class SlopDR:
         for key in ("kv", "ratio", "zeta", "play_mm", "yaw_counts", "toe_in", "deadzone_counts", "breakaway_s",
                     "ramp_s"):
             if s[key] is not None:
-                out[key] = self._range(key, col(key))
+                out[key] = self._range(key, col(key), common)
         for key, mag, sign in (("home_hip_counts", "home_hip_mag", "home_hip_sign"),
                                ("home_knee_counts", "home_knee_mag", "home_knee_sign")):
             if s[key] is not None:
@@ -730,7 +772,7 @@ class SlopDR:
         out = {}
 
         def rng(key):
-            lo, hi = self.spec[key]
+            lo, hi = self.spec[key][:2]
             out[f"SLOP/{key}_lo"] = torch.tensor(lo, dtype=torch.float32)
             out[f"SLOP/{key}_hi"] = torch.tensor(hi, dtype=torch.float32)
 

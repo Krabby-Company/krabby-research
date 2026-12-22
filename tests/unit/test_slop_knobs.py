@@ -88,7 +88,10 @@ def test_names_and_keys_agree_with_slop_dr():
     for var, key in sk.SPEC_KEY.items():
         if key != "rod_obs":
             assert sk.DOMAINS[var] == sd.DOMAINS[key], var
-    spec = sk.slop_spec(sk.parse_slop_knobs(FULL_ENV))
+    assert tuple(sk.SPEC_KEY[var] for var in sk.SPREAD_MIN) == sd.SPREAD_KEYS
+    assert sk.parse_slop_knobs({"KRABBY_DR_SLOP_TOE": "0:3:1.5"})["KRABBY_DR_SLOP_TOE"] == (0.0, 3.0, 1.5)
+    spec = sk.slop_spec(sk.parse_slop_knobs(FULL_ENV | {"KRABBY_DR_SLOP_KV": "2300:25000:1.5"}))
+    assert spec["kv"] == [2300.0, 25000.0, 1.5]
     sd.check_spec(spec)                                                             # what the knobs write, the term accepts
     s = sd.SlopDR(spec, 3, "cpu", 1, legs=sd.LEGS, yaw_legs=sd.LEGS, linkage=None)
     assert s.rod_obs and s.gate_on and s.kv is not None
@@ -151,7 +154,9 @@ def test_idempotent():
     ({"KRABBY_DR_SLOPE": "1"}, "KRABBY_DR_SLOPE"),                                 # prefix look-alike
     ({"KRABBY_DR_SLOP_kv": "1:2"}, "KRABBY_DR_SLOP_kv"),
     ({"KRABBY_DR_SLOP_KV": "5000"}, "KRABBY_DR_SLOP_KV"),                          # arity
-    ({"KRABBY_DR_SLOP_KV": "1:2:3"}, "KRABBY_DR_SLOP_KV"),
+    ({"KRABBY_DR_SLOP_KV": "1:2:3:4"}, "KRABBY_DR_SLOP_KV"),
+    ({"KRABBY_DR_SLOP_KV": "1:2:0.5"}, "KRABBY_DR_SLOP_KV"),                       # the per-leg spread is a factor >= 1
+    ({"KRABBY_DR_SLOP_YAW": "15:40:5"}, "KRABBY_DR_SLOP_YAW"),                     # no per-leg spread on this one
     ({"KRABBY_DR_SLOP_KV": "a:2"}, "KRABBY_DR_SLOP_KV"),
     ({"KRABBY_DR_SLOP_KV": "nan:2"}, "KRABBY_DR_SLOP_KV"),
     ({"KRABBY_DR_SLOP_KV": "0:5000"}, "KRABBY_DR_SLOP_KV"),                        # KV > 0

@@ -6,12 +6,15 @@ attribute :data:`HIP_PIN_DR_ATTR` (a plain dict of half-widths, :data:`SPEC_KEYS
 (``parkour_actions.py``) builds one :class:`HipPinDR` (``build_hip_pin_dr``: None while unarmed -- no generator, no
 state, no tensor op anywhere) and hands its :attr:`HipPinDR.pins` to the hip's PHYSICAL rod <-> angle maps.
 
-WHAT IS DRAWN. Per env and per leg, at every reset of the env: offsets of the hip rod's body (plate) pin ``(du, dd)``
-(in; femur-pivot frame, +u outboard, +d down) and of its femur pin's radius ``dr`` (in) and phase off the femur axis
-``dphase`` (deg), each uniform in ``[-half, +half]`` of its knob width, added to the plant's nominal pins
-(``crab_hex_linkage.nominal_hip_pins``: on ``A15+B_hw1124_sla08`` the legacy SLA08 pins, 0 / -21 in, 4.74 in, 0 deg).
-One ``(k, 24)`` block of uniforms (:data:`DRAW_COLS`) from a PRIVATE CPU ``torch.Generator`` (env seed plus
-:data:`HIP_PIN_DR_SEED_SALT`), row i -> ``env_ids[i]``; no draw from the global CPU or CUDA streams.
+WHAT IS DRAWN. Per env, at every reset of the env: offsets of the hip rod's body (plate) pin ``(du, dd)`` (in; femur-pivot
+frame, +u outboard, +d down) and of its femur pin's radius ``dr`` (in) and phase off the femur axis ``dphase`` (deg),
+added to the plant's nominal pins (``crab_hex_linkage.nominal_hip_pins``: on ``A15+B_hw1124_sla08`` the legacy SLA08 pins,
+0 / -21 in, 4.74 in, 0 deg). Each offset is ONE common value per robot, uniform in ``[-half, +half]`` of its knob width,
+plus each leg's own, uniform within :data:`LEG_HALF_IN` (P6b PR 2, 2026-12-21; until then every leg drew the whole width
+alone): the six plates are cut from one file, so the as-built position is unknown but shared, and legs differ by 1/8 in
+at most. One ``(k, 28)`` block of uniforms (the four common values, then :data:`DRAW_COLS`) from a PRIVATE CPU
+``torch.Generator`` (env seed plus :data:`HIP_PIN_DR_SEED_SALT`), row i -> ``env_ids[i]``; no draw from the global CPU or
+CUDA streams.
 
 WHICH MAPS USE THE DRAW (the robot's physics, not its controller's belief):
 * the rod re-sync from the live pose after a reset (``hip_actuator_length``), the joint target from the rod
@@ -48,9 +51,13 @@ SPEC_KEYS = ("u_in", "d_in", "r_in", "phase_deg")
 SLA08_LEG_GEOMETRY = "hw_2026_11_24_sla08"
 LEGS = ("FL", "FR", "ML", "MR", "RL", "RR")
 IN_TO_M = 0.0254
-#: column layout of one draw block: name -> (start, stop); 6 legs each.
+#: column layout of the per-leg offsets (:attr:`HipPinDR.offsets`): name -> (start, stop); 6 legs each.
 DRAW_COLS = {"du": (0, 6), "dd": (6, 12), "dr": (12, 18), "dphase": (18, 24)}
 N_DRAW_COLS = 24
+#: How far one leg's pin may sit off its robot's common offset (in): plates cut from one file differ by 1/8 in or less
+#: (``plans/orin-stand-net/P6-duty-retrain/SLA08-SLOP-BANDS-CONSTRUCTION-CHECK.md``). For the phase, 1/8 in of arc at the
+#: nominal pin radius (1.5 deg on 4.74 in). Never more than the common half-width, so a width of 0 draws nothing.
+LEG_HALF_IN = 0.125
 #: The shortest per-robot rod window a width may leave (m) and the smallest margin (rad) the drawn pin angle keeps
 #: from the hip map's dead centres (pin angle - anchor direction in (0, pi)) at the USD stops, checked at the corners.
 MIN_WINDOW_M = 0.120
@@ -114,6 +121,8 @@ class HipPinDR:
         self.stops = (math.radians(lo_deg), math.radians(hi_deg))
         self.half = torch.tensor([self.spec["u_in"] * IN_TO_M, self.spec["d_in"] * IN_TO_M, self.spec["r_in"] * IN_TO_M,
                                   math.radians(self.spec["phase_deg"])], dtype=torch.float64)
+        leg = LEG_HALF_IN * IN_TO_M
+        self.leg_half = torch.minimum(torch.tensor([leg, leg, leg, leg / self.nominal[2]], dtype=torch.float64), self.half)
         self._check_corners()
         shape = (self.num_envs, len(LEGS))
         u, d, r, ph = self.nominal
@@ -127,15 +136,17 @@ class HipPinDR:
 
     # ------------------------------------------------------------------ geometry checks
     def _check_corners(self) -> None:
-        """Refuse a width whose corner robots leave the monotone branch at a USD stop or shrink the window."""
+        """Refuse a width whose corner legs (common plus per-leg) leave the monotone branch at a USD stop or shrink the
+        window."""
         lk = self.lk
         u0, d0, r0, p0 = self.nominal
+        half = self.half + self.leg_half
         worst_margin, worst_window = math.inf, math.inf
         for su, sd, sr, sp in itertools.product((-1.0, 1.0), repeat=4):
-            u = u0 + su * float(self.half[0])
-            d = d0 + sd * float(self.half[1])
-            r = r0 + sr * float(self.half[2])
-            ph = p0 + sp * float(self.half[3])
+            u = u0 + su * float(half[0])
+            d = d0 + sd * float(half[1])
+            r = r0 + sr * float(half[2])
+            ph = p0 + sp * float(half[3])
             if r <= 0.0:
                 raise ValueError(f"{HIP_PIN_DR_ATTR}: r_in={self.spec['r_in']:g} drives the femur pin radius to {r:.4f} m")
             beta = math.atan2(d, u)
@@ -204,9 +215,9 @@ class HipPinDR:
         else:
             ids = torch.as_tensor(env_ids, dtype=torch.long).reshape(-1).cpu()
         k = int(ids.numel())
-        u01 = torch.rand((k, N_DRAW_COLS), generator=self.gen, dtype=torch.float64)
-        half = torch.repeat_interleave(self.half, len(LEGS))                      # (24,) m / rad
-        off = (2.0 * u01 - 1.0) * half                                          # (k, 24) m / rad
+        u01 = 2.0 * torch.rand((k, len(SPEC_KEYS) + N_DRAW_COLS), generator=self.gen, dtype=torch.float64) - 1.0
+        off = (u01[:, :len(SPEC_KEYS)] * self.half).repeat_interleave(len(LEGS), dim=1)      # (k, 24) m / rad: the robot's
+        off = off + u01[:, len(SPEC_KEYS):] * self.leg_half.repeat_interleave(len(LEGS))     # + each leg's own
         dev_ids = ids.to(self.pins.anchor_u.device)
         nominal = self.nominal
         for i, name in enumerate(("du", "dd", "dr", "dphase")):
@@ -219,8 +230,8 @@ class HipPinDR:
         self.offsets[dev_ids] = rec.to(self.offsets.dtype).to(self.offsets.device)
         if self.resets == 0:
             lo, hi = self.window
-            print(f"[DR] hip_pins n={k} half-widths u/d/r {self.spec['u_in']:g}/{self.spec['d_in']:g}/"
-                  f"{self.spec['r_in']:g} in, phase {self.spec['phase_deg']:g} deg; seed={self.seed} "
+            print(f"[DR] hip_pins n={k} per robot: half-widths u/d/r {self.spec['u_in']:g}/{self.spec['d_in']:g}/"
+                  f"{self.spec['r_in']:g} in, phase {self.spec['phase_deg']:g} deg; per leg +-{LEG_HALF_IN:g} in; seed={self.seed} "
                   f"window lo {float(lo.min()):.4f}..{float(lo.max()):.4f} hi {float(hi.min()):.4f}..{float(hi.max()):.4f} m "
                   f"(corner margin {self.corner_margin_deg:.1f} deg, corner window {1000 * self.corner_window_m:.0f} mm) "
                   f"sha16={_sha16(rec)} module={__file__}", flush=True)

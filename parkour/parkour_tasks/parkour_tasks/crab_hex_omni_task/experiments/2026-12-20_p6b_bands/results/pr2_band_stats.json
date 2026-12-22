@@ -1,0 +1,243 @@
+{
+ "what": "P6b PR 2: what the new bands draw, from the draw code itself (CPU): the share of robots and legs in each likely range, where the measured hip mount sits, and the whole robot's standing sag.",
+ "n": 20000,
+ "seed": 4242,
+ "slop_env": {
+  "KRABBY_DR_SLOP_KV": "2300:25000:1.5",
+  "KRABBY_DR_SLOP_RATIO": "0.3333333333333333:3:1.5",
+  "KRABBY_DR_SLOP_ZETA": "0.03:1",
+  "KRABBY_DR_SLOP_PLAY": "0:7:2",
+  "KRABBY_DR_SLOP_YAW": "15:40",
+  "KRABBY_DR_SLOP_HOME_KNEE": "0:20",
+  "KRABBY_DR_SLOP_TOE": "0:3:1.5"
+ },
+ "new": {
+  "sag_in_p5_p50_p95": {
+   "128-159.3 kg": [
+    0.999,
+    2.108,
+    3.743
+   ],
+   "128 kg": [
+    0.927,
+    1.969,
+    3.436
+   ],
+   "159.3 kg": [
+    1.082,
+    2.25,
+    4.033
+   ]
+  },
+  "elastic_only_in_p5_p50_p95": [
+   0.538,
+   1.331,
+   2.866
+  ],
+  "lash_at_the_toe_in_p5_p50_p95": [
+   0.059,
+   0.746,
+   1.439
+  ],
+  "share_of_robots_sagging_under_1p5_in": 0.202,
+  "kv_n_per_m_leg_p5_p50_p95": [
+   2922.839,
+   6844.636,
+   17741.072
+  ],
+  "kv_n_per_m_robot_mean_p5_p50_p95": [
+   3159.37,
+   6775.129,
+   16603.053
+  ],
+  "share_kv_4_to_9_kn_per_m": {
+   "robots": 0.553,
+   "legs": 0.521
+  },
+  "within_robot_stiffest_over_softest_p50_max": [
+   1.8,
+   2.25
+  ],
+  "ratio_robot_mean_p5_p50_p95": [
+   0.387,
+   1.002,
+   2.578
+  ],
+  "ratio_within_robot_largest_over_smallest_p50_max": [
+   1.73,
+   2.24
+  ],
+  "share_of_legs_at_a_bound": {
+   "kv": 0.021,
+   "ratio": 0.093
+  },
+  "share_of_robots_every_ratio_under_0p5": 0.053,
+  "share_where_frozen_hips_topple": {
+   "by_stiffness_and_ratio_alone": 0.0123,
+   "and_mean_zeta_under_0p3": 5e-05,
+   "robot_mean_zeta_p1_p5_p50": [
+    0.328,
+    0.382,
+    0.515
+   ]
+  },
+  "share_play_1_to_5_mm_joints": 0.555,
+  "share_play_at_a_bound_joints": {
+   "0": 0.07,
+   "7": 0.071
+  },
+  "lash_at_the_toe_in_across_one_robots_legs_p50_p95": [
+   0.443,
+   0.688
+  ],
+  "share_zeta_under_0p3_joints": 0.279,
+  "toe_drop_in_leg_p5_p50_p95": [
+   -0.545,
+   1.502,
+   3.559
+  ],
+  "toe_drop_in_across_one_robots_legs_p50_p95": [
+   2.213,
+   2.815
+  ]
+ },
+ "before": {
+  "sag_in_p5_p50_p95": {
+   "128-159.3 kg": [
+    1.997,
+    2.472,
+    3.101
+   ],
+   "128 kg": [
+    1.876,
+    2.288,
+    2.835
+   ],
+   "159.3 kg": [
+    2.178,
+    2.661,
+    3.32
+   ]
+  },
+  "elastic_only_in_p5_p50_p95": [
+   1.311,
+   1.718,
+   2.321
+  ],
+  "lash_at_the_toe_in_p5_p50_p95": [
+   0.215,
+   0.752,
+   1.273
+  ],
+  "share_of_robots_sagging_under_1p5_in": 0.0,
+  "kv_n_per_m_leg_p5_p50_p95": [
+   2681.143,
+   4994.564,
+   9335.254
+  ],
+  "kv_n_per_m_robot_mean_p5_p50_p95": [
+   3827.689,
+   4991.652,
+   6535.931
+  ],
+  "share_kv_4_to_9_kn_per_m": {
+   "robots": 0.913,
+   "legs": 0.585
+  },
+  "within_robot_stiffest_over_softest_p50_max": [
+   2.77,
+   3.99
+  ],
+  "ratio_robot_mean_p5_p50_p95": [
+   0.651,
+   0.997,
+   1.536
+  ],
+  "ratio_within_robot_largest_over_smallest_p50_max": [
+   5.03,
+   8.98
+  ],
+  "share_of_legs_at_a_bound": {
+   "kv": 0.0,
+   "ratio": 0.0
+  },
+  "share_of_robots_every_ratio_under_0p5": 0.0,
+  "share_where_frozen_hips_topple": {
+   "by_stiffness_and_ratio_alone": 0.0,
+   "and_mean_zeta_under_0p3": 0.0,
+   "robot_mean_zeta_p1_p5_p50": [
+    0.377,
+    0.426,
+    0.55
+   ]
+  },
+  "share_play_1_to_5_mm_joints": 0.573,
+  "share_play_at_a_bound_joints": {
+   "0": 0.0,
+   "7": 0.0
+  },
+  "lash_at_the_toe_in_across_one_robots_legs_p50_p95": [
+   0.818,
+   1.2
+  ],
+  "share_zeta_under_0p3_joints": 0.223,
+  "toe_drop_in_leg_p5_p50_p95": [
+   0.273,
+   2.749,
+   5.23
+  ],
+  "toe_drop_in_across_one_robots_legs_p50_p95": [
+   4.056,
+   5.16
+  ]
+ },
+ "pins": {
+  "corner_margin_deg": 5.4,
+  "corner_window_mm": 133,
+  "du": {
+   "in_p5_p50_p95": [
+    -1.126,
+    -0.003,
+    1.119
+   ],
+   "measured_in": -1.06,
+   "share_of_legs_below_the_measured": 0.077,
+   "across_one_robots_legs_max_in": 0.249
+  },
+  "dd": {
+   "in_p5_p50_p95": [
+    -1.344,
+    0.006,
+    1.353
+   ],
+   "measured_in": 0.38,
+   "share_of_legs_below_the_measured": 0.625,
+   "across_one_robots_legs_max_in": 0.249
+  }
+ },
+ "sla08_hold_n": {
+  "new": {
+   "p5_p50_p95": [
+    51.08,
+    374.889,
+    1528.967
+   ],
+   "share_150_to_600": 0.7,
+   "share_over_650": 0.144
+  },
+  "before": {
+   "p5_p50_p95": [
+    247.58,
+    816.58,
+    1624.088
+   ],
+   "share_150_to_600": 0.283,
+   "share_over_650": 0.649
+  }
+ },
+ "hips_that_give_way_at_740_n": {
+  "none": 0.034,
+  "some": 0.96,
+  "all": 0.007
+ }
+}

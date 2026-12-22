@@ -12,7 +12,7 @@ Pinned:
 * the default u half-width covers the measured mount; ``set_offsets`` puts a robot exactly on it (window included),
   refuses a dead-centre mount, and the next reset draws again;
 * the servos: the law inverted (``duty_for_speed``) moves a rod at the asked speed on the law; q(h) from PR A's table;
-  sn3's teacher rule (touchdown ramp, tilt integral sign and clamp, goal ticks); the posture servo's dead band and cap.
+  sn3's teacher rule (touchdown ramp, tilt integral sign, gain and clamp, goal ticks); the posture servo's dead band and cap.
 """
 
 from __future__ import annotations
@@ -336,8 +336,33 @@ def test_the_teacher_ramps_its_floor_offsets_from_touchdown_and_integrates_the_t
     dz = torch.tensor([[0.01, 0.01, 0.0, 0.0, -0.01, -0.01]] * 2)
     tr.step(0.0, lf, torch.tensor([True, False]), dz)
     h = tr.heights(torch.tensor([0.8, 0.8]), 0.5)
-    assert torch.allclose(h[0], 0.8 + 0.5 * f_leg[0] - 0.3 * (dz[0] - dz[0].mean()))
+    assert torch.allclose(h[0], 0.8 + 0.5 * f_leg[0] - 0.3 * (dz[0] - dz[0].mean()))   # sn3's own tilt gain, 0.3
     assert torch.allclose(h[1], torch.full((6,), 0.8))                           # no touchdown, not lifted: nothing
+    assert (tr.cfg["cl_gain"], tr.cfg["cl_kp"]) == (0.3, 0.0)                     # sn3's rule: 0.3, no P term (h[0])
+    # P6b PR 2's rock trace (Nick 12-21): the default halves the integral to 0.05 and adds a P term of 0.5
+    assert (ds.TEACHER["cl_gain"], ds.TEACHER["cl_kp"]) == (0.05, 0.5)
+    fs = ds.TeacherRule(2, "cpu")
+    fs.reset(slice(None), f_leg)
+    fs.step(0.0, lf, torch.tensor([True, False]), dz)
+    e = dz[0] - dz[0].mean()
+    assert torch.allclose(fs.i_cl[0], -0.05 * e) and float(fs.i_cl[1].abs().max()) == 0.0
+    assert torch.allclose(fs.heights(torch.tensor([0.8, 0.8]), 0.5)[0], 0.8 + f_leg[0] - 0.05 * e - 0.5 * e)
+    # the P term at every step, not only at a goal tick (t0 = 1 s: no tick here), clamped at 40 mm, and none on a leg
+    # not yet touched down (env 2's legs 4 and 5) or on a robot not lifted (env 1)
+    fp = ds.TeacherRule(3, "cpu")
+    fp.reset(slice(None), torch.zeros(3, 6), t0=1.0)
+    lf3 = torch.full((3, 6), 0.5)
+    lf3[2, 4:] = 0.0
+    big = torch.tensor([[0.1, 0.1, 0.0, 0.0, -0.1, -0.1]] * 3)                   # pitched: front pivots 100 mm high
+    fp.step(0.0, lf3, torch.tensor([True, False, True]), big)
+    hp = fp.heights(torch.full((3,), 0.8), 0.0) - 0.8
+    assert float(fp.i_cl.abs().max()) == 0.0
+    assert torch.allclose(hp, torch.tensor([[-0.04, -0.04, 0.0, 0.0, 0.04, 0.04], [0.0] * 6,
+                                            [-0.04, -0.04, 0.0, 0.0, 0.0, 0.0]]))   # opposing, clamped
+    fp.step(0.02, lf3, torch.tensor([True, False, True]), 0.1 * big)             # it follows the tilt now
+    assert torch.allclose(fp.heights(torch.full((3,), 0.8), 0.02)[0] - 0.8, -0.5 * 0.1 * big[0])
+    fp.step(0.04, lf3, torch.tensor([False, False, False]), big)                 # the belly down: gone
+    assert float((fp.heights(torch.full((3,), 0.8), 0.04) - 0.8).abs().max()) < 1e-7
     for i in range(1, 40):                                                       # every 0.109 s goal tick
         tr.step(0.109 * i, lf, torch.tensor([True, False]), dz)
     assert float(tr.i_cl[0].abs().max()) == pytest.approx(0.04)                  # clamped at 40 mm

@@ -1,0 +1,97 @@
+--- an/check_rise.orig.py	2026-12-21 10:21:50.339317613 -0500
++++ tree/parkour/parkour_tasks/parkour_tasks/crab_hex_omni_task/experiments/2026-12-18_p6a2_servos_check/scripts/check_rise.py	2026-12-21 10:45:03.068961889 -0500
+@@ -126,6 +126,9 @@
+ # ---------------------------------------------------------------------------------------------- env, before Kit
+ for k in [k for k in os.environ if k.startswith(("KRABBY_", "SH_", "SN_", "P2_", "RT_", "RSD_", "TP_", "HWC_"))]:
+     del os.environ[k]
++# slop_trace switches (diagnosis only)
++ST = {k: v for k, v in os.environ.items() if k.startswith("ST_")}
++print("[ST]", ST, flush=True)
+ want = {}
+ for ln in EVAL_ENV.read_text().splitlines():
+     ln = ln.strip()
+@@ -152,6 +155,9 @@
+              "KRABBY_OMNI_COMMAND_FRAME": "body", "KRABBY_OMNI_BODY_ENVELOPE": "0.05:0.168:0.21",
+              "KRABBY_OMNI_BODY_CAP": "0@0.21,0.22@0.105,0.3@0.065", "KRABBY_OMNI_FACING_OBS_ENCODING": "none"})
+ assert not [k for k in want if "SLOP" in k], "slop knobs in the env file"
++if ST.get("ST_USD_SUFFIX"):      # e.g. _ballfoot: the same robot with 2 cm-radius ball toes
++    want["KRABBY_HEX_USD_PATH"] = want["KRABBY_HEX_USD_PATH"].replace(".usda", ST["ST_USD_SUFFIX"] + ".usda")
++    assert os.path.isfile(want["KRABBY_HEX_USD_PATH"])
+ _bt_spec = importlib.util.spec_from_file_location("_check_band_table", str(HERE / "band_table.py"))
+ BT = importlib.util.module_from_spec(_bt_spec)
+ _bt_spec.loader.exec_module(BT)
+@@ -363,6 +369,9 @@
+ # P6b: SH's field, every env's tile pinned (the curriculum would move levels at each reset)
+ tg_cfg = env_cfg.scene.terrain.terrain_generator
+ env_cfg.parkours.base_parkour.freeze_terrain_levels = True
++if ST.get("ST_NOISE_OFF"):
++    for _v in tg_cfg.sub_terrains.values():
++        _v.noise_range = (0.0, 0.0)
+ assert tg_cfg.curriculum and not tg_cfg.random_difficulty and (tg_cfg.num_rows, tg_cfg.num_cols) == (N_ROWS, N_COLS), \
+     (tg_cfg.curriculum, tg_cfg.random_difficulty, tg_cfg.num_rows, tg_cfg.num_cols)
+ D_LO, D_HI = (float(x) for x in tg_cfg.difficulty_range)
+@@ -703,8 +712,20 @@
+ # here, so the xy is the start's). The ground is their mean: the table top sits table_in above it.
+ toe_xy = robot.data.body_pos_w[:, sc.foot_ids, :2].clone()
+ terr_toe = terrain_probe(toe_xy.reshape(-1, 2)).reshape(N, 6)
++if ST.get("ST_FLEG") == "footprint":      # the highest terrain under the footpad's 6 x 6 cm, not its centre ray
++    _q = robot.data.body_quat_w[:, sc.foot_ids]
++    _l = torch.linspace(-0.03, 0.03, 7, device=dev)
++    _a, _b = torch.meshgrid(_l, _l, indexing="ij")
++    _loc = torch.stack([_a.reshape(-1), _b.reshape(-1), torch.zeros(49, device=dev)], dim=-1)
++    _w = quat_apply(_q.reshape(-1, 1, 4).expand(-1, 49, -1).reshape(-1, 4), _loc.repeat(N * 6, 1)).reshape(N, 6, 49, 3)
++    terr_centre = terr_toe
++    terr_toe = terrain_probe((toe_xy[:, :, None, :] + _w[..., :2]).reshape(-1, 2)).reshape(N, 6, 49).max(dim=2).values
++    print("[ST] footprint max minus centre ray, in: p50", float(((terr_toe - terr_centre) / IN).median()), flush=True)
+ z_final = terr_toe.mean(dim=1)
+ f_leg = z_final[:, None] - terr_toe                       # + = this toe's terrain lower than the mean: it reaches further
++if ST.get("ST_FLEG", "").startswith("contact:"):   # each toe's true resting height, measured in another run of the same rows
++    f_leg = torch.tensor(np.load(ST["ST_FLEG"].split(":", 1)[1]), dtype=f_leg.dtype, device=dev)
++    assert f_leg.shape == (N, 6)
+ # the start: no toe inside the terrain (footpad centre and corners probed); the table is raised by what that needs and
+ # lowered onto the terrain below
+ _c = torch.tensor([[0.0, 0.0], [0.03, 0.03], [0.03, -0.03], [-0.03, 0.03], [-0.03, -0.03]], device=dev)
+@@ -757,7 +778,8 @@
+                                 dead_band_m=ds.POSTURE_DEAD_BAND_M if args.band_mm is None else args.band_mm / 1000.0)
+         servo_cfg = {"gain_per_m": servo.gain, "dead_band_m": servo.band}
+ teacher = ds.TeacherRule(N, dev, rule=args.teacher_rule,
+-                         **({} if args.pre_lift_cap == "on" else {"h_max_pre_lift_m": ds.TEACHER["h_max_m"]}))
++                         **({} if args.pre_lift_cap == "on" else {"h_max_pre_lift_m": ds.TEACHER["h_max_m"]}),
++                         **{k: float(ST[v]) for k, v in (("cl_gain", "ST_CL_GAIN"), ("h_ki_per_s", "ST_H_KI")) if v in ST})
+ # the from_start teacher (SLA08 slop PR): floor offsets net of each leg's drawn toe drop (privileged), and a height
+ # loop on the true body height, h_start plus the belly corners' mean gap gain (as G2 measures the rise)
+ toe_drop_m = slop.toe_in * IN if SLOP and slop.toe_in is not None else None
+@@ -791,7 +813,8 @@
+ ph_all = []
+ err_h_all, err_k_all = [], []
+ tr = {k: [] for k in ("t", "z", "roll", "pitch", "gap_mean", "h_lim", "duty_h", "duty_k", "rod_h", "rod_k", "tgt_h",
+-                      "tgt_k", "read_h", "read_k", "f_h", "f_k", "load_frac")}
++                      "tgt_k", "read_h", "read_k", "f_h", "f_k", "load_frac", "xy", "i_cl", "i_h", "yaw_q", "toe", "gap_c")}
++yaw_ids = [jn.index(f"{leg}_Body_Hip_RevoluteJoint") for leg in KIT.LEGS]
+ nan_seen = False
+ for kt in range(n_N + n_0):
+     t = kt * dt
+@@ -871,7 +894,9 @@
+                          ("gap_mean", gmin.mean(dim=1)), ("h_lim", h_lim), ("duty_h", dh), ("duty_k", dk),
+                          ("rod_h", term._hip_rod_len), ("rod_k", term._knee_rod_len), ("tgt_h", out["rod_h_tgt"]),
+                          ("tgt_k", out["rod_k_tgt"]), ("read_h", read_h), ("read_k", read_k), ("f_h", f_h),
+-                         ("f_k", f_k), ("load_frac", lf)):
++                         ("f_k", f_k), ("load_frac", lf), ("xy", robot.data.root_pos_w[:, :2] - spot),
++                         ("i_cl", teacher.i_cl), ("i_h", teacher.i_h), ("yaw_q", robot.data.joint_pos[:, yaw_ids]),
++                         ("toe", robot.data.body_pos_w[:, sc.foot_ids]), ("gap_c", gmin)):
+             tr[key].append(val.detach().float().cpu().numpy().copy())
+ z_final = robot.data.root_pos_w[:, 2].clone()
+ wall_s = time.time() - t_wall
+@@ -979,10 +1004,10 @@
+                                 "descent_clear_m": DESCENT_CLEAR_M, "descent_m_s": DESCENT_M_S,
+                                 "post_descent_s": POST_DESCENT_S, "lowered_mm_p50_max": [
+                                     round(1000 * float(descent.median()), 1), round(1000 * float(descent.max()), 1)]}},
+-       "pre_lift_cap": args.pre_lift_cap,
++       "pre_lift_cap": args.pre_lift_cap, "ST": ST,
+        "pass_numbers": GATES.PASS_NUMBERS}
+ (out_dir / "check.json").write_text(json.dumps(res, indent=1))
+-sel = sorted(set([i for i, r in enumerate(rows) if r["kind"] != "random"] + list(range(min(32, N)))))
++sel = sorted(set([i for i, r in enumerate(rows) if r["kind"] != "random"] + list(range(N))))
+ np.savez_compressed(out_dir / "trace.npz", env_ids=np.array(sel),
+                     **{k: (np.stack(v)[:, 0] if k == "t" else np.stack(v)[:, sel]) for k, v in tr.items()})
+ print("VERDICT", json.dumps(res["verdict"], indent=1), "wall", round(wall_s), flush=True)
