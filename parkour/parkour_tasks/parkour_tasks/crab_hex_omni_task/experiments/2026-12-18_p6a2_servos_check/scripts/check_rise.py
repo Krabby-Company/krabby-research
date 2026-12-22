@@ -188,6 +188,9 @@ ap.add_argument("--n-random", type=int, default=256)
 ap.add_argument("--kp", type=float, default=None, help="priv: kp (1/s); default duty_servo.PRIV_KP_PER_S")
 ap.add_argument("--cl-gain", type=float, default=None, help="the teacher's tilt gain per goal tick, a control run's; "
                 "default the rule's own (duty_servo: from_start 0.05, sn3 0.3)")
+ap.add_argument("--cl-kp", type=float, default=None, help="the teacher's proportional tilt term (m per m), a control "
+                "run's; default the rule's own (duty_servo: from_start 0.5, sn3 0). --cl-gain 0.1 --cl-kp 0 is the "
+                "teacher before P6b PR 2's fix")
 ap.add_argument("--gain", type=float, default=None, help="posture: duty per m; default duty_servo.POSTURE_GAIN_PER_M")
 ap.add_argument("--band-mm", type=float, default=None, help="posture: dead band; default POSTURE_DEAD_BAND_M")
 ap.add_argument("--sweep-gains", default="50,100,200,400")
@@ -770,7 +773,8 @@ else:
         servo_cfg = {"gain_per_m": servo.gain, "dead_band_m": servo.band}
 teacher = ds.TeacherRule(N, dev, rule=args.teacher_rule,
                          **({} if args.pre_lift_cap == "on" else {"h_max_pre_lift_m": ds.TEACHER["h_max_m"]}),
-                         **({} if args.cl_gain is None else {"cl_gain": args.cl_gain}))
+                         **({} if args.cl_gain is None else {"cl_gain": args.cl_gain}),
+                         **({} if args.cl_kp is None else {"cl_kp": args.cl_kp}))
 # the from_start teacher (SLA08 slop PR): floor offsets net of each leg's drawn toe drop (privileged), and a height
 # loop on the true body height, h_start plus the belly corners' mean gap gain (as G2 measures the rise)
 toe_drop_m = slop.toe_in * IN if SLOP and slop.toe_in is not None else None

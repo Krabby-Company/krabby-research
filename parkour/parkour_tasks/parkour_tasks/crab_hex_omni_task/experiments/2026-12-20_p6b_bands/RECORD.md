@@ -798,8 +798,9 @@ its hips creeps back more than the threshold at duty 0, right-only against left-
 
 That is seed 4242's draw, not a bias in the sim. A hip can creep if it is drawn to and holds under 650 N: 43 % of hips
 on either side over 200,000 robots, but 43 % of left and 40 % of right hips in this seed's 960. In its lifted robots the
-draw alone gives 30 right-only and 58 left-only. The other two seeds are even. An earlier version of this text gave 13
-and 18 without its threshold and didn't recount.
+draw alone gives 30 right-only and 58 left-only. Seed 4243's draw leans left too (32 right-only, 46 left-only), though its
+measured creep comes out even; seed 4244's is even (40 / 37). An earlier version of this text gave 13 and 18 without its
+threshold and didn't recount, and said both other seeds' draws were even.
 
 ### Part E: the teacher fix (the rock trace)
 
@@ -823,18 +824,26 @@ runs used this branch at `2f888e4c` and changed nothing in the repository.
   15 degree bar sees only robots with a large gap. In the PR's 5 s hold, two of the three rockers were still building
   up at power-off.
 
-**The options it tested.** Each changes the teacher only. Cells are seeds 4242 / 4243 / 4244, 5 s hold. A0 is Part D's
-own runs; B-D ran side by side in one 4800-env run a seed, with each option on its own copy of the 960 rows; E is
-option E in the PR's own layout. "Swing over 5 deg" and "corner rows" use the trace's measures. "Corner rows" counts
-the check's soft-band corner rows (every joint at 2.3 kN/m) that swing over 5 degrees or end on a table corner.
+**The options it tested.** Each changes the teacher only. Cells are seeds 4242 / 4243 / 4244, 5 s hold. A-D ran side
+by side in one 4800-env run a seed, with each option on its own copy of the 960 rows, so B-D compare with A, that run's
+own gain 0.1. The bigger batch moves a few landings by float noise. A0 is Part D's own runs and E is option E in the
+PR's own 960-env layout, whose landings match A0's, so E compares with A0. "Swing over 5 deg" and "corner rows" use the
+trace's measures. "Corner rows" counts the check's soft-band corner rows (every joint at 2.3 kN/m) that swing over 5
+degrees or end on a table corner.
 
 | option | falls | past 15 deg | swing over 5 deg | corner rows | what it costs |
 |---|---|---|---|---|---|
 | A0. gain 0.1 | 4 / 1 / 1 | 1 / 0 / 0 | 1 / 3 / 3 | 3 / 3 / 1 | in a 15 s hold 3 of 748 never settle |
+| A. gain 0.1, the 4800-env run | 3 / 1 / 0 | 0 / 0 / 0 | 1 / 3 / 3 | 2 / 3 / 0 | the control for B-D |
 | B. gain 0.05 | 3 / 1 / 1 | 0 / 0 / 0 | 1 / 0 / 2 | 2 / 1 / 0 | soft corner rows still rock; 206 sits about 1.5x under its threshold |
 | C. a rate term, Kd 0.2 s | 4 / 1 / 1 | 0 / 0 / 0 | 0 / 0 / 3 | 2 / 2 / 0 | the servo works 30x harder; low-damping corner rows dip 0.28-0.64 in into the table, and one falls; needs the gyro |
 | D. Kp 0.5 + Kd 0.2 s | 3 / 1 / 1 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | the largest margin (2x), with C's costs |
 | E. gain 0.05 + Kp 0.5 | 3 / 1 / 1 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | one new term; a 1.6x margin on the softest robot (206) |
+
+**The falls don't separate the options.** A0 and A, the same teacher, differ by two falls. Against A, B and D have one
+more fall (seed 4244), and so does E in the same run (the trace's report); C has two more. Against A0, E has one fewer:
+4242/32, the robot that rocked. An earlier version of this table set B-D against A0, which read as one fewer fall. What
+the options change is the swing and corner-row columns.
 
 **Nick's choice (12-21): E, "Apply the fix".** `TEACHER["cl_gain"]` goes to 0.05, and a new `cl_kp` of 0.5 adds
 `-0.5 e` to each leg's height target. `e` is the leg's hip-pivot tilt-induced height with the six legs' mean removed,
@@ -843,7 +852,9 @@ loop can move a leg up to 80 mm. It is on under the integral's conditions: the b
 is computed at every 50 Hz step from the current tilt, not only at the 0.109 s goal tick, and the same value goes into
 the now and next-tick heights. That is how the trace tested it. It lives in `TeacherRule` (`duty_servo.py`), so
 `heights()` carries it to both servos; the trace had put it in `check_rise.py`. The `sn3` rule keeps 0.3 and no
-proportional term, and `pilot_rise.py` passes `cl_kp=0`, so their past runs reproduce.
+proportional term, and `pilot_rise.py` passes `cl_kp=0`, so their past runs reproduce. `check_rise.py --cl-gain 0.1
+--cl-kp 0` runs the teacher as it was before the fix: on rigid seed 4244 it reproduces the gain 0.1 control below in
+every field of all 904 rows (`--cl-gain` alone kept the new term until the second look found it).
 
 **The acceptance check matched.** With the new defaults the PR's own three-seed runs reproduce the trace's option-E
 runs (`X_s4242/3/4`, made with the patch's per-slot switches) row for row. Every field of every one of the 960 rows is
@@ -894,12 +905,20 @@ robots grow to a 2.2-2.4 degree swing and settle.
 | seed 4242, the fix | 100 % | 5 / 256 | 6 | 0 | 160 / 160 |
 | seed 4243, the fix | 100 % | 3 / 256 | 1 | 0 | 160 / 160 |
 | **seed 4244, the fix** | 100 % | **12 / 256** | 7 | 0 | 160 / 160 |
-| Part A, seed 4242, gain 0.1 | 100 % | 4 / 256 | 4 | 0 | 159 / 160 |
+| seed 4242, gain 0.1 | 100 % | 5 / 256 | 6 | 0 | 160 / 160 |
+| seed 4243, gain 0.1 | 100 % | 2 / 256 | 2 | 0 | 160 / 160 |
+| seed 4244, gain 0.1 | 100 % | 9 / 256 | 6 | 0 | 159 / 160 |
 
-**Seed 4244 misses the rigid G3 bar (at most 9 of 256) with 12.** Eleven of the twelve leave a middle leg unloaded,
-and six of the twelve stay unloaded under 1 s (0.54-0.98 s). There is no rigid run at 0.1 on seeds 4243 or 4244, so these runs can't
-say whether the fix or the seed causes it. On seed 4242 the fix gives 5 against Part A's 4, and the trace's
-side-by-side run at seed 4242 gave 7 at 0.1 and 6 on the fix. Nothing was changed for it.
+The gain 0.1 rows are a control: this branch's code before the fix (`548f438a`), the same seeds and rows
+(`results/pr2_check_E_rigid_priv_gain0p1_s*.json`). An earlier version of this table compared with Part A, which ran
+before Part B's band changes.
+
+**Seed 4244 misses the rigid G3 bar (at most 9 of 256) with 12**, against 9 at 0.1, already at the bar. Eleven of the
+twelve leave a middle leg unloaded, and six of the twelve stay unloaded under 1 s (0.54-0.98 s). Against the control the
+fix keeps every robot that missed at 0.1 and adds four: 4243/206 (unloaded 2.48 s) and 4244/11, 112 and 212 (0.54, 1.46
+and 1.78 s). No rigid robot falls either way. Rigid legs are stiffer than any drawn robot, and with the fix no drawn
+robot misses G3, the stiffest band (16-25 kN/m) included. The trace's 4800-env run at seed 4242 gave 7 at 0.1 and 6 on
+the fix. Nothing was changed for it.
 
 **Posture + floors, seed 4242** (it gets the proportional term too; the trace didn't run it): G2 79.3 % (79.7 % at 0.1), G3 55 of 203 lifted robots (63),
 not six-loaded 66 (96), 22 falls with 2 past 15 degrees (29 and 4), 53 never lifted (53), corners 172 of 174 (169). It
