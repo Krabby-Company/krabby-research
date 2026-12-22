@@ -1,4 +1,4 @@
-"""P6a2 PR D: the table-rise check's pass numbers (``experiments/2026-12-18_p6a2_servos_check/scripts/check_gates.py``):
+"""P6a2 PR D: the table-rise check's verdict (``experiments/2026-12-18_p6a2_servos_check/scripts/check_gates.py``):
 sn3's numbers, with G3 counted after lift-off plus six legs loaded at the top (Nick 12-18, after PR #52's review), and
 G4's belly corners measured from the start (Nick 12-20, P6b PR 1). P6c PR 1: the robots that never lift, and Nick's bar."""
 from __future__ import annotations
@@ -24,9 +24,14 @@ def _env(i=0, **kw):
     return e
 
 
-def test_the_pass_numbers_are_sn3s():
-    assert (g.G2_IN, g.G2_SHARE, g.G3_S, g.G3_SHARE, g.UNLOADED_FRAC) == (1.0, 0.9, 0.5, 0.02, 0.05)
-    assert (g.G4_DEG, g.G4_GAP_IN, g.TILT_DEG, g.TOP_WINDOW_S) == (15.0, -0.5, 4.0, 1.0)
+def test_g2_needs_nine_random_draws_in_ten_within_an_inch_of_the_drawn_rise():
+    """Too short and too far both count, exactly 1 in is within, and a centre draw doesn't count either way."""
+    assert [_env(rise_err_in=x)["G2_ok"] for x in (-1.01, -1.0, 1.0, 1.01)] == [False, True, True, False]
+    centre = [_env(100, kind="centre", rise_err_in=-5.0)]
+    for bad, ok in ((10, True), (11, False)):
+        rand = [_env(i, rise_err_in=-1.01 if i < bad else -0.3) for i in range(100)]
+        g2 = g.verdict(rand, rand + centre, centre)["G2"]
+        assert (g2["share_within_1in"], g2["pass"]) == (1 - bad / 100, ok)
 
 
 def test_g3_counts_only_after_lift_off():

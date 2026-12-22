@@ -40,6 +40,7 @@ def test_model_definition_get_observation_dimensions():
         + history_dim
     )
     assert dims.obs_dim == expected_obs_dim
+    assert dims.history_dim == history_dim and dims.num_vision == 0
     assert dims.observation_joint_count == 12
     assert dims.num_scan_front == model.num_scan
     assert dims.num_side_scan == model.num_side_scan

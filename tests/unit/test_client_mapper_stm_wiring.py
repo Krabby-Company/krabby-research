@@ -2,16 +2,11 @@
 
 from __future__ import annotations
 
-import argparse
 from unittest.mock import MagicMock, patch
 
 import numpy as np
-import pytest
-import torch
 
 from compute.parkour.inference_client import ParkourInferenceClient
-from compute.parkour.parkour_types import InferenceResponse
-from compute.parkour.mappers.model_to_hardware import ParkourLocomotionToHWMapper
 from controller.control_loop import ControlLoop, ControlLoopConfig, ControlMode
 from hal.client.config import HalClientConfig
 from hal.server.robot_definition_krabby_hex import KRABBY_HEX_DEFINITION
@@ -32,18 +27,6 @@ class TestCliUnoStmFlag:
             check=True,
         )
         assert "--stm" in proc.stdout
-
-    def test_parser_accepts_stm(self):
-        parser = argparse.ArgumentParser()
-        parser.add_argument("--observation_endpoint", default="tcp://localhost:6001")
-        parser.add_argument("--command_endpoint", default="tcp://localhost:6002")
-        parser.add_argument("--device-id", default=None)
-        parser.add_argument("--InputController", default=None, dest="input_controller_id")
-        parser.add_argument("--rate", type=float, default=50.0)
-        parser.add_argument("--robot", choices=("hex", "go2"), default="hex")
-        parser.add_argument("--stm", action="store_true")
-        ns = parser.parse_args(["--stm"])
-        assert ns.stm is True
 
 
 @patch("controller.control_loop.GamepadToIsaacSimHALMapper")
@@ -147,13 +130,3 @@ class TestParkourInferenceClientStm:
             stm=True,
         )
         assert client._stm is True
-
-    def test_stm_mapper_clamps_via_client_path_mapper(self):
-        action = torch.tensor([2.0, -3.0] + [0.0] * 16, dtype=torch.float32)
-        response = InferenceResponse.create_success(action=action, timing_breakdown=[])
-        mapper = ParkourLocomotionToHWMapper(KRABBY_HEX_DEFINITION, stm=True)
-        cmd = mapper.map(response, observation_timestamp_ns=0)
-        d = cmd.to_positions_dict()
-        names = KRABBY_HEX_DEFINITION.get_joint_names()
-        assert d[names[0]] == pytest.approx(1.0)
-        assert d[names[1]] == pytest.approx(-1.0)

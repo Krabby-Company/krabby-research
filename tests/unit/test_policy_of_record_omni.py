@@ -334,6 +334,8 @@ def test_record_manifest_and_files_are_consistent():
     # every record file is still present at its sha (kept in place); only the README is the live record's, not this one's
     problems = tool.check(m)
     assert problems == [f"{(POLICY / 'README.md').relative_to(REPO)}: stale (bundle_policy.py --sync)"], problems
+    assert len(m["stages"]) == 11 and [s["dir"] for s in m["stages"] if not tool.is_bundled(s)] == [STUDENT]
+    assert len(tool.kept_files(m)) == 18 and m["stand_network"]["dir"] == STAND_DIR and m["current"] == C1
 
 
 def test_record_stage_order_and_chain():
@@ -1392,16 +1394,6 @@ def test_record_c1_source_is_the_bundled_file_and_a_fine_tune_of_tdr():
     if src is None:
         pytest.skip(f"c1 source run file not on this machine (raw run dirs are untracked): {c1['source']}")
     assert tool.sha256_of(src) == c1["sha256"]
-
-
-def test_record_bundle_policy_check_is_clean():
-    """The record view passes the tool's file check (every file present at its sha, no stray checkpoint) apart from
-    the README, which renders the live record; its shape is the record's --check line."""
-    tool = _tool()
-    m = _rec()
-    assert tool.check(m) == [f"{(POLICY / 'README.md').relative_to(REPO)}: stale (bundle_policy.py --sync)"]
-    assert len(m["stages"]) == 11 and [s["dir"] for s in m["stages"] if not tool.is_bundled(s)] == [STUDENT]
-    assert len(tool.kept_files(m)) == 18 and m["stand_network"]["dir"] == STAND_DIR and m["current"] == C1
 
 
 # ------------------------------------------------------------------------------ superseded heads (kept / left)

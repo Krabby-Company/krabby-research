@@ -1,5 +1,5 @@
 """P6a2 PR D: the table-rise check's pass numbers and verdict, apart from Isaac (``check_rise.py`` and
-``check_table.py`` load it; ``tests/unit/test_p6a2_check_gates.py`` pins it).
+``check_table.py`` load it; ``tests/unit/test_p6a2_check_gates.py`` tests the verdict).
 
 sn3's numbers (Nick 12-18: kept), with G3 as Nick set it on 12-18 after PR #52's review:
 
