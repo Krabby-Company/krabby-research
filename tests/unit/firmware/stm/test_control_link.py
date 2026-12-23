@@ -460,6 +460,7 @@ def close_log(log) -> None:
 def test_a_stop_is_read_while_last_press_reads_the_logs(tmp_path):
     os.mkdir(tmp_path / "000001-older")
     os.mkfifo(tmp_path / "000001-older" / "events.jsonl")  # opening it blocks until something writes
+    os.mkdir(tmp_path / "000000-never-opened")  # no events.jsonl
     log = press_log(tmp_path)
     owner = FakeOwner()
     commanders = Commanders(owner, run_log=log)
@@ -468,8 +469,8 @@ def test_a_stop_is_read_while_last_press_reads_the_logs(tmp_path):
         slow, _ = handle(commanders, tool, msgs.cmd("last_press", "c1", leg=2))  # none in this log: it reads on
         assert handle(commanders, tool, msgs.cmd("stop", "c2"))[0][0]["ok"]
         assert [call[0] for call in owner.calls] == ["stop"] and slow == []
-        with open(tmp_path / "000001-older" / "events.jsonl", "w"):
-            pass
+        with open(tmp_path / "000001-older" / "events.jsonl", "w") as older:
+            older.write('{"kind": "routine_start", "name": "press", "ar')  # torn: the power went
         deadline = time.monotonic() + 5.0
         while not slow and time.monotonic() < deadline:
             time.sleep(0.005)

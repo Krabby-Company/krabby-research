@@ -1377,7 +1377,8 @@ class Press(Home):
       with the VREF as it is, so the joint stays masked to the sticks.
     - **At the end** the VREF goes back, and the board's limits go on again if they were on. The home
       is kept.
-    - **A release** needs no home and leaves the limits off.
+    - **A release** needs no home and leaves the limits off. The hip's pot doesn't stop it: it is the
+      only way out for a loaded leg.
 
     ``backed_off`` in the result is what the tool and the next press go by, so it holds at every tick:
     false from before the push first drives until the count has shown the 150, then true. A release,
@@ -1439,7 +1440,7 @@ class Press(Home):
                 raise _Refused(f"the last press of leg {self.leg} ended {age:.1f} s ago: wait {PRESS_REST_S:g} s between them")
             if self._result["home"] is None:
                 raise _Refused(f"the knee ({self.key}) isn't homed this boot: run home {self.leg} first")
-        self._check_hip()
+            self._check_hip()
 
     # -- the legs --
 

@@ -1552,6 +1552,8 @@ def press_lines(results: Sequence[Mapping[str, Any]], scale: Any) -> list[str]:
         row = "not measured" if push is None else _pushed_text(push, scale)
         if push is not None and push.get("end_class") == "switch":
             row += ", END SWITCH"
+        if push is not None and push.get("cut_short"):  # its current is the start's, not a settled one
+            row += ", CUT SHORT"
         off = f"backed off {back['counts']} counts" if back else "no back-off"
         lines.append(f"  {result.get('vref_mv'):>4} mV  {row}, {off}{'' if result.get('backed_off') else ': LOADED'}")
     return lines
@@ -1628,6 +1630,8 @@ def cmd_press_ladder(link: Link, leg: int, ask: Ask = input) -> int:
         ):
             why = f"you said no to the {what}"
             break
+        if _can_push(link, leg) is None:  # again: the log may have gone down in the wait or the question
+            return 1
         good, result = _run_press(link, leg, {"vref_mv": vref_mv}, f"press {key}, {what}")
         if result.get("pushed"):
             results.append(result)

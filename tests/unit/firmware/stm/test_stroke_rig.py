@@ -1376,12 +1376,13 @@ def test_what_a_press_refuses_to_start_with(press_plant):
     ):
         with pytest.raises(ValueError, match=why):
             Press(bad)
-    for homed, pot, release, why in ((None, 178, False, "isn't homed"), (END, 9, False, "pot"), (END, 251, False, "pot"), (END, 251, True, "pot")):
+    for homed, pot, why in ((None, 178, "isn't homed"), (END, 9, "pot"), (END, 251, "pot")):
         b = press_plant(last=homed)
         b.joints[2].params = hip(pot)
-        end = push(b, 400, release=release)
+        end = push(b, 400)
         assert end["planned"] and not end["result"]["ok"] and why in end["result"]["reason"]
         assert b.ctx.requests == [] and b.joints[3].x == 0.95 and not end["result"]["changed"]
+        assert push(b, 400, release=True)["result"]["backed_off"] is True, "a release is the only way out"
 
 
 @pytest.mark.parametrize("vref_mv, limits_on", [(400, 1), (3000, 1), (3000, 0)])
@@ -1523,6 +1524,9 @@ def test_a_second_push_waits_and_never_follows_a_loaded_one(press_plant):
     data = b.request("last_press", leg=1)["data"]
     assert data["push"]["vref_mv"] == 2000 and data["push"]["backed_off"] is False
     assert b.request("last_press", leg=2)["data"] == {"push": None, "age_s": None}
+    b.also = lambda knee: setattr(knee, "x", 1.0)  # the release doesn't move it: still loaded
+    assert let_go(b) == 1 and b.request("last_press", leg=1)["data"]["push"]["backed_off"] is False
+    b.also = lambda knee: None
     assert let_go(b) == 0 and last(b)["args"]["vref_mv"] == 2000
     assert b.request("last_press", leg=1)["data"]["push"]["backed_off"] is True
     assert push(b, 700)["result"]["ok"]
@@ -1626,6 +1630,7 @@ def test_how_the_ladder_ends(press_plant, monkeypatch, capsys, make, setup, code
         before = b.runs[n - 1]["result"]["push"]
         assert f"{before['current_ma']} mA" in prompt and f"{before['past_home']:+d} counts" in prompt and "mm" in prompt
     assert ("LOADED" in out.err) is (last(b)["result"]["backed_off"] is False)
+    assert ("CUT SHORT" in out.out) is (make == give(120))
 
 
 @pytest.mark.parametrize("no_at, vrefs, code", [(0, [], 1), (1, [], 1), (2, ALL[:3], 0), (3, ALL[:4], 0)])
@@ -1655,6 +1660,20 @@ def test_with_no_readable_log_nothing_is_pushed_or_released(press_plant, knee_pl
     if log != "empty":  # no push in the logs is fine for a ladder
         assert ladder(b, lambda p: asked.append(p) or "y") == 1
     assert asked == [] and len(b.runs) == runs and "not started" in capsys.readouterr().err
+
+
+def test_the_ladder_stops_when_the_log_goes_down_while_it_asks(press_plant, capsys):
+    b = press_plant()
+    asked: list[str] = []
+
+    def ask(prompt: str) -> str:
+        asked.append(prompt)
+        if len(asked) == 3:
+            b.log._go_down("events cap reached")
+        return "y"
+
+    assert ladder(b, ask) == 1
+    assert step_vrefs(b) == ALL[:3] and "no push" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("stopped, answers, says", [
