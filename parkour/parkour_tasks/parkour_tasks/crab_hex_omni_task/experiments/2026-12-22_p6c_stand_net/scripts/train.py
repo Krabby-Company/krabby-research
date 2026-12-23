@@ -39,7 +39,7 @@ KEEP, BUFFER_ROWS, WEIGHT_MAX = 0.25, 1_500_000, 20.0
 HELD_OUT = 0.1                          # of each round's robots: never trained on, their loss logged
 LR, BATCH, STEPS = 3e-4, 8192, 1000     # a round's learning steps; the rate falls on a cosine over the whole run
 #: the label's servo: a gentler gain than the teacher's 35/s, and sums that unwind (RECORD.md, PR 2)
-LABEL = ("--kp", "20", "--unwind-s", "2")
+LABEL = ("--kp", "20", "--unwind-s", "4")
 #: the position-holding controller's numbers on seed 4245 (the plan's): a score beats it on all three
 REFERENCE = {"lifted_within_1in": 202, "falls": 19, "unloaded": 42}
 

@@ -363,6 +363,8 @@ on bodies tilted 0.2-0.4 deg at the median). The legs' own share is 1.1 mm.
 4 s drives well and misses the last line by 0.6 points (resampling the robots, 43-48 %). In the 31 random robots with a
 trace the drop is smaller: 55 % of the hip labels and 71 % of the knees' at 4 s, from 84 % and 95 %.
 
+**Nick's call (12-23): repeat the pilot at 4 s despite the narrow miss.** Same rounds, seeds, learning settings and rule.
+
 ### Checks
 
 - **Nothing old moved.** The teacher on seed 4242 (`--slop --repeats 4`): all 960 rows equal PR 1's, entry by entry. Again with the label's fix in the code and off.
