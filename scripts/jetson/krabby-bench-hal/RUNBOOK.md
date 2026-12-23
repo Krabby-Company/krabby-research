@@ -590,9 +590,11 @@ either, and motor power stays off throughout.
   needs a restart to pick it up.
 - **The mount file is read only when the HAL starts.** After every `imu_level` command, restart the
   HAL. Until then `control_tool status` still shows the old mount, and nothing says so.
-- **Motor power and the boards:** keep the teleop page closed, so the HAL sends the boards nothing while
-  motor power is off. Don't switch motor power while the HAL is up: that latched `FAULT_LATCHED` on the
-  bench. Before the next test that drives, stop the HAL, switch motor power on, then start the HAL.
+- **Motor power and the boards:** keep the teleop page closed, and don't switch motor power while the HAL
+  is up: that latched `FAULT_LATCHED` on the bench. Every HAL stop still sends one all-zero `SET_DUTY`,
+  which may latch a board whose motor power is off, so count the boards as latched after these sittings.
+  Before the next test that drives: stop the HAL, switch motor power on, reset or power-cycle each
+  board, then start the HAL. Restarting the HAL doesn't clear a latch.
 - Commands on the Orin run in the HAL's checkout, with its venv and the calibration path:
   ```bash
   cd ~/krabby-hal/krabby-research
