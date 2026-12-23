@@ -112,8 +112,22 @@ Reboot and confirm the `/dev/krabby-tof-*` symlinks return without replugging.
 2. **Serial** — Record `ID_SERIAL_SHORT` / `ATTRS{serial}` for
    `/etc/krabby/sen0581.json` (if00 only).
 3. **Optional stream check** — open the unit’s `…-if00-port0` by-id path at 115200,
-   send `AT+ISP=1`, `AT+BINN=1`, `AT+UNIT=1`, `AT+FPS=19`, `AT+DISP=3`, then read
+   send `AT+ISP=1`, `AT+BINN=1`, `AT+UNIT=0`, `AT+FPS=19`, `AT+DISP=3`, then read
    bytes. Default mux is LCD-only (`DISP=1`); USB frames need `DISP=2` or `3`.
+   `UNIT=0` sends `5.1 * sqrt(mm)` per pixel and reaches about 2.5 m; `UNIT=1` sends
+   millimeters and stops at 254 mm.
+4. **Distance check** — point it at a flat wall, square on, at a taped distance:
+
+   ```bash
+   python -m hal.server.jetson.sen0581_read /dev/krabby-tof-belly-right --seconds 10 --out wall-0.60m.npz
+   ```
+
+   It prints the distance in the middle (and how many of its pixels that rests on)
+   and in the corners, the share of pixels with a reading, the frame rate and the
+   longest gap over the whole reading, and saves the frames. The two
+   distances agree if the sensor reports straight-out distance; along the ray, the
+   corners read about 30% farther. Stop the HAL first: it holds the same serial
+   port, and two readers each get half the bytes.
 
 ---
 
