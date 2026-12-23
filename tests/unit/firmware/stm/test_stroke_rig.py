@@ -17,7 +17,6 @@ that back; ``test_rehearsal_on_the_rig`` commissions them from the tool instead,
 from __future__ import annotations
 
 import contextlib
-import gc
 import json
 import os
 import shutil
@@ -71,29 +70,24 @@ def hal(
 ) -> Iterator[Any]:
     """The bench behind the HAL's commanders and control socket, released to teleop, with
     the routine ceiling at 1.0 (the bench unit's; None is the code's default); ``b.path`` is the
-    socket. The garbage is collected and frozen first (``test_commission_rig.hal`` says why)."""
-    gc.collect()
-    gc.freeze()
-    try:
-        with bench(
-            tmp_path, "one", allowed=("commission", "stroke", "zero_hold"), routine_cap=routine_cap,
-            calibration=doc() if calibration is None else calibration,
-        ) as b:
-            commanders = Commanders(b.owner, robot_state=lambda: robot_state(b.sdk), run_log=b.log).start()
-            folder = tempfile.mkdtemp(prefix="krs-")  # a socket path must be short
-            server = ControlSocket(os.path.join(folder, "c.sock"), commanders).start()
-            b.path = server.path
-            for joint, params in {1: SLA08, 2: YH8, **(models or {})}.items():
-                b.rig.boards.set_joint(1, joint - 1, params, x=x)
-            b.release_and_override()
-            try:
-                yield b
-            finally:
-                server.close()
-                commanders.close()
-                shutil.rmtree(folder, ignore_errors=True)
-    finally:
-        gc.unfreeze()
+    socket."""
+    with bench(
+        tmp_path, "one", allowed=("commission", "stroke", "zero_hold"), routine_cap=routine_cap,
+        calibration=doc() if calibration is None else calibration,
+    ) as b:
+        commanders = Commanders(b.owner, robot_state=lambda: robot_state(b.sdk), run_log=b.log).start()
+        folder = tempfile.mkdtemp(prefix="krs-")  # a socket path must be short
+        server = ControlSocket(os.path.join(folder, "c.sock"), commanders).start()
+        b.path = server.path
+        for joint, params in {1: SLA08, 2: YH8, **(models or {})}.items():
+            b.rig.boards.set_joint(1, joint - 1, params, x=x)
+        b.release_and_override()
+        try:
+            yield b
+        finally:
+            server.close()
+            commanders.close()
+            shutil.rmtree(folder, ignore_errors=True)
 
 
 def with_tool(b, fn) -> Any:

@@ -19,6 +19,7 @@ Pulse sets each driven joint's VREF before it drives (A2).
 from __future__ import annotations
 
 import contextlib
+import gc
 import json
 import os
 import threading
@@ -213,6 +214,22 @@ def log_events(log_dir: Path, kind: str) -> list[dict[str, Any]]:
 
 
 @contextlib.contextmanager
+def frozen_garbage() -> Iterator[None]:
+    """Run a full garbage collection and freeze what it leaves out of later ones.
+
+    In a full run the test process holds some 300k objects by this file, and an automatic full
+    collection during a routine stopped every thread for 65 ms on a desktop, more on CI's
+    runners: long enough for the owner to find the rig's board silent past its 150 ms stale
+    window and end the routine (``board 1 stale``). The HAL's own process holds far fewer."""
+    gc.collect()
+    gc.freeze()
+    try:
+        yield
+    finally:
+        gc.unfreeze()
+
+
+@contextlib.contextmanager
 def bench(
     tmp_path: Path,
     layout: str = "one",
@@ -236,7 +253,7 @@ def bench(
         calibration = calfile.CalibrationStore(str(path))
     elif calibration is None:
         calibration = calfile.CalibrationStore(None)
-    with in_process_rig(layout) as rig:
+    with frozen_garbage(), in_process_rig(layout) as rig:
         cap = Capture(rig, exclude=[FOREIGN])
         log = run_log if run_log is not None else open_run_log(tmp_path, argv=["b4a-rig"], floor_bytes=0)
         channels = tuple(name for name, _ in rig.boards.layout.buses)
