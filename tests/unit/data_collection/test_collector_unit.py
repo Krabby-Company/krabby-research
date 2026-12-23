@@ -337,8 +337,10 @@ def test_camera_report_tells_a_live_camera_from_a_missing_a_stuck_and_a_paused_o
         out.mkdir()
         run = _StandRun(out, min_free_fraction=0.0)
         run.play(run.flag.touch, *(_depth_obs(row, depth, frame) for row, frame in rows), run.flag.unlink)
-        ok, line = camera_report([p for p in out.iterdir() if p.is_dir()])["belly_left_tof"]
-        assert (ok, line.split(":")[0]) == {
+        report = camera_report([p for p in out.iterdir() if p.is_dir()])
+        assert report["belly_right_tof"] == (False, "NOT THERE: no rows")  # never opened
+        ok, line = report["belly_left_tof"]
+        assert (ok, line.split(":")[0].split(",")[0]) == {
             "live": (True, "there"),
             "missing": (False, "NOT THERE in 4 rows"),
             "stuck": (False, "NOT THERE in 1 rows"),

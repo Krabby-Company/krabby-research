@@ -728,12 +728,13 @@ HAL, and records only while a file named `RECORD` exists in its folder.
 
 **Once per Orin.** Deploy as in sections 2 to 4: the lock changed, so 2d builds a new venv, and the
 check changed, so 3.4 runs `install.sh` (`install.sh robot-orin` on the robot's Orin). An Orin with
-the old check refuses the new line, and the HAL doesn't start. Then Nick adds one line to
-`/etc/krabby/krabby-bench-hal.local.env` (6a; on the robot's Orin with krabigail's path) and restarts
-the HAL:
+the old check refuses the new line, and the HAL doesn't start. Then Nick adds one line to the end of
+the local env file, which keeps the lines it has (6a's command would replace them), and restarts the
+HAL. On the robot's Orin the path is `/home/krabigail/krabby-hal/recordings`:
 
-```
-KRABBY_RECORD_DIR=/home/nicks-bench-orin/krabby-hal/recordings
+```bash
+echo 'KRABBY_RECORD_DIR=/home/nicks-bench-orin/krabby-hal/recordings' | sudo tee -a /etc/krabby/krabby-bench-hal.local.env
+cat /etc/krabby/krabby-bench-hal.local.env        # the old lines, then the new one on a line of its own
 ```
 
 The HAL then logs `HalDataCollector thread started`. If it logs `The data collector could not start`
@@ -758,15 +759,19 @@ rm $R/RECORD             # stops and closes the recording
   cd ~/krabby-hal/krabby-research
   PYTHONDONTWRITEBYTECODE=1 ~/krabby-hal/venv/bin/python -m data_collection.tools.camera_times $(ls -dt $R/krabby_* | head -n 1)
   ```
-  Four lines, one per camera, each `there`. A missing line counts as `NOT THERE`. The ZED (`front_rgbd`)
+  Four lines, one per camera, each `there`. The ZED (`front_rgbd`)
   not there: no stand. A side camera not there: tell Nick, who decides.
   Then make `RECORD` again, and check that the folder grows (`du -sh $R`, twice).
-- **After a stand,** give the same command every folder of that recording.
+- **After a stand,** give the same command every folder of that recording, not the 5-second one: a
+  folder's name ends in the date and time it was started, so take those from the moment `RECORD` was
+  made for the stand (`ls $R`). `NOT THERE` says when it began. A camera that was there 5 seconds before
+  lift-off and dropped out later doesn't disqualify the stand. A `GAP` is written down as a dropout.
 - The frame times are wall time: the Orin's clock must be synced first (7b's `NTPSynchronized`).
 
 **Copy** to the desktop, then check before deleting anything on the Orin:
 
 ```bash
+mkdir -p ~/krabby/stand-recordings        # for the robot's Orin: robot-orin for bench-orin, both places
 rsync -a --info=progress2 bench-orin:krabby-hal/recordings/ ~/krabby/stand-recordings/bench-orin/
 rsync -an --checksum --itemize-changes bench-orin:krabby-hal/recordings/ ~/krabby/stand-recordings/bench-orin/   # prints nothing when the copy is complete
 ```

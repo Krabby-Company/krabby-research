@@ -105,8 +105,10 @@ def test_the_record_dir_setting_starts_the_stand_recorder_and_without_it_nothing
     started = MagicMock(return_value=(MagicMock(), MagicMock()))
     monkeypatch.setattr(collector, "start_collector_thread", started)
     args = Namespace(data_collector_output_dir=None, data_collector_config=None)
-    for unset in ("", " "):
-        monkeypatch.setenv(runtime.RECORD_ENV, unset)
+    for unset in (None, "", " "):
+        monkeypatch.delenv(runtime.RECORD_ENV, raising=False)
+        if unset is not None:
+            monkeypatch.setenv(runtime.RECORD_ENV, unset)
         assert runtime.start_data_collector(args, "inproc://obs", "inproc://cmd", None) == (None, None)
     started.assert_not_called()
     monkeypatch.setenv(runtime.RECORD_ENV, str(tmp_path))
