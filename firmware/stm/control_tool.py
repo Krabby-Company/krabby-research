@@ -13,6 +13,8 @@
         [--to-count C | --minus-only] [--expect-counts N] [--limit S]
     python -m firmware.stm.control_tool [--host ALIAS | --local] stroke LEG JOINT --seek --ref-run N [--limit S]
     python -m firmware.stm.control_tool [--host ALIAS | --local] home LEG [--stroke] [--vref MV] [--limit S]
+    python -m firmware.stm.control_tool [--host ALIAS | --local] press LEG --ladder | --release
+    python -m firmware.stm.control_tool [--host ALIAS] record full --vref MV
     python -m firmware.stm.control_tool [--host ALIAS] record type sla08|yh8 [--run N --mid-run M
         --stroke-mm MM --rod-minus MM --rod-plus MM --rod-mid MM] [--seek-run K]
     python -m firmware.stm.control_tool [--host ALIAS] record unit LABEL --run N --rod-minus MM --rod-plus MM
@@ -77,6 +79,17 @@ enough and the toe clear, every time. It says whether the knee is homed and whet
 limits are on, and at which counts. ``--stroke`` also measures the knee's travel, which goes into
 its calibration record on a second yes; ``--vref`` is for speed only and sets no home. ``status``
 and ``watch`` show each knee's count and home.
+
+``press`` (P3b) is the knee's current test. ``--ladder`` runs one push of the ``press`` routine per
+VREF in ``PRESS_LADDER_MV``, at least 15 s apart, asking before each above 1000 mV, and prints the
+table so far after each. It stops at the motor's own stall (a current under 5% above the last
+step's, twice), at the actuator's end switch, on a no, and when a run ends any way but as planned.
+The actuator holds a push's load with the power off, so an end without the back-off is said plainly:
+the leg counts as LOADED, and ``--release`` (the back-off alone, at that push's VREF) is the way
+out. That VREF comes from the HAL's run logs (``last_press``), so a HAL restart doesn't lose it, and
+the ladder doesn't start, or go on, while they can't be read. Nor does it start on a HAL that caps a
+routine's duty under the 1.0 a push needs. ``record full`` writes the pair picked
+from the table to the calibration file, and nothing to a board.
 
 Exit codes: 0 success; 1 a refusal, a lost link, or a routine that ended other than by its
 planned end; 2 a usage error.
@@ -1144,9 +1157,9 @@ def _log_dir(watch: RoutineWatch) -> Any:
     return None
 
 
-def _say_confirmed(link: Link) -> None:
-    """After a stroke that ended other than by plan: the newest confirmed-off once it isn't
-    pending (or after CONFIRMED_WAIT_S)."""
+def _say_confirmed(link: Link) -> dict[str, Any]:
+    """After a routine that ended other than by plan: the newest confirmed-off once it isn't
+    pending (or after CONFIRMED_WAIT_S). The core's status it was read from."""
     deadline, seq, core = time.monotonic() + CONFIRMED_WAIT_S, 0, {}
     while time.monotonic() < deadline:
         got = link.wait_state(seq, max(0.0, deadline - time.monotonic()))
@@ -1157,6 +1170,23 @@ def _say_confirmed(link: Link) -> None:
         if (core.get("confirmed_off") or {}).get("state") != "pending":
             break
     _say(f"confirmed off: {_confirmed_text(core)}; latch: {_latch_text(core)}")
+    return core
+
+
+def _say_sticks(label: str, key: str, core: Mapping[str, Any]) -> None:
+    """Whether the sticks can move joint *key* once released: what the HAL's own mask says. Only a
+    confirmed-off status counts: before that the mask can predate the board's last STATUS, and it
+    lists no joint of a board that isn't heard."""
+    masked = (core.get("calibration") or {}).get("masked")
+    if (core.get("confirmed_off") or {}).get("state") != "confirmed" or masked is None:
+        _say(f"{label}: what the sticks may do once released isn't known: status says, once it reads confirmed off", err=True)
+    elif key in masked:
+        why = masked[key]
+        if why.startswith("DAC code"):
+            why += ". Its VREF wasn't put back: a run of it that ends normally does that, or a board reboot"
+        _say(f"{label}: it stays masked to the sticks: {why}", err=True)
+    else:
+        _say(f"{label}: once released, the sticks can move it", err=True)
 
 
 def _calibration_doc(link: Link) -> dict[str, Any] | str:
@@ -1390,15 +1420,19 @@ def home_lines(last: Mapping[str, Any], log_dir: Any = None) -> list[str]:
     return lines
 
 
+def _leg_is_clear(ask: Ask, leg: int) -> bool:
+    return _ask_choice(
+        ask, f"Leg {leg}: is the belly at least 34 in above the floor, and the toe clear through the whole stroke? [y/n] ", _YES
+    )
+
+
 def cmd_home(
     link: Link, leg: int, stroke: bool = False, vref_mv: int | None = None, limit_s: float = HOME_LIMIT_S, ask: Ask = input
 ) -> int:
     """P3b: home one knee, on the operator's yes that its leg is clear; after a good ``--stroke``,
     write the travel to its record on another."""
     key = f"{leg}.3"
-    if not _ask_choice(
-        ask, f"Leg {leg}: is the belly at least 34 in above the floor, and the toe clear through the whole stroke? [y/n] ", _YES
-    ):
+    if not _leg_is_clear(ask, leg):
         _say(f"home {key}: not started")
         return 1
     args: dict[str, Any] = {"leg": leg}
@@ -1413,21 +1447,13 @@ def cmd_home(
     if last is not None:
         _say("\n".join(home_lines(last, _log_dir(watch))))
     if code is not None:
-        _say_confirmed(link)
+        core = _say_confirmed(link)
         if last is not None and not last.get("planned"):
             if not result.get("changed"):
                 _say(f"home {key}: ended latched before it changed anything", err=True)
                 return code
             _say(f"home {key}: ended latched; the knee is NOT homed; its board limits: {result.get('limits_reason')}", err=True)
-            vref, saved = result.get("vref_mv"), result.get("saved_vref_mv")
-            if result.get("put_back") != "OK" and vref != saved:
-                _say(
-                    f"home {key}: its VREF ({_fmt(vref)} mV) wasn't put back to the saved {_fmt(saved)} mV: while they differ "
-                    "the joint stays masked to the sticks, until a home or a stroke of it ends normally or the board reboots",
-                    err=True,
-                )
-            else:  # commissioning saves the seek VREF when the file has one, so this is the usual case
-                _say(f"home {key}: once released, the sticks can move it", err=True)
+            _say_sticks(f"home {key}", key, core)
         return code
     if not result.get("ok"):
         limits = result.get("limits_reason")
@@ -1470,6 +1496,228 @@ def _record_travel(link: Link, ask: Ask, key: str, last: Mapping[str, Any]) -> i
     record = {k: result.get(k) for k in ("travel", "vref_mv", "duty")} | {"run": last.get("run")}
     ack = link.request("calibration_record", timeout=CAL_WRITE_ACK_S, section="joints", key=key, record={"curl_stroke": record})
     return report_ack(f"record the travel of {key}", ack)
+
+
+# --- the knee's current test (P3b) ------------------------------------------------------------
+
+PRESS_LADDER_MV = (400, 700, 1000, 1350, 1700, 2000, 2350, 2700, 3000)
+PRESS_VREF_MAX_MV = 3000  # routines.PRESS_VREF_MAX_MV: the ceiling Nick set for the knee
+PRESS_ASK_ABOVE_MV = 1000  # every push above this needs its own yes
+PRESS_REST_S = 15.0  # routines.PRESS_REST_S
+PRESS_REST_MARGIN_S = 0.5  # past it, so the routine never finds it a moment short
+PRESS_RISE = 0.05  # a push drawing less than this much above the last step's didn't rise
+PRESS_LIMIT_S = 60.0  # routines.Press.max_limit_s
+LAST_PRESS_ACK_S = 30.0  # the HAL reads its run logs, back to the last push
+RESULT_RUNS = 64  # bus_owner.HISTORY_RUNS
+
+
+def _last_press(link: Link, leg: int) -> dict[str, Any] | str:
+    """The leg's last push as the HAL's run logs have it (``control_msgs``), or why it can't say."""
+    ack = link.request("last_press", timeout=LAST_PRESS_ACK_S, leg=leg)
+    if ack is None or not ack.get("ok"):
+        return str((ack or {}).get("reason") or "no answer from the HAL")
+    return ack["data"]
+
+
+def _say_loaded(leg: int, why: str) -> None:
+    _say(
+        f"press {leg}.3: {why}: leg {leg} counts as LOADED, even with the power off. Nobody touches it.\n"
+        f"  The way out: control_tool release, if the HAL is Stopped, then press {leg} --release. A latched board fault needs a "
+        "board reset first; the release then needs no home.",
+        err=True,
+    )
+
+
+def _wait(seconds: float) -> None:
+    if seconds > 0:
+        _say(f"waiting {seconds:.0f} s, so the pushes are at least {PRESS_REST_S:g} s apart")
+        time.sleep(seconds)
+
+
+def _pushed_text(push: Mapping[str, Any], scale: Any) -> str:
+    """A push's current, its spread and how far past the home the leg went, in counts and mm."""
+    past = push.get("past_home")
+    mm = f" ({past / scale:+.1f} mm)" if scale and past is not None else ""
+    return (
+        f"{_fmt(push.get('current_ma'))} mA ({_fmt(push.get('low_ma'))} to {_fmt(push.get('high_ma'))}), "
+        f"{'-' if past is None else format(past, '+d')} counts{mm} past home"
+    )
+
+
+def press_lines(results: Sequence[Mapping[str, Any]], scale: Any) -> list[str]:
+    """The ladder's table: a row for each run that pushed, or tried to back off."""
+    lines = ["  VREF     current (spread), past home, back-off"]
+    for result in results:
+        push, back = result.get("push"), result.get("back_off")
+        row = "not measured" if push is None else _pushed_text(push, scale)
+        if push is not None and push.get("end_class") == "switch":
+            row += ", END SWITCH"
+        if push is not None and push.get("cut_short"):  # its current is the start's, not a settled one
+            row += ", CUT SHORT"
+        off = f"backed off {back['counts']} counts" if back else "no back-off"
+        lines.append(f"  {result.get('vref_mv'):>4} mV  {row}, {off}{'' if result.get('backed_off') else ': LOADED'}")
+    return lines
+
+
+def _run_press(link: Link, leg: int, args: dict[str, Any], label: str) -> tuple[bool, dict[str, Any]]:
+    """One ``press`` run: whether it ended as planned and ok, and its result. Any other end says what
+    it left: the board's limits, the sticks, and whether the leg counts as loaded."""
+    watch = CommissionWatch()
+    code, last = run_routine(link, "press", {"leg": leg, **args}, PRESS_LIMIT_S, label, watch)
+    result = (last or {}).get("result") or {}
+    if last is not None:
+        _say(f"{label}: run {last.get('run')}: {result.get('reason')}. Run log: {_log_dir(watch) or '<run log dir>'}")
+    if code is None and result.get("ok"):
+        return True, result
+    core = {} if code is None else _say_confirmed(link)
+    if last is None:  # refused at the start, or its end wasn't seen: the run log says which
+        found = _last_press(link, leg)
+        if isinstance(found, str):
+            _say_loaded(leg, f"whether its last push was backed off isn't known ({found})")
+        elif found["push"] and not found["push"]["backed_off"]:
+            _say_loaded(leg, "its last push wasn't backed off")
+        return False, result
+    if code is not None:
+        _say_sticks(label, f"{leg}.3", core)
+    if result.get("changed") and result.get("limits_reason"):
+        _say(f"{label}: its board limits: {result['limits_reason']} (a home turns them on again)", err=True)
+    if result.get("backed_off", False) is False:
+        _say_loaded(leg, "this run didn't show it backed off")
+    return False, result
+
+
+def _can_push(link: Link, leg: int) -> float | None:
+    """When the leg may be pushed again (monotonic), or None after saying why it may not be: its last
+    push wasn't backed off, or the HAL can't read its logs, so a release would have no VREF."""
+    found = _last_press(link, leg)
+    if isinstance(found, str):
+        _say(
+            f"press {leg}.3: no push: the HAL can't say how this leg's last push ended ({found}). Without its run log, "
+            "a push that ended loaded couldn't be released", err=True,
+        )
+        return None
+    if found["push"] and not found["push"]["backed_off"]:
+        _say_loaded(leg, f"its last push ({found['push']['vref_mv']} mV, run {found['push']['run']} in {found['push']['log']}) wasn't backed off")
+        return None
+    age = found["age_s"]
+    return time.monotonic() + (0.0 if age is None else PRESS_REST_S + PRESS_REST_MARGIN_S - age)
+
+
+def cmd_press_ladder(link: Link, leg: int, ask: Ask = input) -> int:
+    """P3b: push the homed knee against its stop at rising VREFs, one run each, until the table shows
+    what limits it (the module docstring says when it ends)."""
+    key = f"{leg}.3"
+    ready_at = _can_push(link, leg)
+    if ready_at is None or (state := _first_state(link)) is None:
+        return 1
+    cap = (state.get("core") or {}).get("routine_cap")
+    if cap != 1.0:  # the HAL would cut each push's duty to it, and a weak push reads as the motor's own stall
+        _say(f"press {key}: not started: the HAL caps a routine's duty at {cap}, and a push needs 1.0 (--stm-routine-max-duty)", err=True)
+        return 1
+    if not _leg_is_clear(ask, leg) or not _ask_choice(ask, f"Is nobody beside leg {leg}, and will nobody be until the ladder ends? [y/n] ", _YES):
+        _say(f"press {key}: not started")
+        return 1
+    doc = _calibration_doc(link)
+    scale = (((doc.get("types") or {}).get("yh8") or {}) if isinstance(doc, dict) else {}).get("counts_per_mm")
+    results: list[dict[str, Any]] = []
+    step, repeat, last_ma, why = 0, False, None, None
+    while why is None:
+        vref_mv = PRESS_LADDER_MV[step]
+        what = f"push at {vref_mv} mV{', again' if repeat else ''}"
+        _wait(ready_at - time.monotonic())
+        if vref_mv > PRESS_ASK_ABOVE_MV and not _ask_choice(
+            ask, f"The last push: {_pushed_text(results[-1]['push'], scale)}. Next, a {what}: go on? [y/n] ", _YES
+        ):
+            why = f"you said no to the {what}"
+            break
+        if _can_push(link, leg) is None:  # again: the log may have gone down in the wait or the question
+            return 1
+        good, result = _run_press(link, leg, {"vref_mv": vref_mv}, f"press {key}, {what}")
+        if result.get("pushed"):
+            results.append(result)
+            _say("\n".join(press_lines(results, scale)))
+        if not good:
+            _say(f"press {key}: the ladder ended early: the {what} didn't end as planned", err=True)
+            return 1
+        push = result["push"]
+        if push["end_class"] == "switch":
+            why = f"the actuator's own end switch cut the {what} ({push['current_ma']} mA)"
+        elif last_ma is not None and push["current_ma"] < (1 + PRESS_RISE) * last_ma:
+            if repeat:
+                why = f"the motor's own stall: twice at {vref_mv} mV its current was under {PRESS_RISE:.0%} above the last step's {last_ma} mA"
+            else:
+                repeat = True
+                _say(f"{push['current_ma']} mA is under {PRESS_RISE:.0%} above the last step's {last_ma} mA: the same step once more")
+        else:
+            last_ma, repeat, step = push["current_ma"], False, step + 1
+            if step == len(PRESS_LADDER_MV):
+                why = f"it ran to {vref_mv} mV"
+        if why is None and (ready_at := _can_push(link, leg)) is None:
+            return 1
+    _say(f"press {key}: the ladder ended: {why}. The knee is backed off. record full --vref MV writes the pair you pick")
+    return 0
+
+
+def cmd_press_release(link: Link, leg: int, ask: Ask = input) -> int:
+    """P3b: back a loaded knee off, at the VREF of the push that loaded it, from the HAL's run logs."""
+    label = f"press {leg}.3 --release"
+    found = _last_press(link, leg)
+    if isinstance(found, str):
+        _say(f"{label}: not started: the HAL can't read the last push's VREF from its run logs ({found})", err=True)
+        return 1
+    push = found["push"]
+    if push is None:
+        _say(f"{label}: not started: the run logs hold no push of leg {leg}, so there is no VREF to use", err=True)
+        return 1
+    _say(
+        f"leg {leg}'s last push was at {push['vref_mv']} mV (run {push['run']} in {push['log']}), and "
+        f"{'was' if push['backed_off'] else 'was NOT'} backed off since"
+    )
+    if not _ask_choice(ask, f"Back leg {leg}'s knee off 150 counts at {push['vref_mv']} mV and duty 1.0, with nobody beside the leg? [y/n] ", _YES):
+        _say(f"{label}: not started")
+        if not push["backed_off"]:
+            _say_loaded(leg, "its last push wasn't backed off")
+        return 1
+    good, _result = _run_press(link, leg, {"vref_mv": push["vref_mv"], "release": True}, label)
+    if not good:
+        return 1
+    _say(f"{label}: the leg is backed off. Its board limits are OFF: run home {leg} next")
+    return 0
+
+
+def cmd_record_full(link: Link, vref_mv: int, ask: Ask = input) -> int:
+    """The pair the robot will stand with, picked from the ladder's table: written to the calibration
+    file's ``types.yh8`` beside the seek pair, with the push it came from. No board is told."""
+    state = _first_state(link)
+    if state is None:
+        return 1
+    newest = ((state.get("core") or {}).get("last_routine") or {}).get("run") or 0
+    push = None
+    for top in range(newest, max(0, newest - RESULT_RUNS), -msgs.MAX_RESULT_RUNS):
+        ack = link.request("routine_results", runs=[r for r in range(top, top - msgs.MAX_RESULT_RUNS, -1) if r > 0])
+        if ack is None or not ack.get("ok"):
+            return report_ack("record full", ack)
+        for last in reversed(ack["data"]["results"]):  # oldest first
+            result = last.get("result") or {}
+            if (last.get("name") == "press" and last.get("planned") and result.get("ok")
+                    and not result.get("release") and result.get("vref_mv") == vref_mv):
+                push = {"run": last["run"], "joint": result["joint"], **result["push"]}
+                break
+        if push is not None:
+            break
+    if push is None:
+        _say(
+            f"record full: none of the HAL's last {RESULT_RUNS} results is a push at {vref_mv} mV that ended ok "
+            "(a HAL restart forgets them)", err=True,
+        )
+        return 1
+    doc = _calibration_doc(link)
+    if isinstance(doc, str):
+        _say(f"record full: {doc}", err=True)
+        return 1
+    record = {k: v for k, v in ((doc.get("types") or {}).get("yh8") or {}).items() if k not in ("date", "commit", "run_log")}
+    record.update(full_vref_mv=vref_mv, full_duty=1.0, full=push)
+    return _write_record(link, ask, "types", "yh8", record)
 
 
 def _positive(name: str, value: Any) -> float:
@@ -1829,9 +2077,19 @@ def build_parser() -> argparse.ArgumentParser:
                       help=f"for speed only, at this VREF, mV (at most {STROKE_VREF_MAX_MV}): sets no home, records no travel")
     home.add_argument("--limit", type=float, metavar="S", default=HOME_LIMIT_S,
                       help=f"the time limit, s (default {HOME_LIMIT_S:g}, at most {HOME_MAX_LIMIT_S:g})")
+    press = commands.add_parser("press", help="the knee's current test: push against its stop at rising VREFs, or back it off (P3b)")
+    _add_common(press, sub=True)
+    press.add_argument("leg", type=int, choices=range(1, 7), metavar="LEG")
+    which = press.add_mutually_exclusive_group(required=True)
+    which.add_argument("--ladder", action="store_true",
+                       help=f"one push each at {', '.join(map(str, PRESS_LADDER_MV))} mV, asking before each above {PRESS_ASK_ABOVE_MV}")
+    which.add_argument("--release", action="store_true", help="only back off, at the last push's VREF: for a leg left loaded")
     record = commands.add_parser("record", help="write a type's scale and seek pair, or an SLA08's ends, after your yes")
     _add_common(record, sub=True)
     record_commands = record.add_subparsers(dest="record_command", required=True, metavar="WHAT")
+    full = record_commands.add_parser("full", help="the knee's full pair, from a push of the ladder (P3b): the file only, no board")
+    _add_common(full, sub=True)
+    full.add_argument("--vref", type=int, metavar="MV", required=True, help=f"the push's VREF, mV (1 to {PRESS_VREF_MAX_MV}); the duty is 1.0")
     rtype = record_commands.add_parser("type", help="a type's scale (two ways, within 2%%) and seek pair")
     _add_common(rtype, sub=True)
     rtype.add_argument("actuator", choices=sorted(COMMISSION_TYPES), metavar="TYPE")
@@ -1897,6 +2155,10 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
             parser.error(f"--limit must be in (0, {HOME_MAX_LIMIT_S:g}] s, got {args.limit!r}")
         if not args.host and not args.local:
             parser.error("home needs --host ALIAS (through ssh, whose link the HAL watches) or --local")
+    if args.command == "press" and not args.host and not args.local:
+        parser.error("press needs --host ALIAS (through ssh, whose link the HAL watches) or --local")
+    if args.command == "record" and args.record_command == "full" and not 1 <= args.vref <= PRESS_VREF_MAX_MV:
+        parser.error(f"--vref must be 1..{PRESS_VREF_MAX_MV} mV, got {args.vref}")
     if args.command == "run":
         if not (math.isfinite(args.duration) and args.duration > 0):
             parser.error(f"--duration must be a finite number of seconds above 0, got {args.duration!r}")
@@ -1936,7 +2198,7 @@ def main(argv: Sequence[str] | None = None, ask: Ask = input) -> int:
     args = parse_args(argv)
     if args.command == "relay":
         return relay(socket_path_for(args))
-    if args.command in ("run", "commission", "stroke", "home") and args.local:
+    if args.command in ("run", "commission", "stroke", "home", "press") and args.local:
         _say("local: no link watch, ends at its time limit")
     link = connect(args)
     if link is None:
@@ -1963,7 +2225,11 @@ def main(argv: Sequence[str] | None = None, ask: Ask = input) -> int:
             )
         if args.command == "home":
             return cmd_home(link, args.leg, args.stroke, args.vref, args.limit, ask)
+        if args.command == "press":
+            return (cmd_press_ladder if args.ladder else cmd_press_release)(link, args.leg, ask)
         if args.command == "record":
+            if args.record_command == "full":
+                return cmd_record_full(link, args.vref, ask)
             if args.record_command == "unit":
                 return cmd_record_unit(link, args.label, args.run, args.rod_minus, args.rod_plus, ask)
             return cmd_record_type(

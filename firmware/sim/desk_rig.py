@@ -116,6 +116,11 @@ class JointModelParams:
     - ``low_end`` / ``high_end`` (``"switch"`` or ``"mechanical"``): a switch end cuts the motor
       (position holds, current falls to the floor); a mechanical end holds the current at the
       VREF limit. Driving away from an end is free running again.
+    - Three things a hard push into a mechanical + end can show (P3b), all off by default.
+      ``stop_give_counts_per_a``: how far past the end the stop gives, in counts for each amp the
+      motor pushes with. ``stall_ma``: the most the motor draws held still, whatever the VREF
+      allows. ``screw_holds``: the push's load stays after the motor stops, so driving away needs
+      at least the current it was pushed with.
     - ``drive_sign``: -1 for a motor wired so + duty retracts. ``pot_sign`` / ``hall_sign``: -1
       for a sensor that falls as the joint extends (M2's hall count is negated in board pins).
     """
@@ -135,6 +140,9 @@ class JointModelParams:
     drive_sign: int = 1
     pot_sign: int = 1
     hall_sign: int = 1
+    stop_give_counts_per_a: float = 0.0
+    stall_ma: int | None = None
+    screw_holds: bool = False
 
     def __post_init__(self) -> None:
         for name in ("low_end", "high_end"):
@@ -171,8 +179,9 @@ class JointModel:
         # An injected jam (``RigBoards.jam``): the joint can't pass this x either way, and held
         # against it draws the VREF limit, as at a mechanical end.
         self.jam_x: float | None = None
+        self.held_ma = 0.0  # what a push left in the screw (``screw_holds``): 0 once it is let go
         self.jam_from = 0  # the sign of the drive that brought it to the jam (0: not at it)
-        self.state = "idle"  # idle, free, below_no_load, jammed, or the end it is held at: switch, mechanical
+        self.state = "idle"  # idle, free, below_no_load, jammed, held (by the screw), or the end it is held at: switch, mechanical
         self._current_ma = self.params.floor_ma
 
     def speed(self, duty: float) -> float:
@@ -185,7 +194,8 @@ class JointModel:
         return p.vmax_stroke_s * scaled * (1.0 if duty > 0 else -1.0) * p.drive_sign
 
     def limit_ma(self, vref_mv: float) -> float:
-        return max(0.0, float(vref_mv)) * self.params.ma_per_vref_mv
+        limit = max(0.0, float(vref_mv)) * self.params.ma_per_vref_mv
+        return limit if self.params.stall_ma is None else min(limit, float(self.params.stall_ma))
 
     def step(self, duty: float, dt: float, vref_mv: float = VREF_MV_MAX) -> None:
         p = self.params
@@ -204,13 +214,21 @@ class JointModel:
             self.state, self._current_ma = "switch", p.floor_ma  # the switch cut the motor
         elif end == "mechanical":
             self.state, self._current_ma = "mechanical", limit
+            if v > 0:
+                gives = p.stop_give_counts_per_a * limit / 1000.0 / p.counts_per_stroke
+                self.x = max(self.x, min(1.0 + gives, self.x + v * max(0.0, dt)))
+                if p.screw_holds:
+                    self.held_ma = max(self.held_ma, limit)
+        elif v < 0 and limit < self.held_ma:
+            self.state, self._current_ma = "held", limit
         elif limit < p.no_load_ma:
             self.state, self._current_ma = "below_no_load", limit
         elif self._jammed(v, max(0.0, dt)):
             self.x = self.jam_x  # driven into the jam: held there at the VREF limit
             self.state, self._current_ma = "jammed", limit
         else:
-            self.x = min(1.0, max(0.0, self.x + v * max(0.0, dt)))
+            self.x = min(max(1.0, self.x), max(0.0, self.x + v * max(0.0, dt)))  # past 1.0: a stop that gave
+            self.held_ma = 0.0
             # Running, it draws at least its no-load current.
             self.state, self._current_ma = "free", min(max(float(p.no_load_ma), free_ma), limit)
 
@@ -229,7 +247,7 @@ class JointModel:
     @property
     def stalled(self) -> bool:
         """Held at an end or below the no-load current while driven."""
-        return self.state in ("switch", "mechanical", "below_no_load", "jammed")
+        return self.state in ("switch", "mechanical", "below_no_load", "jammed", "held")
 
     @property
     def pot(self) -> int:
