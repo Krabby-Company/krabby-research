@@ -1,0 +1,96 @@
+{
+ "what": "PR 2's label checks, 2026-12-23, seed 4245: the label's gain 20/s and sums that unwind over T s. Full power: the share of the lifted robots' hold samples (trace.npz, 0.1 s) whose rod error is past the one that asks for the duty cap, at the bands' centre motor numbers.",
+ "before_35_per_s_never_unwinds": {
+  "network_round_20": {
+   "hip": {
+    "share_at_full_power": 0.861,
+    "random_robots_only": 0.84,
+    "rod_error_p50_mm": 12.0
+   },
+   "knee": {
+    "share_at_full_power": 0.886,
+    "random_robots_only": 0.951,
+    "rod_error_p50_mm": 5.6
+   },
+   "height off p50 mm": 8.3
+  }
+ },
+ "T_2_s": {
+  "teacher_true_rods": {
+   "lifted_within_1in": 243,
+   "never_lifted": 9,
+   "falls": 1,
+   "past_15deg": 0,
+   "median_height_miss_in": -0.477,
+   "height_miss_p5_in": -0.9,
+   "height_miss_p95_in": -0.29,
+   "reversals_per_s_mean": 1.1,
+   "random_robots_swinging_over_5deg": 0,
+   "unloaded": 0
+  },
+  "teacher_delayed_rods": {
+   "lifted_within_1in": 243,
+   "never_lifted": 7,
+   "falls": 6,
+   "past_15deg": 0,
+   "median_height_miss_in": 0.248,
+   "height_miss_p5_in": -0.45,
+   "height_miss_p95_in": 0.88,
+   "reversals_per_s_mean": 5.7,
+   "random_robots_swinging_over_5deg": 1,
+   "unloaded": 9
+  },
+  "network_round_20": {
+   "hip": {
+    "share_at_full_power": 0.102,
+    "random_robots_only": 0.333,
+    "rod_error_p50_mm": 2.9
+   },
+   "knee": {
+    "share_at_full_power": 0.399,
+    "random_robots_only": 0.618,
+    "rod_error_p50_mm": 1.6
+   },
+   "height off p50 mm": 8.3
+  }
+ },
+ "T_4_s": {
+  "teacher_true_rods": {
+   "lifted_within_1in": 248,
+   "never_lifted": 8,
+   "falls": 1,
+   "past_15deg": 0,
+   "median_height_miss_in": -0.237,
+   "height_miss_p5_in": -0.47,
+   "height_miss_p95_in": -0.14,
+   "reversals_per_s_mean": 1.1,
+   "random_robots_swinging_over_5deg": 0,
+   "unloaded": 0
+  },
+  "teacher_delayed_rods": {
+   "lifted_within_1in": 250,
+   "never_lifted": 6,
+   "falls": 6,
+   "past_15deg": 0,
+   "median_height_miss_in": 0.143,
+   "height_miss_p5_in": -0.21,
+   "height_miss_p95_in": 0.45,
+   "reversals_per_s_mean": 5.7,
+   "random_robots_swinging_over_5deg": 1,
+   "unloaded": 7
+  },
+  "network_round_20": {
+   "hip": {
+    "share_at_full_power": 0.302,
+    "random_robots_only": 0.553,
+    "rod_error_p50_mm": 4.6
+   },
+   "knee": {
+    "share_at_full_power": 0.456,
+    "random_robots_only": 0.709,
+    "rod_error_p50_mm": 1.8
+   },
+   "height off p50 mm": 8.3
+  }
+ }
+}

@@ -336,9 +336,36 @@ recordings, the same network, 480 robots it never saw, one seed a fit):
 **It was still improving:** 616 of 960 within 1 in at round 7, 744 at round 20. Whether 150 rounds would pass isn't
 known, and the hunting grew over the same rounds.
 
+### The labels, fixed (Nick 12-23: "Fix and repeat")
+
+**The fault is in both of the teacher's running sums, height and tilt.** Split over the legs, the round-20 label's rod error
+in the hold is mostly the height sum (hips 13.9 mm rms, where the true height error is worth 3.0) and the tilt sum (5.8 mm,
+on bodies tilted 0.2-0.4 deg at the median). The legs' own share is 1.1 mm.
+
+**The fix, in the label only** (`duty_servo.TeacherRule`'s `unwind_s`, `check_rise.py --unwind-s T --kp 20`):
+- Each goal tick both sums give back 0.109 s / T of the gap between the targets and the rods. Rods that follow leave them
+  alone; rods that don't hold the height request at 0.5 T times the true error. A leg's own gap stays.
+- The label's gain is 20/s. The teacher's defaults don't change.
+
+**The rule, fixed before the runs** (the plan's), and what came out, seed 4245 (`results/label_checks.json`):
+
+| who drives | must hold | T = 2 s | T = 4 s | today's teacher, 35/s |
+|---|---|---|---|---|
+| teacher, true rods: within 1 in | at least 245 | **243, missed** | 248 | 250 |
+| falls; past 15 deg; unloaded | at most 3; 0; at most 9 | 1; 0; 0 | 1; 0; 0 | 1; 0; 0 |
+| median height miss | within 0.25 in | **-0.48 in, missed** | -0.24 in | 0.00 in |
+| teacher, delayed rods: within 1 in | at least 248 | **243, missed** | 250 | 253 |
+| falls; unloaded; reversals a second | at most 9; 23; 12.2 | 6; 9; 5.7 | 6; 7; 5.7 | 9; 23; 18.3 |
+| the first pilot's round-20 network: hip labels at full power | at most 43 % | 10 % | 30 % | 86 % |
+| knee labels at full power | at most 45 % | 40 % | **45.6 %, missed** | 89 % |
+
+**Neither passes, so nothing was trained on it.** 2 s stops low: a request that small stalls against the robot's weight.
+4 s drives well and misses the last line by 0.6 points (resampling the robots, 43-48 %). In the 31 random robots with a
+trace the drop is smaller: 55 % of the hip labels and 71 % of the knees' at 4 s, from 84 % and 95 %.
+
 ### Checks
 
-- **Nothing old moved.** The teacher on seed 4242 (`--slop --repeats 4`): all 960 rows equal PR 1's, entry by entry.
+- **Nothing old moved.** The teacher on seed 4242 (`--slop --repeats 4`): all 960 rows equal PR 1's, entry by entry. Again with the label's fix in the code and off.
 - **Rows are aligned.** Two rounds were replayed and stored rows matched back to their robot and tick: the same rods,
   phase and label, no row from after a hold, and no robot both trained on and held out. Rows that matched two ticks are
   one robot whose observation didn't change between them: of 108 such pairs in one round, 83 follow a missed tick with no
