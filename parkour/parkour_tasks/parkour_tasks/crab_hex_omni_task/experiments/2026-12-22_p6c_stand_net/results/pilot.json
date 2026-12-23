@@ -1,0 +1,269 @@
+{
+ "what": "P6c PR 2's pilot: 20 rounds from process seed 100000, scored on seed 4245 at rounds 10 and 20",
+ "rule": "round 20 on seed 4245: more than 202 of 256 lifted and within 1 in, fewer than 19 falls, fewer than 42 unloaded legs",
+ "met": false,
+ "scores": {
+  "round_10": {
+   "random": {
+    "n": 256,
+    "lifted_within_1in": 181,
+    "never_lifted": 6,
+    "unloaded": 10,
+    "never_touched": 0,
+    "pass": false
+   },
+   "falls_960": 2,
+   "falls_by_kind": {
+    "random": 2,
+    "corner": 0,
+    "centre": 0,
+    "mount": 0
+   },
+   "past_15deg": 1,
+   "reversals_per_s": {
+    "mean": 85.925,
+    "median": 84.5
+   },
+   "dead_zone_robots": {
+    "n": 17,
+    "lifted_within_1in": 8,
+    "never_lifted": 1,
+    "falls": 0,
+    "unloaded": 0
+   },
+   "height_error_in_lifted": {
+    "mean": 0.093526,
+    "sd": 0.96599,
+    "abs_p50": 0.5956,
+    "abs_p90": 1.6302,
+    "over_1in_high": 38,
+    "over_1in_low": 31
+   },
+   "hip_reading_error_mm_median": 5.6562,
+   "knee_reading_error_mm_median": 0.1994,
+   "traced": {
+    "what": "32 random robots and every corner, centre and mount row; those that lifted",
+    "n": 734,
+    "rod_from_teacher_target_mm_median": {
+     "hip": 8.1647,
+     "knee": 5.4805
+    },
+    "height_correction_rebuilt": {
+     "median_mm_at_hold_end": 18.375,
+     "at_a_clamp": 18,
+     "over_50mm_and_away_from_the_commanded_height": 31,
+     "check_median_diff_mm_from_logged_at_run_end": 1.8381
+    },
+    "random_n": 31,
+    "random_height_error_correlation_with_hold_end": {
+     "5": 0.69144,
+     "9": 0.83835,
+     "13": 0.82375,
+     "15": 0.94725
+    }
+   }
+  },
+  "round_20": {
+   "random": {
+    "n": 256,
+    "lifted_within_1in": 199,
+    "never_lifted": 3,
+    "unloaded": 6,
+    "never_touched": 0,
+    "pass": false
+   },
+   "falls_960": 1,
+   "falls_by_kind": {
+    "random": 1,
+    "corner": 0,
+    "centre": 0,
+    "mount": 0
+   },
+   "past_15deg": 0,
+   "reversals_per_s": {
+    "mean": 102.33,
+    "median": 106.0
+   },
+   "dead_zone_robots": {
+    "n": 17,
+    "lifted_within_1in": 13,
+    "never_lifted": 1,
+    "falls": 0,
+    "unloaded": 0
+   },
+   "height_error_in_lifted": {
+    "mean": 0.035315,
+    "sd": 0.8202,
+    "abs_p50": 0.48981,
+    "abs_p90": 1.3373,
+    "over_1in_high": 26,
+    "over_1in_low": 28
+   },
+   "hip_reading_error_mm_median": 5.5503,
+   "knee_reading_error_mm_median": 0.19684,
+   "traced": {
+    "what": "32 random robots and every corner, centre and mount row; those that lifted",
+    "n": 735,
+    "rod_from_teacher_target_mm_median": {
+     "hip": 10.541,
+     "knee": 4.9249
+    },
+    "height_correction_rebuilt": {
+     "median_mm_at_hold_end": 52.63,
+     "at_a_clamp": 13,
+     "over_50mm_and_away_from_the_commanded_height": 16,
+     "check_median_diff_mm_from_logged_at_run_end": 1.414
+    },
+    "random_n": 31,
+    "random_height_error_correlation_with_hold_end": {
+     "5": 0.6772,
+     "9": 0.82602,
+     "13": 0.80491,
+     "15": 0.8029
+    }
+   }
+  },
+  "position_holding_controller": {
+   "random": {
+    "n": 256,
+    "lifted_within_1in": 202,
+    "never_lifted": 52,
+    "unloaded": 43,
+    "never_touched": 0,
+    "pass": false
+   },
+   "falls_960": 19,
+   "falls_by_kind": {
+    "random": 18,
+    "corner": 1,
+    "centre": 0,
+    "mount": 0
+   },
+   "past_15deg": 2,
+   "reversals_per_s": {
+    "mean": 0.82059,
+    "median": 0.0
+   },
+   "dead_zone_robots": {
+    "n": 17,
+    "lifted_within_1in": 16,
+    "never_lifted": 0,
+    "falls": 6,
+    "unloaded": 5
+   },
+   "height_error_in_lifted": {
+    "mean": -0.043558,
+    "sd": 0.34342,
+    "abs_p50": 0.074016,
+    "abs_p90": 0.2244,
+    "over_1in_high": 0,
+    "over_1in_low": 2
+   },
+   "hip_reading_error_mm_median": 5.9225,
+   "knee_reading_error_mm_median": 0.20929,
+   "traced": {
+    "what": "32 random robots and every corner, centre and mount row; those that lifted",
+    "n": 726,
+    "rod_from_teacher_target_mm_median": {
+     "hip": 2.6498,
+     "knee": 1.9443
+    },
+    "height_correction_rebuilt": {
+     "median_mm_at_hold_end": 6.7813,
+     "at_a_clamp": 0,
+     "over_50mm_and_away_from_the_commanded_height": 14,
+     "check_median_diff_mm_from_logged_at_run_end": 0.92921
+    },
+    "random_n": 27,
+    "random_height_error_correlation_with_hold_end": {
+     "5": -0.039408,
+     "9": 0.50977,
+     "13": 0.64284,
+     "15": 0.60745
+    }
+   }
+  },
+  "teacher_true_rods": {
+   "random": {
+    "n": 256,
+    "lifted_within_1in": 250,
+    "never_lifted": 6,
+    "unloaded": 0,
+    "never_touched": 0,
+    "pass": true
+   },
+   "falls_960": 1,
+   "falls_by_kind": {
+    "random": 1,
+    "corner": 0,
+    "centre": 0,
+    "mount": 0
+   },
+   "past_15deg": 0,
+   "reversals_per_s": {
+    "mean": 3.4632,
+    "median": 0.0
+   },
+   "dead_zone_robots": {
+    "n": 17,
+    "lifted_within_1in": 16,
+    "never_lifted": 1,
+    "falls": 0,
+    "unloaded": 0
+   },
+   "height_error_in_lifted": {
+    "mean": 0.0058771,
+    "sd": 0.013151,
+    "abs_p50": 0.0048568,
+    "abs_p90": 0.020902,
+    "over_1in_high": 0,
+    "over_1in_low": 0
+   },
+   "hip_reading_error_mm_median": 5.6416,
+   "knee_reading_error_mm_median": 0.19095
+  },
+  "teacher_delayed_rods": {
+   "random": {
+    "n": 256,
+    "lifted_within_1in": 253,
+    "never_lifted": 3,
+    "unloaded": 23,
+    "never_touched": 0,
+    "pass": false
+   },
+   "falls_960": 9,
+   "falls_by_kind": {
+    "random": 9,
+    "corner": 0,
+    "centre": 0,
+    "mount": 0
+   },
+   "past_15deg": 0,
+   "reversals_per_s": {
+    "mean": 18.301,
+    "median": 17.2
+   },
+   "dead_zone_robots": {
+    "n": 17,
+    "lifted_within_1in": 17,
+    "never_lifted": 0,
+    "falls": 1,
+    "unloaded": 0
+   },
+   "height_error_in_lifted": {
+    "mean": 0.00046572,
+    "sd": 0.052071,
+    "abs_p50": 0.014778,
+    "abs_p90": 0.043553,
+    "over_1in_high": 0,
+    "over_1in_low": 0
+   },
+   "hip_reading_error_mm_median": 5.7692,
+   "knee_reading_error_mm_median": 0.20979
+  }
+ },
+ "peak_main_memory_gb": {
+  "pilot": 32.394,
+  "smoke": 32.195
+ }
+}
