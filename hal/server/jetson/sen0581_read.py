@@ -27,19 +27,23 @@ def _median_m(pixels: np.ndarray) -> float:
     return float(np.median(valid)) if valid.size else float("nan")
 
 
-def summarize(depth: np.ndarray, frame_time_ns: np.ndarray) -> dict[str, float]:
-    """Distances (m), share of pixels with a reading, and timing of ``(N, H, W)`` frames, N >= 2."""
+def summarize(depth: np.ndarray, frame_time_ns: np.ndarray, start_ns: int, end_ns: int) -> dict[str, float]:
+    """Distances (m), shares of pixels with a reading, and timing of the frames read from start to end.
+
+    A camera that is silent at either end of the reading shows in the rate and the longest gap.
+    """
     h, w = depth.shape[1:]
     top, left = (h - PATCH) // 2, (w - PATCH) // 2
     rows = np.r_[0:PATCH, h - PATCH : h]
     cols = np.r_[0:PATCH, w - PATCH : w]
-    gaps_s = np.diff(frame_time_ns) * 1e-9
+    middle = depth[:, top : top + PATCH, left : left + PATCH]
     return {
-        "middle_m": _median_m(depth[:, top : top + PATCH, left : left + PATCH]),
+        "middle_m": _median_m(middle),
+        "middle_share": float(np.mean(middle > 0.0)),
         "corners_m": _median_m(depth[:, rows][:, :, cols]),
         "reading_share": float(np.mean(depth > 0.0)),
-        "frames_per_s": float(1.0 / gaps_s.mean()),
-        "longest_gap_s": float(gaps_s.max()),
+        "frames_per_s": len(frame_time_ns) / ((end_ns - start_ns) * 1e-9),
+        "longest_gap_s": float(np.diff(np.r_[start_ns, frame_time_ns, end_ns]).max() * 1e-9),
     }
 
 
@@ -73,16 +77,18 @@ def main() -> int:
         (SEN0581_WIDTH, SEN0581_HEIGHT), "", 19, sen0581_device=args.device
     )
     try:
+        start_ns = time.time_ns()
         depth, times = read_frames(camera, args.seconds)
+        end_ns = time.time_ns()
     finally:
         camera.close()
     if args.out:
         np.savez_compressed(args.out, depth_m=depth, frame_time_ns=times)
-    if len(times) < 2:
-        print(f"only {len(times)} frame(s) in {args.seconds:g} s: is the HAL still running?")
+    if len(times) == 0:
+        print(f"no frames in {args.seconds:g} s: is the HAL still running?")
         return 1
-    s = summarize(depth, times)
-    print(f"middle   {s['middle_m']:.3f} m")
+    s = summarize(depth, times, start_ns, end_ns)
+    print(f"middle   {s['middle_m']:.3f} m, from {s['middle_share']:.0%} of its pixels")
     print(f"corners  {s['corners_m']:.3f} m")
     print(f"readings {s['reading_share']:.0%} of pixels")
     print(f"frames   {len(times)}, {s['frames_per_s']:.1f} a second, longest gap {s['longest_gap_s']:.2f} s")

@@ -92,7 +92,7 @@ class _FakeSensor:
 
     def __init__(self, mm: np.ndarray) -> None:
         self.mm = mm
-        self.unit = 0
+        self.unit = 1  # as the driver before P6d1 left it
         self.frames_left = 0
 
     def write(self, data: bytes) -> None:
@@ -145,9 +145,12 @@ def test_summary_of_a_wall() -> None:
         for cols in (slice(0, 10), slice(-10, None)):
             depth[:, rows, cols] = 0.8
     depth[:, 20:40, :] = 0.0  # a fifth of the picture has no reading
-    s = summarize(depth, np.array([0, 50_000_000, 200_000_000]))
+    depth[:, 45:50, 45:55] = 0.0  # half of the middle
+    ms = 1_000_000
+    s = summarize(depth, np.array([50, 100, 200]) * ms, start_ns=0, end_ns=600 * ms)
     assert s["middle_m"] == pytest.approx(0.6)
+    assert s["middle_share"] == pytest.approx(0.5)
     assert s["corners_m"] == pytest.approx(0.8)
-    assert s["reading_share"] == pytest.approx(0.8)
-    assert s["frames_per_s"] == pytest.approx(10.0)
-    assert s["longest_gap_s"] == pytest.approx(0.15)
+    assert s["reading_share"] == pytest.approx(0.795)
+    assert s["frames_per_s"] == pytest.approx(5.0)
+    assert s["longest_gap_s"] == pytest.approx(0.4)  # silent from the last frame to the end

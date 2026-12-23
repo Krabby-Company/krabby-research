@@ -122,8 +122,9 @@ Reboot and confirm the `/dev/krabby-tof-*` symlinks return without replugging.
    python -m hal.server.jetson.sen0581_read /dev/krabby-tof-belly-right --seconds 10 --out wall-0.60m.npz
    ```
 
-   It prints the distance in the middle and in the corners, the share of pixels with
-   a reading, the frame rate and the longest gap, and saves the frames. The two
+   It prints the distance in the middle (and how many of its pixels that rests on)
+   and in the corners, the share of pixels with a reading, the frame rate and the
+   longest gap over the whole reading, and saves the frames. The two
    distances agree if the sensor reports straight-out distance; along the ray, the
    corners read about 30% farther. Stop the HAL first: it holds the same serial
    port, and two readers each get half the bytes.
