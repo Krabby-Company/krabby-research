@@ -407,7 +407,7 @@ The same 20 rounds, seeds, learning settings and rule, at `5cf38929`, on the lab
 - **Main memory stays flat:** 25.6 GB from round 5, when the buffer was full, to round 20.
 - **Tests:** one new (`test_p6c_stand_net.py`: a checkpoint that differs in any recorded field is refused, a matching one
   gives identical outputs), and the bar's test extended for whole runs.
-- **Unit suite** (`tests/unit`, on the final code): 8,665 passed, 218 skipped, 3 failed, the three known ones (the two task4
+- **Unit suite** (`tests/unit`, on the final code with main merged in): 8,714 passed, 219 skipped, 3 failed, the three known ones (the two task4
   tests and the rod-speed test, recorded data missing). The battery test can't be imported here: it needs tkinter.
 
 ### Not verified
