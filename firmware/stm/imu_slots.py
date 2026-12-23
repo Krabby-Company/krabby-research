@@ -3,12 +3,17 @@
 ``ImuSlots`` holds the latest sample per slot (``zed``, ``separate``) with the keys B1 fixed:
 ``valid``, ``frame``, ``values``, ``sample_time``, ``receive_time``. Until something writes a
 slot it reads invalid and empty (never placeholder zeros). ``KrabbyMCUCANSDK`` owns one
-(``sdk.imu``); ``firmware.stm.robot_state`` reads it. P2b's real IMU sources write here too.
+(``sdk.imu``); ``firmware.stm.robot_state`` reads it. The robot's own IMUs write here too
+(``firmware.stm.imu_source``), in the body frame, with ``reason`` (why a slot is invalid) and
+``raw`` (the reading in the sensor's own axes, for ``firmware.stm.imu_level``).
+
+``judge`` is the rule for reading a slot: it is valid only if its source says so and its sample
+is at most ``STALE_AFTER_S`` old and not stamped more than ``AHEAD_S`` after now.
 
 On the desk the rig sends IMU samples as rig-only CAN frames (``RIG_IMU_IDS``), which the SDK
 decodes only when every bus it opened is virtual (``firmware.sim.rig_guard``). On real buses
-those ids are ignored like any id the SDK doesn't know. The value fields are the rig's guess
-at P2b's; P2b's plan owns the final schema.
+those ids are ignored like any id the SDK doesn't know. The run log keeps the robot's own IMU
+samples as the same rows, with the frame code ``body``.
 """
 
 from __future__ import annotations
@@ -20,12 +25,18 @@ from typing import Any
 
 IMU_SLOTS = ("zed", "separate")
 
+# The contract's limits on a sample's age (obs_contract.json, stale_s.imu and imu_ahead).
+STALE_AFTER_S = 0.150
+AHEAD_S = 0.005
+STALE = "stale"  # the reason a slot gets from its sample's age alone
+
 # Rig-only ids, free in krabby.dbc and outside every id block the SDK matches.
 RIG_IMU_IDS = {0x7E0: "zed", 0x7E1: "separate"}
 RIG_IMU_ID_BY_SLOT = {slot: can_id for can_id, slot in RIG_IMU_IDS.items()}
 
-# Frame names a rig IMU frame can carry, by code.
-RIG_IMU_FRAMES = {1: "rig_body"}
+# Frame names an IMU row can carry, by code.
+BODY_FRAME = "body"  # the robot body: +X front, +Y left, +Z up (obs_contract.json)
+RIG_IMU_FRAMES = {1: "rig_body", 2: BODY_FRAME}
 _FRAME_CODE = {name: code for code, name in RIG_IMU_FRAMES.items()}
 
 # sample_time (f64, host monotonic s), valid (u8), frame code (u8), roll, pitch (rad),
@@ -35,7 +46,27 @@ RIG_IMU_FRAME_LEN = 48
 
 
 def empty_slot() -> dict[str, Any]:
-    return {"valid": False, "frame": None, "values": None, "sample_time": None, "receive_time": None}
+    return {
+        "valid": False,
+        "frame": None,
+        "values": None,
+        "sample_time": None,
+        "receive_time": None,
+        "reason": "no source",
+        "raw": None,
+    }
+
+
+def judge(slot: dict[str, Any], now: float) -> dict[str, Any]:
+    """*slot* as it reads at *now*: ``age_s`` added, and ``valid`` false with a ``reason`` when
+    the sample is too old, stamped ahead of now, or not stamped at all."""
+    out = dict(slot)
+    sample_time = out["sample_time"]
+    age = None if sample_time is None else now - sample_time
+    out["age_s"] = age
+    if out["valid"] and (age is None or not -AHEAD_S <= age <= STALE_AFTER_S):
+        out["valid"], out["reason"] = False, STALE
+    return out
 
 
 def encode_rig_imu(
@@ -103,6 +134,8 @@ class ImuSlots:
         values: dict[str, Any] | None,
         sample_time: float | None,
         receive_time: float,
+        reason: str | None = None,
+        raw: dict[str, Any] | None = None,
     ) -> None:
         if slot not in self._slots:
             raise ValueError(f"unknown IMU slot {slot!r}; slots are {IMU_SLOTS}")
@@ -113,6 +146,8 @@ class ImuSlots:
                 "values": values,
                 "sample_time": sample_time,
                 "receive_time": receive_time,
+                "reason": None if valid else reason or "invalid at its source",
+                "raw": raw,
             }
 
     def snapshot(self) -> dict[str, dict[str, Any]]:
@@ -121,10 +156,8 @@ class ImuSlots:
             out = {}
             for slot, fields in self._slots.items():
                 copy = dict(fields)
-                if isinstance(copy["values"], dict):
-                    copy["values"] = {
-                        k: list(v) if isinstance(v, list) else v
-                        for k, v in copy["values"].items()
-                    }
+                for key in ("values", "raw"):
+                    if isinstance(copy[key], dict):
+                        copy[key] = {k: list(v) if isinstance(v, list) else v for k, v in copy[key].items()}
                 out[slot] = copy
             return out

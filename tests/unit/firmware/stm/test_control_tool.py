@@ -358,6 +358,17 @@ def test_status_lines_name_every_field_the_brief_lists():
     assert "mode: stopped" in stopped and "STOP from tool:1" in stopped and "routine: none" in stopped
 
 
+def test_status_says_whether_each_imu_can_be_trusted():
+    s = state()
+    s["robot"] = {**(s.get("robot") or {}), "imu": {
+        "zed": {"valid": True, "age_s": 0.012, "values": {"roll_rad": 0.0, "pitch_rad": -0.0349}},
+        "separate": {"valid": False, "reason": "stale", "age_s": 0.4, "values": {"roll_rad": 0.0, "pitch_rad": 0.0}},
+    }}
+    lines = tool.status_lines(s)
+    assert any(line.startswith("imu zed: ok, sample 12 ms old") and "pitch -2.00 deg (- nose up)" in line for line in lines)
+    assert any(line.startswith("imu separate: INVALID (stale), sample 400 ms old") for line in lines)
+
+
 def test_status_shows_a_down_log_and_a_failed_core():
     s = state(failed="bus owner died")
     s["log"] = {"state": "down", "reason": "disk full", "dir": None, "events_written": 0}
