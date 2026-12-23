@@ -1,11 +1,11 @@
 """The observation contract's builder on the Orin (P6a2 PR C, 2026-12-18): robot state in, network input out.
 
 ``obs_contract.json`` (next to this file) is the contract: DESIGN decision 2's fields, their order, units, offsets and
-scales, the history length, the rates and stale bounds, the stop rules and decision 3's trained-range slots. This
-module reads it and turns one ``firmware.stm.robot_state.robot_state()`` snapshot, the robot's calibration and the
-command into the observation vector a network reads, or into a stop. The sim builds the same vector with its own torch
-builder (``parkour_tasks/crab_hex_forward_task/mdp/contract_obs.py``); ``tests/unit/test_obs_contract.py`` holds the
-two equal to 1e-6 on the same inputs.
+scales, the history length, the stand nets' 40 s memory (P6c), the rates and stale bounds, the stop rules and
+decision 3's trained-range slots. This module reads it and turns one ``firmware.stm.robot_state.robot_state()``
+snapshot, the robot's calibration and the command into the observation vector a network reads, or into a stop. The
+sim builds the same vector with its own torch builder (``parkour_tasks/crab_hex_forward_task/mdp/contract_obs.py``);
+``tests/unit/test_obs_contract.py`` holds the two equal to 1e-6 on the same inputs.
 
 Nothing here sends on CAN or opens a bus: it reads plain dicts. numpy, json and math only (numpy is in the HAL's lock;
 torch is never imported).
@@ -119,17 +119,32 @@ def imu_to_body(roll, pitch, gyro, mount) -> tuple[float, float, np.ndarray]:
     return roll_b, pitch_b, mount @ np.asarray(gyro, dtype=np.float64)
 
 
-def assemble(contract: dict, raw: dict, history: np.ndarray, kind: str) -> np.ndarray:
-    """The observation vector: frame | limits | command | history (oldest first), each field ``(x - offset) * scale``."""
-    frame = frame_vector(contract, raw)
-    rest = [((np.asarray(raw[f["name"]], dtype=np.float64) - f["offset"]) * f["scale"]).reshape(-1)
-            for f in contract["layout"]["limits"] + contract["layout"]["command"][kind]]
-    return np.concatenate([frame] + rest + [history.reshape(-1)])
+def assemble(contract: dict, raw: dict, history: np.ndarray, kind: str, memory: np.ndarray | None = None) -> np.ndarray:
+    """The observation vector: frame | limits | command | history | memory (both oldest first; ``memory``: the snapshots
+    of a kind that has them), each field ``(x - offset) * scale``."""
+    lay = contract["layout"]
+    parts = [frame_vector(contract, raw), fields_vector(lay["limits"] + lay["command"][kind], raw), history.reshape(-1)]
+    return np.concatenate(parts + ([] if memory is None else [memory.reshape(-1)]))
+
+
+def fields_vector(fields: list, raw: dict) -> np.ndarray:
+    return np.concatenate([((np.asarray(raw[f["name"]], dtype=np.float64) - f["offset"]) * f["scale"]).reshape(-1)
+                           for f in fields])
 
 
 def frame_vector(contract: dict, raw: dict) -> np.ndarray:
-    return np.concatenate([((np.asarray(raw[f["name"]], dtype=np.float64) - f["offset"]) * f["scale"]).reshape(-1)
-                           for f in contract["layout"]["frame"]])
+    return fields_vector(contract["layout"]["frame"], raw)
+
+
+def memory_spec(contract: dict, kind: str) -> tuple[list, int, int]:
+    """``(fields, every_ticks, snapshots)`` of ``kind``'s memory (``layout.memory``): the fields' own entries in
+    ``frame`` and ``command``, in the memory's order. ``([], 0, 0)`` for a kind without one (the walker)."""
+    lay = contract["layout"]
+    mem = lay["memory"].get(kind)
+    if mem is None:
+        return [], 0, 0
+    entry = {f["name"]: f for f in lay["frame"] + lay["command"][kind]}
+    return [entry[name] for name in mem["fields"]], int(mem["every_ticks"]), int(mem["snapshots"])
 
 
 def frame_dim(contract: dict) -> int:
@@ -138,8 +153,9 @@ def frame_dim(contract: dict) -> int:
 
 def obs_dim(contract: dict, kind: str = "walker") -> int:
     lay = contract["layout"]
+    fields, _, snapshots = memory_spec(contract, kind)
     return (frame_dim(contract) * (1 + int(contract["history_ticks"])) + sum(int(f["n"]) for f in lay["limits"])
-            + sum(int(f["n"]) for f in lay["command"][kind]))
+            + sum(int(f["n"]) for f in lay["command"][kind]) + snapshots * sum(int(f["n"]) for f in fields))
 
 
 # ---------------------------------------------------------------------------------------------------- decision 3
@@ -232,6 +248,23 @@ def _num(value) -> float:
     return float("nan") if value is None else float(value)
 
 
+class _Past:
+    """The rows built at the last ``depth`` ticks before this one, oldest first: a new ``now`` pushes the previous
+    build's row, a repeated one does not, and the first build fills every row with its own."""
+
+    def __init__(self, depth: int):
+        self.depth = depth
+        self.rows = self.last_now = self.last_row = None
+
+    def step(self, now: float, row: np.ndarray) -> np.ndarray:
+        if self.rows is None:
+            self.rows = np.repeat(row[None, :], self.depth, axis=0)
+        elif now != self.last_now:
+            self.rows = np.concatenate([self.rows[1:], self.last_row[None, :]], axis=0)
+        self.last_now, self.last_row = now, row
+        return self.rows
+
+
 class ContractBuilder:
     """One robot's builder: ``build(state, command)`` per bus-owner tick.
 
@@ -240,7 +273,9 @@ class ContractBuilder:
     last ``history_ticks`` frames: a new ``state["now"]`` pushes the previous frame, a repeated one does not, and the
     first build fills it with its own frame (the sim's reset does the same). A stop clears it, so the first build
     after one starts afresh (the sim's next episode does), and a tick the bus owner skips pushes nothing (the sim
-    pushes nothing for a missed tick either)."""
+    pushes nothing for a missed tick either). A kind with a memory (``layout.memory``: the stand nets) keeps its own
+    longer past of a few fields by the same rules, and its vector ends with snapshots of it; only builds of that kind
+    advance it."""
 
     def __init__(self, contract: dict, calibration: dict, *, check_ranges: bool = True):
         self.contract = contract
@@ -257,14 +292,11 @@ class ContractBuilder:
                 self._col[(typ, key)] = np.array([float(calibration["joints"][leg][LETTER[typ]][key])
                                                   for leg in self.legs], dtype=np.float64)
         self._mount = {slot: rpy_matrix(calibration["imu"][slot]["mount_rpy_rad"]) for slot in IMU_SLOTS}
-        self.history = None
-        self._last_now = None
-        self._last_frame = None
+        self.reset()
 
     def reset(self) -> None:
-        self.history = None
-        self._last_now = None
-        self._last_frame = None
+        self.history = _Past(int(self.contract["history_ticks"]))
+        self.memory: dict[str, _Past] = {}      # by kind, from its first build
 
     def c(self, typ: str, key: str) -> np.ndarray:
         return self._col[(typ, key)]
@@ -366,15 +398,14 @@ class ContractBuilder:
         for fld in cmd_fields:
             raw[fld["name"]] = raw["command"][start:start + int(fld["n"])]
             start += int(fld["n"])
-        frame = frame_vector(self.contract, raw)
         now = float(state["now"])
-        ticks = int(self.contract["history_ticks"])
-        if self.history is None:
-            self.history = np.repeat(frame[None, :], ticks, axis=0)
-        elif now != self._last_now:
-            self.history = np.concatenate([self.history[1:], self._last_frame[None, :]], axis=0)
-        self._last_now, self._last_frame = now, frame
-        obs = assemble(self.contract, raw, self.history, kind)
+        history = self.history.step(now, frame_vector(self.contract, raw))
+        fields, every, snapshots = memory_spec(self.contract, kind)
+        memory = None
+        if fields:
+            past = self.memory.setdefault(kind, _Past(every * snapshots))
+            memory = past.step(now, fields_vector(fields, raw))[::every]
+        obs = assemble(self.contract, raw, history, kind, memory)
         if not reasons and not bool(np.isfinite(obs).all()):
             reasons.append("nonfinite")  # a value no other stop explains (a calibration that divides by zero)
         stop = bool(reasons)
@@ -385,4 +416,4 @@ class ContractBuilder:
 
 __all__ = ["CONTRACT_PATH", "ContractRefused", "ContractBuilder", "BuildResult", "load_contract", "check_calibration",
            "missing_fields", "calibration_values", "interp_map", "hip_rod_m", "knee_rod_m", "crank_rad", "crank_to_joint", "rpy_matrix",
-           "imu_to_body", "assemble", "frame_vector", "frame_dim", "obs_dim"]
+           "imu_to_body", "assemble", "fields_vector", "frame_vector", "memory_spec", "frame_dim", "obs_dim"]

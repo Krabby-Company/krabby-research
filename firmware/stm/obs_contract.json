@@ -1,7 +1,7 @@
 {
  "contract": "krabby-obs-contract",
- "version": 1,
- "date": "2026-12-18",
+ "version": 2,
+ "date": "2026-12-22",
  "source": "plans/orin-stand-net/P6-duty-retrain/DESIGN.md decisions 2, 3, 5 and 9; P6a2-PLAN.md PR C. The sim's builder: parkour_tasks/crab_hex_forward_task/mdp/contract_obs.py; the Orin's: firmware/stm/obs_contract.py; tests/unit/test_obs_contract.py holds them equal to 1e-6.",
  "leg_geometry": "hw_2026_11_24_sla08",
  "legs": [
@@ -39,7 +39,7 @@
  },
  "history_ticks": 10,
  "layout": {
-  "order": "frame | limits | command | history: the frames of the last history_ticks ticks, oldest first (the first tick after a start fills it with its own frame)",
+  "order": "frame | limits | command | history | memory: history is the frames of the last history_ticks ticks, oldest first (the first tick after a start fills it with its own frame); memory is the kinds' under layout.memory only (version 2: the stand nets'; the walker's vector is version 1's)",
   "frame": [
    {
     "name": "hip_rod",
@@ -345,6 +345,22 @@
      "note": "q(h_lim)'s knee angles, left-leg convention"
     }
    ]
+  },
+  "memory": {
+   "stand": {
+    "every_ticks": 40,
+    "snapshots": 50,
+    "fields": [
+     "hip_rod",
+     "knee_rod",
+     "hip_current",
+     "knee_current",
+     "imu_zed_rp",
+     "imu_separate_rp",
+     "cmd_h_lim"
+    ],
+    "note": "P6c (Nick 12-22): snapshots of these fields every_ticks apart, oldest first, 2,000 to 40 ticks (40 to 0.8 s) before this one, each field with its offset and scale from frame or command. The history's rules: ticks are the frames actually built (a tick the bus owner missed is not one), a start fills every snapshot with its own reading, a stop starts it afresh. Only builds of this kind advance it"
+   }
   }
  },
  "stops": {

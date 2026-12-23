@@ -171,11 +171,11 @@ def _quiet(s):
 
 # =============================================================================== A. the contract file
 def test_the_file_is_the_knobs_version_and_its_widths_add_up():
-    assert C["contract"] == "krabby-obs-contract" and C["version"] == ck.CONTRACT_VERSION == 1
+    assert C["contract"] == "krabby-obs-contract" and C["version"] == ck.CONTRACT_VERSION == 2
     assert json.loads(JSON_PATH.read_text()) == C
     assert oc.frame_dim(C) == co.frame_dim(C) == 100
     assert oc.obs_dim(C) == co.obs_dim(C) == 100 * 11 + 72 + 3 == 1175
-    assert oc.obs_dim(C, "stand") == 100 * 11 + 72 + 13
+    assert oc.obs_dim(C, "stand") == co.obs_dim(C, "stand") == 100 * 11 + 72 + 13 + 50 * 29 == 2635
     names = [f["name"] for f in C["layout"]["frame"] + C["layout"]["limits"]]
     assert len(names) == len(set(names))
     for f in C["layout"]["frame"] + C["layout"]["limits"] + C["layout"]["command"]["walker"] + \
@@ -791,6 +791,29 @@ def test_a_missed_ticks_frame_stays_out_of_the_history():
     assert torch.equal(hist, frames[-1].expand(10, fd)) and not torch.equal(frames[-1], f0)
 
 
+def test_a_second_observe_of_the_starts_tick_keeps_the_refill_for_a_missed_tick():
+    # P6c: the env's walker group and the rise loop's stand input both observe every tick. The second observe of a
+    # start's tick forgot that the tick was a start, so a start whose tick was then missed was never filled again: the
+    # history kept a frame the robot never built. The history and the memory each keep it now
+    s, term = _sampler(n=1, seed=1)
+    _quiet(s)
+    fd = co.frame_dim(C)
+
+    def observe():
+        s.observe(torch.zeros(1, 3))
+        for _ in range(2):
+            o = s.observe(torch.zeros(1, 13), kind="stand", dtype=torch.float64)[0]
+        return o[:fd], o[fd + 72 + 13:-50 * 29].reshape(10, fd), o[-50 * 29:].reshape(50, 29)
+
+    f0, _, mem0 = observe()
+    s.miss_left[:] = 1
+    _run(s, term, 1, drive=_hip_drive(term, "FL", lambda t: 0.5 + 0.05 * t), observe=False)
+    assert bool(s.last_missed[0])
+    f1, hist, mem = observe()
+    assert not torch.equal(f0, f1) and torch.equal(hist, f1.expand(10, fd))
+    assert torch.equal(mem[:, :6], f1[:6].float().double().expand(50, 6)) and not torch.equal(mem, mem0)
+
+
 def test_the_draws_are_private_seeded_and_only_for_the_reset_envs():
     state = torch.get_rng_state()
     a, ta = _sampler(n=6, seed=21)
@@ -869,18 +892,24 @@ def _bit_kinds(bits):
     return {name for name, bit in co.STOP_BITS.items() if bits & bit}
 
 
-def test_the_torch_and_numpy_builders_agree_to_1e_6_with_their_stops():
-    n = 6
+#: The memory's columns in the frame (hip_rod, knee_rod, hip_current, knee_current, the two IMUs' roll and pitch), as the
+#: 12-22 memory test picked them (experiments/2026-12-22_p6c_stand_net/scripts/memory_test.py); cmd_h_lim follows.
+MEM_COLS = [*range(0, 6), *range(36, 42), *range(18, 24), *range(54, 60), 93, 94, 98, 99]
+
+
+@pytest.mark.parametrize("kind, n, ticks", [("walker", 6, 150), ("stand", 2, 2300)])
+def test_the_torch_and_numpy_builders_agree_to_1e_6_with_their_stops(kind, n, ticks):
     s, term = _sampler(n=n, seed=31)
     s.drop_p[:] = 0.03
     s.miss_p[:] = 0.02
     builders = [oc.ContractBuilder(C, s.calibration(e), check_ranges=False) for e in range(n)]
     gen = torch.Generator().manual_seed(4)
     phases = torch.rand(n, 18, generator=gen) * 6.28
+    hip_swing = 0.09 if kind == "walker" else 0.07                       # 0.09 m: some pots reach their dead zone
 
     def drive(t):
         w = torch.sin(phases + 3.0 * t)
-        term._hip_rod_len[:] = 0.55 + 0.09 * w[:, :6]
+        term._hip_rod_len[:] = 0.55 + hip_swing * w[:, :6]
         term._knee_rod_len[:] = 0.4353 + 0.06 * w[:, 6:12]
         term._asset.data.joint_pos[:, 0::3] = 1.5 * w[:, 12:18]
         term._asset.data.joint_vel[:, 0::3] = 4.5 * torch.cos(phases[:, 12:18] + 3.0 * t)
@@ -892,37 +921,49 @@ def test_the_torch_and_numpy_builders_agree_to_1e_6_with_their_stops():
             law.applied = torch.round(w[:, key:key + 6] * 1000) / 1000
             law.reading_ma = torch.floor(5000 * w[:, key:key + 6].abs())
 
-    cmd = torch.rand(n, 3, generator=gen) - 0.5
+    cmd0 = torch.rand(n, 3 if kind == "walker" else 13, generator=gen) - 0.5
     worst, stops, skipped = 0.0, 0, 0
+    built, longest = [[] for _ in range(n)], 0                           # each env's memory rows since its last start
     pending = None                                                       # the frame built for the next tick
-    for k in range(150):
-        if k == 40:
+    for k in range(ticks):
+        if kind == "stand":                                              # one stop, over in 3 ticks
+            s.imu_valid[1, 0] = not 100 <= k < 103
+        elif k == 40:
             s.starve_board([1], ["ML"])
-        if k == 60:
+        elif k == 60:
             s.starve_imu([2], "separate")
-        if k == 70:
+        elif k == 70:
             s.invalidate_imu([3], "zed")
-        if k == 80:
+        elif k == 80:
             s.unhome([4], "RR", "K")
         _run(s, term, 1, drive=drive, observe=False)                     # its on_tick: was that tick sent?
         if pending is not None:
-            states, obs_t, bits = pending
+            states, obs_t, bits, cmd = pending
             for e in range(n):
                 if bool(s.last_missed[e]):                               # a late tick: the Orin builds nothing
                     skipped += 1
                     continue
-                res = builders[e].build(states[e], cmd[e].tolist())
+                res = builders[e].build(states[e], cmd[e].tolist(), kind=kind)
                 worst = max(worst, float(np.abs(res.raw["_obs"] - obs_t[e].numpy()).max()))
                 assert res.stop == bool(bits[e]), (k, e, res.reasons, int(bits[e]))
                 assert _kinds(res.reasons) == _bit_kinds(int(bits[e])), (k, e)
                 stops += res.stop
+                if kind == "stand":                                      # 2,000 .. 40 built frames ago, else the first
+                    past, row = built[e], obs_t[e][[*MEM_COLS, 172]]
+                    want = torch.stack([past[max(len(past) - 40 * j, 0)] if past else row for j in range(50, 0, -1)])
+                    assert torch.allclose(obs_t[e][-50 * 29:].reshape(50, 29), want, rtol=0, atol=1e-6), (k, e)
+                    built[e] = [] if res.stop else past + [row]
+                    longest = max(longest, len(built[e]))
                 if res.stop:
-                    s.need_fill[e] = True                                # the env's reset after a stop refills
-        obs_t = s.observe(cmd, dtype=torch.float64)
-        pending = ([s.robot_state(e) for e in range(n)], obs_t, s.stop_bits.clone())
+                    s.restart([e])                                       # the env's reset after a stop refills
+        cmd = cmd0 if kind == "walker" else cmd0 + 0.1 * math.sin(0.01 * k)
+        obs_t = s.observe(cmd, kind=kind, dtype=torch.float64)
+        assert obs_t.shape == (n, co.obs_dim(C, kind))
+        pending = ([s.robot_state(e) for e in range(n)], obs_t, s.stop_bits.clone(), cmd)
     assert worst <= 1e-6, worst
-    assert stops > 100                                                   # the injections did stop
+    assert stops > 100 if kind == "walker" else stops == 3               # the injections did stop
     assert skipped > 5                                                   # and missed ticks were in it
+    assert kind == "walker" or longest > 2000                            # the memory went round
 
 
 def test_the_numpy_builder_refuses_the_sims_calibration_outside_a_filled_range():
@@ -1064,8 +1105,8 @@ def _cfg(**action):
 
 def test_the_parser():
     assert ck.parse_obs_contract(None) is None and ck.parse_obs_contract(" ") is None
-    assert ck.parse_obs_contract(" 1 ") == 1
-    for bad in ("2", "on", "v1"):
+    assert ck.parse_obs_contract(" 2 ") == 2
+    for bad in ("1", "3", "on", "v2"):
         with pytest.raises(ValueError, match="KRABBY_OBS_CONTRACT"):
             ck.parse_obs_contract(bad)
     assert ck.OBS_CONTRACT_KNOB_PARSERS == {"KRABBY_OBS_CONTRACT": ck.parse_obs_contract}
@@ -1095,26 +1136,26 @@ def test_on_needs_the_duty_mode_and_arms_the_action_the_group_and_the_stop(monke
         ObservationGroupCfg=ObservationGroupCfg, ObservationTermCfg=ObservationTermCfg,
         TerminationTermCfg=TerminationTermCfg))
     monkeypatch.setitem(sys.modules, "parkour_tasks.crab_hex_forward_task.mdp.contract_obs", co)
-    on = {"KRABBY_OBS_CONTRACT": "1", "KRABBY_OMNI_COMMAND_FRAME": "body"}
+    on = {"KRABBY_OBS_CONTRACT": "2", "KRABBY_OMNI_COMMAND_FRAME": "body"}
     with pytest.raises(RuntimeError, match="KRABBY_ACTION_MODE=duty"):
         ck.apply_obs_contract_knobs(_cfg(), on)
     cfg = _cfg(duty_actuator={"mode": "duty"})
-    assert ck.apply_obs_contract_knobs(cfg, on) == 1
-    assert cfg.actions.joint_pos.obs_contract == {"version": 1}
+    assert ck.apply_obs_contract_knobs(cfg, on) == 2
+    assert cfg.actions.joint_pos.obs_contract == {"version": 2}
     group = cfg.observations.contract
     assert isinstance(group, ObservationGroupCfg) and group.concatenate_terms and not group.enable_corruption
     assert group.frame.func is co.contract_observation
     assert group.frame.params == {"action_name": "joint_pos", "command_name": "base_velocity"}
     stop = cfg.terminations.contract_stop
     assert stop.func is co.contract_stop and stop.time_out is False
-    assert "[KNOB] KRABBY_OBS_CONTRACT=1" in capsys.readouterr().out
+    assert "[KNOB] KRABBY_OBS_CONTRACT=2" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("frame", [None, "", "world", " World "])
 def test_on_refuses_the_world_command_frame_the_contract_has_no_facing(frame):
     # review round 1: the contract drops facing, so under the world frame (wz a facing relay) the walker is
     # facing-blind; omni_knobs refuses the same blindness for FACING_OBS_ENCODING=none in world mode
-    environ = {"KRABBY_OBS_CONTRACT": "1"} | ({} if frame is None else {"KRABBY_OMNI_COMMAND_FRAME": frame})
+    environ = {"KRABBY_OBS_CONTRACT": "2"} | ({} if frame is None else {"KRABBY_OMNI_COMMAND_FRAME": frame})
     cfg = _cfg(duty_actuator={"mode": "duty"})
     with pytest.raises(RuntimeError, match="KRABBY_OMNI_COMMAND_FRAME=body.*facing-blind"):
         ck.apply_obs_contract_knobs(cfg, environ)
@@ -1129,14 +1170,14 @@ def test_the_build_refuses_a_plant_or_mode_the_contract_is_not_for():
                          hip_actuator_length=_Linkage.hip_actuator_length,
                          knee_actuator_length=_Linkage.knee_actuator_length)
     with pytest.raises(ValueError, match="KRABBY_ACTION_MODE=duty"):
-        co.build_obs_contract(SimpleNamespace(obs_contract={"version": 1}), term, env, lk)
+        co.build_obs_contract(SimpleNamespace(obs_contract={"version": 2}), term, env, lk)
     with pytest.raises(ValueError, match="version"):
-        co.build_obs_contract(SimpleNamespace(obs_contract={"version": 2}, duty_actuator={"mode": "duty"}), term, env,
+        co.build_obs_contract(SimpleNamespace(obs_contract={"version": 1}, duty_actuator={"mode": "duty"}), term, env,
                               lk)
     with pytest.raises(ValueError, match="hw_2026_11_24_sla08"):
-        co.build_obs_contract(SimpleNamespace(obs_contract={"version": 1}, duty_actuator={"mode": "duty"}), term, env,
+        co.build_obs_contract(SimpleNamespace(obs_contract={"version": 2}, duty_actuator={"mode": "duty"}), term, env,
                               SimpleNamespace(**{**vars(lk), "LEG_GEOMETRY": "hw_2026_11_24"}))
-    s = co.build_obs_contract(SimpleNamespace(obs_contract={"version": 1}, duty_actuator={"mode": "duty"}), term, env, lk)
+    s = co.build_obs_contract(SimpleNamespace(obs_contract={"version": 2}, duty_actuator={"mode": "duty"}), term, env, lk)
     assert isinstance(s, co.ContractSampler)
     assert [SIM_ORDER[i] for i in s.perm["hip"].tolist()] == LEGS
 

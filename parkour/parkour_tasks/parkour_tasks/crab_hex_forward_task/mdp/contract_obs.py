@@ -2,12 +2,12 @@
 """The observation contract in sim (P6a2 PR C, 2026-12-18): DESIGN decision 2's deployable input, sampled the way the
 robot's boards and IMUs deliver it and built the way the Orin builds it. DEFAULT OFF.
 
-The contract is ``firmware/stm/obs_contract.json`` (fields, order, units, offsets and scales, history, rates, stale
-bounds, stop rules, decision 3's trained-range slots, the sim's bands and their sources). The Orin's builder is
-``firmware/stm/obs_contract.py`` (numpy); this module is the sim's twin, and ``tests/unit/test_obs_contract.py`` holds
-the two builders equal to 1e-6 on the same inputs.
+The contract is ``firmware/stm/obs_contract.json`` (fields, order, units, offsets and scales, history, the stand nets'
+40 s memory, rates, stale bounds, stop rules, decision 3's trained-range slots, the sim's bands and their sources). The
+Orin's builder is ``firmware/stm/obs_contract.py`` (numpy); this module is the sim's twin, and
+``tests/unit/test_obs_contract.py`` holds the two builders equal to 1e-6 on the same inputs.
 
-Armed only by ``crab_hex_omni_task/config/crab_hex/contract_knobs.py`` (``KRABBY_OBS_CONTRACT=1``, which needs
+Armed only by ``crab_hex_omni_task/config/crab_hex/contract_knobs.py`` (``KRABBY_OBS_CONTRACT=2``, which needs
 ``KRABBY_ACTION_MODE=duty``): it writes the action-cfg attribute :data:`CONTRACT_ATTR`, an observation group
 ``contract`` with :func:`contract_observation`, and the termination :func:`contract_stop`. The crab action term
 (``parkour_actions.py``) then builds one :class:`ContractSampler` and calls it from guarded hooks: ``reset`` (after the
@@ -39,7 +39,7 @@ back with the nominal mount.
 
 THE BUS OWNER ticks at 50 Hz with the env step: a missed tick (drawn runs of 1..7 ticks, each followed by a sent one)
 sends no SET_DUTY, so the boards keep their last duty and the watchdog keeps counting; the command delay is PR B's. The
-frame built for a missed tick stays out of the history, as on the Orin, where a late tick builds nothing.
+frame built for a missed tick stays out of the history and the memory, as on the Orin, where a late tick builds nothing.
 
 STOPS: a board whose newest frame is older than ``stale_s.board``, an IMU whose newest sample is older than
 ``stale_s.imu`` or invalid, a joint not calibrated, a hip pot invalid or in its dead zone. Each ends the episode
@@ -229,10 +229,22 @@ def frame_dim(contract: dict) -> int:
     return sum(int(f["n"]) for f in contract["layout"]["frame"])
 
 
+def memory_spec(contract: dict, kind: str) -> tuple[list, int, int]:
+    """``obs_contract.memory_spec``: ``(fields, every_ticks, snapshots)`` of ``kind``'s memory (``layout.memory``), the
+    fields' own entries in ``frame`` and ``command``. ``([], 0, 0)`` for a kind without one (the walker)."""
+    lay = contract["layout"]
+    mem = lay["memory"].get(kind)
+    if mem is None:
+        return [], 0, 0
+    entry = {f["name"]: f for f in lay["frame"] + lay["command"][kind]}
+    return [entry[name] for name in mem["fields"]], int(mem["every_ticks"]), int(mem["snapshots"])
+
+
 def obs_dim(contract: dict, kind: str = "walker") -> int:
     lay = contract["layout"]
+    fields, _, snapshots = memory_spec(contract, kind)
     return (frame_dim(contract) * (1 + int(contract["history_ticks"])) + sum(int(f["n"]) for f in lay["limits"])
-            + sum(int(f["n"]) for f in lay["command"][kind]))
+            + sum(int(f["n"]) for f in lay["command"][kind]) + snapshots * sum(int(f["n"]) for f in fields))
 
 
 def quat_rotate_inverse(q: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
@@ -309,6 +321,43 @@ def draw_columns(n_legs: int = 6) -> list[tuple]:
         for name in ("gyro_bias", "accel_bias", "mount_error"):
             cols += [("imu", name, slot, axis) for axis in range(3)]
     return cols
+
+
+class _Past:
+    """The rows built before this tick, per env: ``count`` of them, ``every`` ticks apart, oldest first (a ring of
+    ``every * count`` ticks). The first observe of a tick pushes the row of the tick before, unless the bus owner missed
+    that tick (the robot built nothing for it); a second observe in the same tick pushes nothing. A start fills the ring
+    with its own row, and fills it again at the next tick if the start's own tick was missed."""
+
+    def __init__(self, num_envs: int, every: int, count: int, width: int, device, dtype=torch.float64):
+        self.ticks = every * count
+        self.ring = torch.zeros((num_envs, self.ticks, width), dtype=dtype, device=device)
+        self.oldest = torch.zeros(num_envs, dtype=torch.long, device=device)  # the next push overwrites it
+        self.env = torch.arange(num_envs, device=device)
+        self.back = every * torch.arange(count, device=device)
+        self.last_row = torch.zeros((num_envs, width), dtype=torch.float64, device=device)
+        self.last_t = torch.full((num_envs,), -1.0, dtype=torch.float64, device=device)
+        self.need_fill = torch.ones(num_envs, dtype=torch.bool, device=device)
+        self.filled_last = torch.zeros(num_envs, dtype=torch.bool, device=device)
+
+    def restart(self, ids) -> None:
+        self.need_fill[ids] = True
+        self.last_t[ids] = -1.0
+
+    def step(self, row: torch.Tensor, t: torch.Tensor, last_missed: torch.Tensor) -> torch.Tensor:
+        """``(N, count, width)`` at time ``t`` ``(N,)`` with this tick's ``row`` ``(N, width)``."""
+        new, fill = t > self.last_t, self.need_fill
+        if bool(fill.any()):
+            self.ring[fill] = row[fill][:, None, :].to(self.ring.dtype)
+        push = (new & ~fill & ~last_missed).nonzero().squeeze(-1)
+        if push.numel():
+            self.ring[push, self.oldest[push]] = self.last_row[push].to(self.ring.dtype)
+            self.oldest[push] = (self.oldest[push] + 1) % self.ticks
+        # kept through a second observe of the start's tick (it was cleared, and a start whose tick was then missed
+        # was never filled again: the history kept a frame the robot never built)
+        self.filled_last = fill | (self.filled_last & ~new)
+        self.last_row, self.last_t, self.need_fill = row, t.clone(), torch.zeros_like(fill)
+        return self.ring[self.env[:, None], (self.oldest[:, None] + self.back) % self.ticks]
 
 
 class ContractSampler:
@@ -409,13 +458,9 @@ class ContractSampler:
         self.missed = 0
         self.frames = 0
         self.dropped = 0
-        # history
-        fd = frame_dim(contract)
-        self.hist = torch.zeros((N, self.history_ticks, fd), dtype=d64, device=device)
-        self.last_frame = torch.zeros((N, fd), dtype=d64, device=device)
-        self.last_t = torch.full((N,), -1.0, dtype=d64, device=device)
-        self.need_fill = torch.ones(N, dtype=torch.bool, device=device)
-        self.filled_last = torch.zeros(N, dtype=torch.bool, device=device)
+        # history, and the memory of each kind that has one (from its first observe: the walker never pays for it)
+        self.history = _Past(N, 1, self.history_ticks, frame_dim(contract), device)
+        self.memory: dict[str, _Past] = {}
         self.stop_bits = torch.zeros(N, dtype=torch.long, device=device)
         self.resets = 0
 
@@ -570,8 +615,7 @@ class ContractSampler:
         self.homed[ids] = True
         self.miss_left[ids] = 0
         self.last_missed[ids] = False
-        self.need_fill[ids] = True
-        self.last_t[ids] = -1.0
+        self.restart(ids)
         # the reset pose (the rod state is synced from it at the first substep)
         lk = self.linkage
         data = term._asset.data
@@ -630,6 +674,12 @@ class ContractSampler:
                   f" Hz; obs dim {obs_dim(self.contract)} sha16={_sha16(u)} module={__file__}", flush=True)
         self.resets += 1
 
+    def restart(self, ids) -> None:
+        """The next observe of ``ids`` starts their history and memory afresh, as the Orin's first build does (at its
+        runner's start, or after a stop)."""
+        for past in (self.history, *self.memory.values()):
+            past.restart(ids)
+
     def _quantize(self, analog: torch.Tensor, noise) -> torch.Tensor:
         """Counts from ``analog`` (its pot the board's filtered value): a filtered pot under half a count (the dead
         zone's zeros through the filter) reads 0 without noise."""
@@ -669,7 +719,8 @@ class ContractSampler:
         self.missed += int(miss.sum())
         self.last_missed = miss
         # a history filled from a frame whose tick is now missed never existed on the robot: fill again next tick
-        self.need_fill |= miss & self.filled_last
+        for past in (self.history, *self.memory.values()):
+            past.need_fill |= miss & past.filled_last
 
     def on_substep(self, term) -> None:
         """One physics substep, after the motor law stepped (rods at the substep's end; joint and root data at its
@@ -839,8 +890,10 @@ class ContractSampler:
 
     def observe(self, command: torch.Tensor, kind: str = "walker", dtype=torch.float32) -> torch.Tensor:
         """This tick's observation ``(N, obs_dim)`` (float32 for the env; the builder computes in float64);
-        ``command`` in the contract body frame (``(N, 3)`` for the walker). Pushes the history once per tick: the
-        previous tick's frame, unless the bus owner missed that tick (the robot built no frame for it)."""
+        ``command`` in the contract body frame (``(N, 3)`` for the walker; the stand nets' ``(h_lim, q(h_lim) x 12)``,
+        ``(N, 13)``). The frame built for a tick the bus owner then missed never existed on the robot (a late tick
+        builds nothing), so it is not pushed: the history and the memory have the gap the Orin's have (:class:`_Past`).
+        Only a kind's own observes advance its memory."""
         raw, _, _ = self.evaluate()
         lay = self.contract["layout"]
         start = 0
@@ -849,21 +902,15 @@ class ContractSampler:
             raw[fld["name"]] = command[:, start:start + int(fld["n"])]
             start += int(fld["n"])
         frame = assemble_fields(lay["frame"], raw)
-        fill = self.need_fill
-        if bool(fill.any()):
-            self.hist[fill] = frame[fill][:, None, :].expand(-1, self.history_ticks, -1)
-        # the frame built for a tick the bus owner then missed never existed on the robot (a late tick builds
-        # nothing): it is not pushed, so the history has the gap the Orin's has
-        push = (~fill) & (self.t > self.last_t) & ~self.last_missed
-        if bool(push.any()):
-            self.hist[push] = torch.cat([self.hist[push][:, 1:], self.last_frame[push][:, None, :]], 1)
-        self.last_frame = frame
-        self.last_t = self.t.clone()
-        self.filled_last = fill.clone()
-        self.need_fill[:] = False
-        obs = torch.cat([frame, assemble_fields(lay["limits"], raw), assemble_fields(lay["command"][kind], raw),
-                         self.hist.reshape(self.num_envs, -1)], -1)
-        return obs.to(dtype)
+        parts = [frame, assemble_fields(lay["limits"], raw), assemble_fields(lay["command"][kind], raw),
+                 self.history.step(frame, self.t, self.last_missed).reshape(self.num_envs, -1)]
+        fields, every, snapshots = memory_spec(self.contract, kind)
+        if fields:
+            row = assemble_fields(fields, raw)
+            if kind not in self.memory:                  # float32: 0.2 GB for 960 envs, exact to 1e-7 on these fields
+                self.memory[kind] = _Past(self.num_envs, every, snapshots, row.shape[1], self.device, torch.float32)
+            parts.append(self.memory[kind].step(row, self.t, self.last_missed).reshape(self.num_envs, -1))
+        return torch.cat(parts, -1).to(dtype)
 
     # -- injections (tests, the smoke); a reset clears them
     def starve_board(self, env_ids, legs) -> None:

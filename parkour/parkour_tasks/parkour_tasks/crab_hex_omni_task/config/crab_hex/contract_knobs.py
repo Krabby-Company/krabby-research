@@ -4,14 +4,14 @@
 =====================================  ===============================================================================
 variable                               effect
 =====================================  ===============================================================================
-``KRABBY_OBS_CONTRACT=1``              needs ``KRABBY_ACTION_MODE=duty`` and ``KRABBY_OMNI_COMMAND_FRAME=body``
+``KRABBY_OBS_CONTRACT=2``              needs ``KRABBY_ACTION_MODE=duty`` and ``KRABBY_OMNI_COMMAND_FRAME=body``
                                        (the contract carries no facing: a world-frame walker would be facing-
                                        blind, the refusal omni_knobs makes for ``FACING_OBS_ENCODING=none`` in
                                        world mode). ``actions.joint_pos.obs_contract =
-                                       {"version": 1}`` (the board, IMU and bus sampling of
+                                       {"version": 2}`` (the board, IMU and bus sampling of
                                        ``crab_hex_forward_task/mdp/contract_obs.py``); ``observations.contract``: a
                                        group with one term, the contract's vector (``firmware/stm/obs_contract.json``,
-                                       version 1; the walker's command); and ``terminations.contract_stop``: a stale,
+                                       version 2; the walker's command); and ``terminations.contract_stop``: a stale,
                                        invalid or uncalibrated input ends the episode
 =====================================  ===============================================================================
 
@@ -27,7 +27,7 @@ import os
 
 OBS_CONTRACT_VAR = "KRABBY_OBS_CONTRACT"
 #: The contract version this tree builds (``firmware/stm/obs_contract.json``'s ``version``; the test checks they agree).
-CONTRACT_VERSION = 1
+CONTRACT_VERSION = 2
 #: The action-cfg attribute (``crab_hex_forward_task/mdp/contract_obs.CONTRACT_ATTR``).
 CONTRACT_ATTR = "obs_contract"
 #: The observation group and the termination the knob installs.
@@ -41,7 +41,7 @@ __all__ = ["OBS_CONTRACT_VAR", "CONTRACT_VERSION", "CONTRACT_ATTR", "CONTRACT_GR
 
 
 def parse_obs_contract(text) -> int | None:
-    """The contract version (``"1"``); blank = None (off)."""
+    """The contract version (``"2"``); blank = None (off)."""
     if text is None or not str(text).strip():
         return None
     value = str(text).strip()
