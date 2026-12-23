@@ -1,0 +1,115 @@
+{
+ "what": "P6c PR 2's repeat pilot: as the first (results/pilot.json, with the references), on the label that unwinds over 4 s at 20/s",
+ "rule": "round 20 on seed 4245: more than 202 of 256 lifted and within 1 in, fewer than 19 falls, fewer than 42 unloaded legs",
+ "scores": {
+  "round_10": {
+   "random": {
+    "n": 256,
+    "lifted_within_1in": 207,
+    "never_lifted": 7,
+    "unloaded": 3,
+    "never_touched": 0,
+    "pass": false
+   },
+   "falls_960": 2,
+   "falls_by_kind": {
+    "random": 2,
+    "corner": 0,
+    "centre": 0,
+    "mount": 0
+   },
+   "past_15deg": 0,
+   "reversals_per_s": {
+    "mean": 71.755,
+    "median": 62.2
+   },
+   "dead_zone_robots": {
+    "n": 17,
+    "lifted_within_1in": 12,
+    "never_lifted": 2,
+    "falls": 0,
+    "unloaded": 0
+   },
+   "height_error_in_lifted": {
+    "mean": -0.15474,
+    "sd": 0.76021,
+    "abs_p50": 0.41451,
+    "abs_p90": 1.2255,
+    "over_1in_high": 13,
+    "over_1in_low": 29
+   },
+   "hip_reading_error_mm_median": 5.5618,
+   "knee_reading_error_mm_median": 0.19633,
+   "traced": {
+    "what": "32 random robots and every corner, centre and mount row; those that lifted",
+    "n": 731,
+    "rod_from_teacher_target_mm_median": {
+     "hip": 4.6391,
+     "knee": 2.0189
+    },
+    "random_n": 30,
+    "random_height_error_correlation_with_hold_end": {
+     "5": 0.64665,
+     "9": 0.88789,
+     "13": 0.93542,
+     "15": 0.97063
+    }
+   }
+  },
+  "round_20": {
+   "random": {
+    "n": 256,
+    "lifted_within_1in": 215,
+    "never_lifted": 4,
+    "unloaded": 3,
+    "never_touched": 0,
+    "pass": false
+   },
+   "falls_960": 0,
+   "falls_by_kind": {
+    "random": 0,
+    "corner": 0,
+    "centre": 0,
+    "mount": 0
+   },
+   "past_15deg": 0,
+   "reversals_per_s": {
+    "mean": 81.974,
+    "median": 77.5
+   },
+   "dead_zone_robots": {
+    "n": 17,
+    "lifted_within_1in": 14,
+    "never_lifted": 1,
+    "falls": 0,
+    "unloaded": 1
+   },
+   "height_error_in_lifted": {
+    "mean": -0.20148,
+    "sd": 0.6418,
+    "abs_p50": 0.36491,
+    "abs_p90": 1.1227,
+    "over_1in_high": 7,
+    "over_1in_low": 30
+   },
+   "hip_reading_error_mm_median": 5.4669,
+   "knee_reading_error_mm_median": 0.19646,
+   "traced": {
+    "what": "32 random robots and every corner, centre and mount row; those that lifted",
+    "n": 728,
+    "rod_from_teacher_target_mm_median": {
+     "hip": 9.0619,
+     "knee": 3.6769
+    },
+    "random_n": 31,
+    "random_height_error_correlation_with_hold_end": {
+     "5": 0.6805,
+     "9": 0.90564,
+     "13": 0.9471,
+     "15": 0.93982
+    }
+   }
+  }
+ },
+ "met": true
+}

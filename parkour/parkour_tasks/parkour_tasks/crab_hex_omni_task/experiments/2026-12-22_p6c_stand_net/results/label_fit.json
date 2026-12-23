@@ -1,0 +1,242 @@
+[
+ {
+  "label": "duty35",
+  "robots": 2880,
+  "steps": 10000,
+  "reg": false,
+  "seed": 0,
+  "train_loss_over_zero": 0.056,
+  "last": {
+   "r2_own_label": 0.739,
+   "right_way_over_2mm": 0.956,
+   "corr_with_mm": 0.801
+  },
+  "best_step": 1250,
+  "best": {
+   "r2_own_label": 0.742,
+   "right_way_over_2mm": 0.956,
+   "corr_with_mm": 0.815
+  },
+  "s": 33
+ },
+ {
+  "label": "duty35",
+  "robots": 2880,
+  "steps": 2500,
+  "reg": true,
+  "seed": 0,
+  "train_loss_over_zero": 0.09,
+  "last": {
+   "r2_own_label": 0.743,
+   "right_way_over_2mm": 0.956,
+   "corr_with_mm": 0.808
+  },
+  "best_step": 1000,
+  "best": {
+   "r2_own_label": 0.738,
+   "right_way_over_2mm": 0.954,
+   "corr_with_mm": 0.811
+  },
+  "s": 9
+ },
+ {
+  "label": "duty10",
+  "robots": 2880,
+  "steps": 10000,
+  "reg": false,
+  "seed": 0,
+  "train_loss_over_zero": 0.034,
+  "last": {
+   "r2_own_label": 0.816,
+   "right_way_over_2mm": 0.956,
+   "corr_with_mm": 0.828
+  },
+  "best_step": 1500,
+  "best": {
+   "r2_own_label": 0.821,
+   "right_way_over_2mm": 0.957,
+   "corr_with_mm": 0.836
+  },
+  "s": 33
+ },
+ {
+  "label": "duty10",
+  "robots": 2880,
+  "steps": 2500,
+  "reg": true,
+  "seed": 0,
+  "train_loss_over_zero": 0.058,
+  "last": {
+   "r2_own_label": 0.814,
+   "right_way_over_2mm": 0.955,
+   "corr_with_mm": 0.829
+  },
+  "best_step": 1000,
+  "best": {
+   "r2_own_label": 0.809,
+   "right_way_over_2mm": 0.953,
+   "corr_with_mm": 0.831
+  },
+  "s": 9
+ },
+ {
+  "label": "mm",
+  "robots": 2880,
+  "steps": 10000,
+  "reg": false,
+  "seed": 0,
+  "train_loss_over_zero": 0.031,
+  "last": {
+   "r2_own_label": 0.815,
+   "right_way_over_2mm": 0.956,
+   "corr_with_mm": 0.906
+  },
+  "best_step": 1000,
+  "best": {
+   "r2_own_label": 0.824,
+   "right_way_over_2mm": 0.956,
+   "corr_with_mm": 0.91
+  },
+  "s": 32
+ },
+ {
+  "label": "mm",
+  "robots": 2880,
+  "steps": 2500,
+  "reg": true,
+  "seed": 0,
+  "train_loss_over_zero": 0.051,
+  "last": {
+   "r2_own_label": 0.823,
+   "right_way_over_2mm": 0.956,
+   "corr_with_mm": 0.909
+  },
+  "best_step": 1000,
+  "best": {
+   "r2_own_label": 0.825,
+   "right_way_over_2mm": 0.956,
+   "corr_with_mm": 0.909
+  },
+  "s": 9
+ },
+ {
+  "label": "duty35",
+  "robots": 360,
+  "steps": 2500,
+  "reg": true,
+  "seed": 0,
+  "train_loss_over_zero": 0.028,
+  "last": {
+   "r2_own_label": 0.526,
+   "right_way_over_2mm": 0.898,
+   "corr_with_mm": 0.722
+  },
+  "best_step": 250,
+  "best": {
+   "r2_own_label": 0.548,
+   "right_way_over_2mm": 0.895,
+   "corr_with_mm": 0.738
+  },
+  "s": 9
+ },
+ {
+  "label": "mm",
+  "robots": 360,
+  "steps": 2500,
+  "reg": true,
+  "seed": 0,
+  "train_loss_over_zero": 0.016,
+  "last": {
+   "r2_own_label": 0.635,
+   "right_way_over_2mm": 0.899,
+   "corr_with_mm": 0.812
+  },
+  "best_step": 250,
+  "best": {
+   "r2_own_label": 0.661,
+   "right_way_over_2mm": 0.903,
+   "corr_with_mm": 0.821
+  },
+  "s": 9
+ },
+ {
+  "label": "duty35",
+  "robots": 720,
+  "steps": 2500,
+  "reg": true,
+  "seed": 0,
+  "train_loss_over_zero": 0.046,
+  "last": {
+   "r2_own_label": 0.621,
+   "right_way_over_2mm": 0.922,
+   "corr_with_mm": 0.762
+  },
+  "best_step": 1000,
+  "best": {
+   "r2_own_label": 0.625,
+   "right_way_over_2mm": 0.921,
+   "corr_with_mm": 0.766
+  },
+  "s": 9
+ },
+ {
+  "label": "mm",
+  "robots": 720,
+  "steps": 2500,
+  "reg": true,
+  "seed": 0,
+  "train_loss_over_zero": 0.024,
+  "last": {
+   "r2_own_label": 0.721,
+   "right_way_over_2mm": 0.923,
+   "corr_with_mm": 0.855
+  },
+  "best_step": 500,
+  "best": {
+   "r2_own_label": 0.732,
+   "right_way_over_2mm": 0.926,
+   "corr_with_mm": 0.859
+  },
+  "s": 9
+ },
+ {
+  "label": "duty35",
+  "robots": 1440,
+  "steps": 2500,
+  "reg": true,
+  "seed": 0,
+  "train_loss_over_zero": 0.066,
+  "last": {
+   "r2_own_label": 0.692,
+   "right_way_over_2mm": 0.943,
+   "corr_with_mm": 0.79
+  },
+  "best_step": 1250,
+  "best": {
+   "r2_own_label": 0.696,
+   "right_way_over_2mm": 0.944,
+   "corr_with_mm": 0.792
+  },
+  "s": 9
+ },
+ {
+  "label": "mm",
+  "robots": 1440,
+  "steps": 2500,
+  "reg": true,
+  "seed": 0,
+  "train_loss_over_zero": 0.036,
+  "last": {
+   "r2_own_label": 0.789,
+   "right_way_over_2mm": 0.946,
+   "corr_with_mm": 0.892
+  },
+  "best_step": 1250,
+  "best": {
+   "r2_own_label": 0.796,
+   "right_way_over_2mm": 0.948,
+   "corr_with_mm": 0.894
+  },
+  "s": 9
+ }
+]

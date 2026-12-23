@@ -205,3 +205,236 @@ trains). `results/gain_test.json` (`scripts/gain_test.py`): the runs' counts and
 `results/gain_hold_only.json` (`scripts/gain_hold_only.py`): 20/s and 35/s, one
 entry a gain and seed. The runs' per-robot `check.json`
 and `trace.npz` aren't in the repo.
+
+## PR 2: the trainer and a pilot
+
+Branch `p6c-stand-trainer` from main @ `0c1d24f4`.
+
+**The first pilot missed its rule, by the height count; the repeat on a fixed label met it** (215 of 256, 0 falls, 3 unloaded
+legs), and still hunts. In the first, after 20 rounds the network lifts 199 of 256 robots to within 1 in,
+where the rule asks for more than 202. It passes the other two easily: 1 fall (fewer than 19) and 6 unloaded legs (fewer
+than 42). Nothing was tuned or rerun until Nick chose to fix the label and repeat it. The full run hasn't been started.
+
+### What was built
+
+- **The network and its checkpoint** (`scripts/stand_net.py`): 2,635 inputs, 512 / 256 / 128 ELU, 12 duties. Its input
+  standardisation is part of the checkpoint. The checkpoint records the contract version, action mode, bands, label
+  gain and output order, and loading refuses one that differs from the scoring run in any of them, naming the first
+  difference.
+- **The trainer** (`scripts/train.py`): sn3's method on `check_rise.py`'s own `rise()`, one call a round.
+- **`check_rise.py --servo net --ckpt PATH`:** the network drives from the stand observation alone, its duties cut to the
+  robot's duty cap. A run that saw a NaN gives no bar. `check.json` also shows the robots that had a hip pot in its dead
+  zone on their own (`dead_zone_robots`).
+- **`check_gates.bar` answers only for whole runs:** each seed needs its 256 random, 696 corner, 4 centre and 4 mount
+  rows. Falls count over all 960, and before this a run without the other 704 could pass.
+
+### The choices
+
+- **Handover, per robot and round:** the teacher's share falls in a line from 1 in round 1 to 0 a third of the way in, so
+  the network drives alone from round 7 of 20 (50 of 150).
+- **Episodes:** a third of the robots wait 1-5 s at the start height; 5-15 s at the top; in rounds 2, 6, 10, ... every
+  robot holds 45 s.
+- **Rows:** every powered tick, a quarter of them stored. Left out: ticks after a robot's hold, and ticks with any stop
+  bit but the dead-zone hip pot's. Two kinds stay in:
+  - **a tick the bus owner then missed.** The miss is drawn after the observation, so the robot does read that input;
+  - **rows of robots that have fallen,** as in sn3.
+- **A past value is standardised with its own reading's current mean and spread.** In round 1 the oldest snapshots are
+  mostly copies of the start, and their own spread would be far too small for later rounds.
+- **A tenth of each round's robots is never trained on;** their loss is logged.
+- **Learning: rate 3e-4, batch 8,192, 1,000 steps a round,** the rate falling on a cosine over the run. From the fit below.
+
+### The offline fit
+
+Two teacher-driven rounds: 943,400 rows to train on, 104,359 from robots held out. The loss is the squared duty error,
+averaged over the four phases; the labels' own variance is 0.07 to 0.13 a phase. Held-out loss after so many steps, first
+seed (`results/offline_fit.json` has every fit):
+
+| rate | batch | 500 | 1,000 | 2,000 | 5,000 | 10,000 |
+|---|---|---|---|---|---|---|
+| **3e-4** | **8,192** | 0.0106 | 0.0096 | 0.0091 | 0.0088 | |
+| 3e-4, over 10,000 | 8,192 | | 0.0095 | 0.0092 | 0.0091 | 0.0092 |
+| 1e-3 | 8,192 | 0.0104 | 0.0097 | 0.0095 | 0.0093 | |
+| 1e-3, over 10,000 | 8,192 | | 0.0094 | 0.0092 | 0.0097 | 0.0099 |
+| 3e-3 | 8,192 | 0.0112 | 0.0101 | 0.0093 | 0.0093 | |
+| 3e-4 | 2,048 | 0.0118 | 0.0101 | 0.0092 | 0.0084 | |
+| 1e-3 | 2,048 | 0.0121 | 0.0101 | 0.0090 | 0.0082 | |
+
+- **It levels off by about 2,000 steps,** and one round alone reaches 0.0124 in 1,000 against 0.0121 in 2,500. So 1,000 a
+  round takes in what a round adds.
+- **3e-4 overfits less** than 1e-3 when the steps run on.
+- **Batch 2,048 is up to 12 % better at 5,000 steps.** 8,192 was kept: the pilot takes 20,000 steps.
+- **The fit can't show how the network drives.** Every row in it is the teacher's. The pilot shows that this mattered.
+
+### The pilot
+
+20 rounds from process seed 100000, scored on seed 4245 (`results/pilot.json`, `results/pilot_train_log.jsonl`). Counts
+are of the 256 random robots; falls are of all 960.
+
+| seed 4245 | lifted and within 1 in | never lifted | falls | unloaded leg | reversals a second, mean (median) |
+|---|---|---|---|---|---|
+| network, round 10 | 181 | 6 | 2 | 10 | 85.9 (84.5) |
+| **network, round 20** | **199** | **3** | **1** | **6** | **102.3 (106.0)** |
+| the rule for round 20 | more than 202: **missed** | | fewer than 19: met | fewer than 42: met | |
+| position-holding controller | 202 | 52 | 19 | 43 | 0.8 (0.0) |
+| teacher, delayed rods | 253 | 3 | 9 | 23 | 18.3 (17.2) |
+| teacher, true rods | 250 | 6 | 1 | 0 | 3.5 (0.0) |
+| Nick's bar, a seed | at least 90 % (231): **missed**, 78 % | | (over three seeds) | at most 9: met | |
+
+- **Falls by kind at round 20:** 1 random robot; no corner, centre or mount row. None went past 15°.
+- **Dead-zone robots at round 20:** 17, of which 13 within 1 in, 1 never lifted, no falls, no unloaded leg. The
+  position-holding controller has 16 within 1 in, 6 falls and 5 unloaded.
+- **It was started twice.** The first start crashed in round 5: a full buffer that took no row of a tick stopped the run.
+  That was fixed and the pilot began again from round 1 with the same seeds and settings. Its first four rounds gave the
+  same numbers.
+
+### Why the height misses
+
+From the logs and traces of these runs, and one offline fit; no simulation was run to test it.
+
+**What is shown:**
+- **It lifts the robots but doesn't settle them at the right height.** Only 3 stay on the table, against the
+  position-holding controller's 52. Of the 253 that lift, 26 end over 1 in high and 28 over 1 in low; the errors average
+  zero with a spread (sd) of 0.82 in. The controller, which is given the true height, has 0.34 in.
+- **Each robot's error is set early and stays.** In the 31 random robots with a trace that lifted, the error at 9 s
+  correlates 0.83 with the error at the hold's end. Over the 248 that lifted in both scorings, the errors at rounds 10
+  and 20 correlate 0.79.
+- **It hunts, and more as training goes on.** The duties reverse 5 times a second for the network's robots in
+  round 2, 62 in round 7 and 122 in round 20.
+- **It doesn't predict the labels on robots it hasn't seen.** At round 20 the held-out loss is 0.49 to 0.86 a phase
+  against 0.21 to 0.27 in training. In the hold it is 0.86, while answering 0 every time could cost at most about 0.82
+  (the mean square of the drawn duty caps). Part of the gap is that the training rows still include the earlier rounds'.
+- **The same network fitted the teacher's own rises to 0.009.** The labels got hard once the network drove.
+
+**What the label asks for while the network drives** (checked afterwards on the scored run's trace, 735 lifted robots,
+mostly the corner rows; motor numbers are the bands' centres):
+- **It is nearly always full power.** In the hold a hip's label is at its cap 86 % of the time and a knee's 89 %. At 35/s
+  a hip gets there at 3.6 mm of rod error and a knee at 1.1 mm.
+- **It asks for about six times the height the body is off.** At the hold's end the body is 8 mm off at the median and
+  the label's height term asks for 51 mm. The teacher's height correction is a running sum, and it keeps adding up while
+  the network drives. It seldom points the wrong way: 4 % of the samples with the body over 5 mm off. So the label says
+  which way, and hardly how far.
+- **Sensor error isn't what hides the direction.** Against the true target, the readings put a hip rod on the wrong side
+  in 7 % of the samples and a knee rod in 0.3 %. What the network can't read is the target itself: the floor under each
+  foot and the body's height.
+
+**It memorises its robots.** Scoring every stored row as each round's held-out robots were scored would give a training
+loss of 0.66 in the hold at round 20; it is 0.25.
+
+**What an offline fit says** (`scripts/label_fit.py`, `results/label_fit.json`; the memory test's four teacher-driven
+recordings, the same network, 480 robots it never saw, one seed a fit):
+- **More robots help:** 360, 720, 1,440 and 2,880 robots give the right direction on 90, 92, 94 and 95 % of the rods over
+  2 mm off, with the 35/s label.
+- **A graded label doesn't improve the direction, only the amount.** The 35/s duty, a 10/s duty and the plain error in mm
+  all give 95-96 %. Their correlation with the error in mm is 0.81, 0.83 and 0.91.
+- **It can't show how a network drives.** The errors in it are large and wander; the ones left when the network drives are
+  those it couldn't see.
+
+**Not shown:** that a label without the running sum, or a gentler one, would lift the height count.
+
+**Longer holds are worse.** In round 18 (45 s) 592 of 960 robots end within 1 in and 125 have an unloaded leg; in round 19
+(5-15 s) 726 and 33.
+
+**It was still improving:** 616 of 960 within 1 in at round 7, 744 at round 20. Whether 150 rounds would pass isn't
+known, and the hunting grew over the same rounds.
+
+### The labels, fixed (Nick 12-23: "Fix and repeat")
+
+**The fault is in both of the teacher's running sums, height and tilt.** Split over the legs, the round-20 label's rod error
+in the hold is mostly the height sum (hips 13.9 mm rms, where the true height error is worth 3.0) and the tilt sum (5.8 mm,
+on bodies tilted 0.2-0.4 deg at the median). The legs' own share is 1.1 mm.
+
+**The fix, in the label only** (`duty_servo.TeacherRule`'s `unwind_s`, `check_rise.py --unwind-s T --kp 20`):
+- Each goal tick both sums give back 0.109 s / T of the gap between the targets and the rods. Rods that follow leave them
+  alone; rods that don't hold the height request at 0.5 T times the true error. A leg's own gap stays.
+- The label's gain is 20/s. The teacher's defaults don't change.
+
+**The rule, fixed before the runs** (the plan's), and what came out, seed 4245 (`results/label_checks.json`):
+
+| who drives | must hold | T = 2 s | T = 4 s | today's teacher, 35/s |
+|---|---|---|---|---|
+| teacher, true rods: within 1 in | at least 245 | **243, missed** | 248 | 250 |
+| falls; past 15 deg; unloaded | at most 3; 0; at most 9 | 1; 0; 0 | 1; 0; 0 | 1; 0; 0 |
+| median height miss | within 0.25 in | **-0.48 in, missed** | -0.24 in | 0.00 in |
+| teacher, delayed rods: within 1 in | at least 248 | **243, missed** | 250 | 253 |
+| falls; unloaded; reversals a second | at most 9; 23; 12.2 | 6; 9; 5.7 | 6; 7; 5.7 | 9; 23; 18.3 |
+| the first pilot's round-20 network: hip labels at full power | at most 43 % | 10 % | 30 % | 86 % |
+| knee labels at full power | at most 45 % | 40 % | **45.6 %, missed** | 89 % |
+
+**Neither passes, so nothing was trained on it.** 2 s stops low: a request that small stalls against the robot's weight.
+4 s drives well and misses the last line by 0.6 points (resampling the robots, 43-48 %). In the 31 random robots with a
+trace the drop is smaller: 55 % of the hip labels and 71 % of the knees' at 4 s, from 84 % and 95 %.
+
+**Nick's call (12-23): repeat the pilot at 4 s despite the narrow miss.** Same rounds, seeds, learning settings and rule.
+
+### The repeat pilot: it meets the rule, and still hunts
+
+The same 20 rounds, seeds, learning settings and rule, at `5cf38929`, on the label above at 4 s (`results/pilot_repeat.json`,
+`results/pilot_repeat_train_log.jsonl`). Counts as in the first pilot's table, seed 4245.
+
+| | lifted and within 1 in | never lifted | falls | unloaded leg | reversals a second, mean (median) |
+|---|---|---|---|---|---|
+| round 10 (first pilot) | 207 (181) | 7 (6) | 2 (2) | 3 (10) | 71.8 (85.9) |
+| **round 20 (first pilot)** | **215** (199) | 4 (3) | **0** (1) | **3** (6) | **82.0**, median 77.5 (102.3, 106.0) |
+| the rule for round 20 | more than 202: met | | fewer than 19: met | fewer than 42: met | above 51: ask Nick before the full run |
+
+- **It isn't at Nick's bar yet:** 215 is 84 %, and the bar asks for at least 231 (90 %) on seeds 4242-4244.
+- **Against the first pilot,** 34 of the 256 robots came within 1 in and 18 fell out. One training run each, so part of the
+  difference can be chance.
+- **It stops low.** 30 of the 252 that lifted end over 1 in low and 7 over 1 in high; the mean is 0.20 in low. The label's own
+  teacher stops 0.24 in low on the true rods. Moving every robot up by the median miss (0.13 in) would put 222 within 1 in.
+- **The hunting grew with training again:** 43 reversals a second in round 7's robots, 101 in round 20's (62 and 122 in the
+  first pilot).
+- **Longer holds hurt less.** In round 18 (45 s) 757 of 960 end within 1 in with 40 unloaded; the first pilot had 592 and 125.
+- **The labels are less often at full power on random robots only:** hips 41 % and knees 65 % of the hold in training round 20
+  (all random). In the round-20 scoring the corner robots pull it back up: hips 81 % and knees 82 % over every traced robot,
+  from 34 % and 50 % at round 10; the 31 random ones have 47 % and 67 %.
+- **The corner robots sank between the two scorings:** 657 of 696 within 1 in at round 10 (median 0.46 in low), 556 at round 20
+  (0.81 in low). None fell. The rule and the bar count height on random robots only, falls on all.
+- **Held-out loss in the hold** is 0.54 at round 20 against 0.20 in training. It has been flat since round 7.
+
+### Checks
+
+- **Nothing old moved.** The teacher on seed 4242 (`--slop --repeats 4`): all 960 rows equal PR 1's, entry by entry. Again with the label's fix in the code and off.
+- **Rows are aligned.** Two rounds were replayed and stored rows matched back to their robot and tick: the same rods,
+  phase and label, no row from after a hold, and no robot both trained on and held out. Rows that matched two ticks are
+  one robot whose observation didn't change between them: of 108 such pairs in one round, 83 follow a missed tick with no
+  new board frame or IMU sample between, and the true rods, so the label, had moved.
+- **Two bugs in the sample buffer, both fixed.** Two rows of one tick that drew the same slot were written together and
+  could mix, about one row in 64 ticks at full size; now the later one is kept whole. That fix then caused the crash above.
+  **sn3's own buffer still has the first bug.**
+- **Output k drives the joint label k is for.** Pushing one joint at a time moved that joint's label by 0.55 to 1.39 and
+  any other's by 0.07 at most.
+- **The driver reads only the observation.** A driver given nothing but the observation and the duty caps gave 960 of 960
+  identical rows. In training, round 2's duties equal the reloaded round-1 checkpoint's on every tick.
+- **A reloaded checkpoint** gives identical outputs.
+- **Main memory stays flat:** 25.6 GB from round 5, when the buffer was full, to round 20.
+- **Tests:** one new (`test_p6c_stand_net.py`: a checkpoint that differs in any recorded field is refused, a matching one
+  gives identical outputs), and the bar's test extended for whole runs.
+- **Unit suite** (`tests/unit`, on the final code with main merged in): 8,714 passed, 219 skipped, 3 failed, the three known ones (the two task4
+  tests and the rod-speed test, recorded data missing). The battery test can't be imported here: it needs tkinter.
+
+### Not verified
+
+- **Why it hunts.** The new label asks for full power less often, and the hunting is down by a fifth, not gone.
+- **How much of the repeat's gain is the label.** Each label has one training run.
+- **The trace's label numbers** come from scripts that aren't in the repo.
+- **Seeds 4242-4244** weren't scored with the network.
+- **Rows through the full buffer after its fix** were checked with made-up rows, not by replaying a round.
+- **The stopping rule** (two scores in a row below the position-holding controller after one above) never triggered.
+
+### For the full run, if it goes ahead
+
+- **Command,** in a scope of its own because the machine has run out of main memory once on this work, and under the
+  shared GPU lock:
+  `systemd-run --user --scope -p MemoryMax=44G -p MemorySwapMax=0 flock <GPU lock> timeout 64800 python -B scripts/train.py --out <dir> --rounds 150 --score-every 25 --headless`
+- **Time:** in the repeat a round took 4.5 min, a 45 s one 7.5 min, a scoring 3.3 min. That makes 13.6 hours (11.7 at the first
+  pilot's pace), not the plan's 10.
+- **Main memory:** 32.4 GB at the peak, trainer and scoring run together. **GPU memory:** 10.7 GB of 16.
+- **It can't resume.** `model_last.pt` is written every round, but the buffer isn't saved.
+- **Watch:** reversals a second, the held-out loss in the hold, `ever_at_clamp`, and `main_memory_gb` (flat once
+  `buffer_rows` reaches 1,500,000).
+
+### Backing data
+
+`results/offline_fit.json` (every fit's curve), `results/label_fit.json`, `results/pilot.json` (the scores, the references and the trace's numbers)
+and `results/pilot_train_log.jsonl` (a line a round); the same two for the repeat, `results/pilot_repeat*`; `results/label_checks.json`. The checkpoints, `check.json` and `trace.npz` aren't in the repo.
