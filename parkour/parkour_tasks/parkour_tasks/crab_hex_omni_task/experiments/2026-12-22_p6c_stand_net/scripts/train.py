@@ -80,7 +80,7 @@ class Buffer:
             take = t.cat([take, rest])
             # a slot drawn twice keeps the later row: written together, the two rows mix, or trade labels
             last = dict(zip(slot.tolist(), take.tolist()))
-            slot, take = t.tensor(list(last)), t.tensor(list(last.values()))
+            slot, take = (t.tensor(list(x), dtype=t.long) for x in (last, last.values()))
         self.obs[slot], self.label[slot], self.phase[slot] = obs[take], label[take], phase[take]
         self.n += k
         self.seen += len(obs)
