@@ -385,8 +385,11 @@ The same 20 rounds, seeds, learning settings and rule, at `5cf38929`, on the lab
 - **The hunting grew with training again:** 43 reversals a second in round 7's robots, 101 in round 20's (62 and 122 in the
   first pilot).
 - **Longer holds hurt less.** In round 18 (45 s) 757 of 960 end within 1 in with 40 unloaded; the first pilot had 592 and 125.
-- **The labels are less often at full power:** hips 41 % and knees 65 % of the hold in round 20, every robot counted. The first
-  pilot didn't log this.
+- **The labels are less often at full power on random robots only:** hips 41 % and knees 65 % of the hold in training round 20
+  (all random). In the round-20 scoring the corner robots pull it back up: hips 81 % and knees 82 % over every traced robot,
+  from 34 % and 50 % at round 10; the 31 random ones have 47 % and 67 %.
+- **The corner robots sank between the two scorings:** 657 of 696 within 1 in at round 10 (median 0.46 in low), 556 at round 20
+  (0.81 in low). None fell. The rule and the bar count height on random robots only, falls on all.
 - **Held-out loss in the hold** is 0.54 at round 20 against 0.20 in training. It has been flat since round 7.
 
 ### Checks
@@ -423,8 +426,9 @@ The same 20 rounds, seeds, learning settings and rule, at `5cf38929`, on the lab
 
 - **Command,** in a scope of its own because the machine has run out of main memory once on this work, and under the
   shared GPU lock:
-  `systemd-run --user --scope -p MemoryMax=44G -p MemorySwapMax=0 flock <GPU lock> timeout 50400 python -B scripts/train.py --out <dir> --rounds 150 --score-every 25 --headless`
-- **Time:** a round takes 3.9 min, a 45 s one 6.6 min, a scoring 2.9 min. That makes 11.7 hours, not the plan's 10.
+  `systemd-run --user --scope -p MemoryMax=44G -p MemorySwapMax=0 flock <GPU lock> timeout 64800 python -B scripts/train.py --out <dir> --rounds 150 --score-every 25 --headless`
+- **Time:** in the repeat a round took 4.5 min, a 45 s one 7.5 min, a scoring 3.3 min. That makes 13.6 hours (11.7 at the first
+  pilot's pace), not the plan's 10.
 - **Main memory:** 32.4 GB at the peak, trainer and scoring run together. **GPU memory:** 10.7 GB of 16.
 - **It can't resume.** `model_last.pt` is written every round, but the buffer isn't saved.
 - **Watch:** reversals a second, the held-out loss in the hold, `ever_at_clamp`, and `main_memory_gb` (flat once
