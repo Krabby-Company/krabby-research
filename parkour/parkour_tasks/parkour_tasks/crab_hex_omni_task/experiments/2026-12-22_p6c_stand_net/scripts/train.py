@@ -37,7 +37,7 @@ PHASES = ("start_hold", "before_lift_off", "rising", "hold")
 #: sn3's: the share of ticks stored, the rows kept, and the cap between the phases' loss weights
 KEEP, BUFFER_ROWS, WEIGHT_MAX = 0.25, 1_500_000, 20.0
 HELD_OUT = 0.1                          # of each round's robots: never trained on, their loss logged
-LR, BATCH, STEPS = 1e-3, 8192, 500      # a round's learning steps; the rate falls on a cosine over the whole run
+LR, BATCH, STEPS = 3e-4, 8192, 1000     # a round's learning steps; the rate falls on a cosine over the whole run
 #: the position-holding controller's numbers on seed 4245 (the plan's): a score beats it on all three
 REFERENCE = {"lifted_within_1in": 202, "falls": 19, "unloaded": 42}
 
@@ -48,6 +48,11 @@ def load_module(path: Path, name: str):
     sys.modules[name] = mod
     spec.loader.exec_module(mod)
     return mod
+
+
+def main_memory_gb() -> float:
+    """This process's main memory now: the buffer is most of it, so it should stay flat."""
+    return int(Path("/proc/self/statm").read_text().split()[1]) * os.sysconf("SC_PAGE_SIZE") / 1e9
 
 
 # ---------------------------------------------------------------------------------------------- learning
@@ -73,6 +78,9 @@ class Buffer:
             rest = rest[t.rand(len(rest), generator=self.gen, dtype=t.float64) < BUFFER_ROWS / nth]
             slot = t.cat([slot, t.randint(0, BUFFER_ROWS, (len(rest),), generator=self.gen)])
             take = t.cat([take, rest])
+            # a slot drawn twice keeps the later row: written together, the two rows mix, or trade labels
+            last = dict(zip(slot.tolist(), take.tolist()))
+            slot, take = t.tensor(list(last)), t.tensor(list(last.values()))
         self.obs[slot], self.label[slot], self.phase[slot] = obs[take], label[take], phase[take]
         self.n += k
         self.seen += len(obs)
@@ -300,7 +308,7 @@ def main() -> None:
                 line["score"] = {"failed": repr(exc)}
             if falling_back(scores, alone):
                 stop = "two scores in a row don't beat the position-holding controller, after one that did"
-        line.update({"total_s": time.time() - t0, "stop": stop})
+        line.update({"total_s": time.time() - t0, "main_memory_gb": main_memory_gb(), "stop": stop})
         log.write(json.dumps(line) + "\n")
         log.flush()
         print("[TRAIN]", json.dumps(line), flush=True)
