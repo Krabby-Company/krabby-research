@@ -123,11 +123,14 @@ class PlantCtx(FakeCtx):
         return {joint: self.ram[joint][VREF_FIELD] for joint in self.joints}
 
     def readings(self) -> dict[str, Any]:
-        """Board 1 as the state's ``boards`` gives it to a routine: its joints, and NO_CONFIG
-        while it holds no saved config."""
+        """Board 1 as the state's ``boards`` gives it to a routine: its joints (at no travel limit,
+        unless the model says so), and NO_CONFIG while it holds no saved config."""
         joints: list[dict[str, Any]] = [{}, {}, {}]
         for joint, model in self.joints.items():
-            joints[joint - 1] = {"pot": model.pot, "hall": model.hall, "current_ma": model.current_ma}
+            joints[joint - 1] = {
+                "pot": model.pot, "hall": model.hall, "current_ma": model.current_ma,
+                "lower": getattr(model, "lower", False), "upper": getattr(model, "upper", False),
+            }
         flags = {"NO_CONFIG": self.flash is None}
         return {"boards": [{"leg_id": 1, "reboots": 0, "node_flags": flags, "joints": joints}]}
 

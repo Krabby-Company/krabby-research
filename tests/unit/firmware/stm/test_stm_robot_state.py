@@ -222,7 +222,7 @@ def test_joint_fields_follow_the_host_boards_motor_by_motor(live) -> None:
             assert joint["dac_code"] == raw_status[leg_id][f"J{joint_id}_DAC_CODE"]
             assert joint["position"] is None  # uncalibrated: NaN on the wire
             assert joint["board_cal_bit"] is False
-            assert joint["homed_this_boot"] == "unknown"
+            assert joint["homed_this_boot"] == "unknown" and "curl_home_count" not in joint  # no control core
     for absent in (3, 4, 5, 6):
         assert _board(state, absent)["present"] is False
         assert _board(state, absent)["stale"] is True

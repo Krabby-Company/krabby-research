@@ -1256,7 +1256,7 @@ def cmd_stroke(
         if last is not None and not last.get("planned"):
             _say(
                 f"stroke {key}: ended latched; its VREF ({vref_mv} mV) wasn't put back, so the joint stays "
-                "masked to the sticks until a stroke ends normally or the board reboots", err=True,
+                "masked to the sticks until a stroke of it ends normally or the board reboots", err=True,
             )
         return code
     result = last.get("result") or {}
@@ -1331,7 +1331,7 @@ def cmd_seek(link: Link, leg: int, joint: int, ref_run: int, limit_s: float = SE
         if last is not None and not last.get("planned"):
             _say(
                 f"seek {key}: ended latched; its VREF wasn't put back, so the joint stays masked to the sticks "
-                "until a stroke ends normally or the board reboots", err=True,
+                "until a stroke of it ends normally or the board reboots", err=True,
             )
         return code
     result = last.get("result") or {}

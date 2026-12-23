@@ -15,8 +15,11 @@ Rules worth knowing before reading a field:
   has its own age (``status_age_s``), which anything reading STATUS flags (FAULT_LATCHED,
   CMD_TIMEOUT, current) must check too.
 - ``board_cal_bit``: the board's CALIBRATED bit. It reads 1 after a power cycle that lost
-  the encoder zero, so it is never shown as "calibrated". ``homed_this_boot`` stays
-  ``"unknown"`` until a later stage fills it.
+  the encoder zero, so it is never shown as "calibrated".
+- ``homed_this_boot``: for a knee with the control core on, true while the bus owner holds its
+  home (``curl_home_count``, the raw hall count at its curl end, else null) and its board hasn't
+  rebooted or been silent for over 1 s since. ``"unknown"`` for every other joint, and for every
+  joint with the control core off.
 - ``duty``: the duty the board reports applying (TELEMETRY), not what was commanded. The
   board reports it in logical sign (``telemetry_handler.c``); what was sent is under
   ``sent``.
@@ -124,6 +127,22 @@ def _joint(
     return joint
 
 
+def _knee_home(leg_id: int, rx: mcu_can.RxSnapshot, now: float) -> int | None:
+    """The knee's home count, or None: never homed, or its board rebooted or went silent since
+    (the bus owner drops the home at its next look; no state shows it in between)."""
+    home = (rx.knee_homes or {}).get(leg_id)
+    if home is None:
+        return None
+    for kind in ("telemetry", "status"):
+        stamp = rx.stamps.get((leg_id, kind))
+        if stamp is None or now - stamp.mono > mcu_can.SILENT_AFTER_S:
+            return None
+    for broken in (rx.last_uptime_reset_mono.get(leg_id), rx.last_silence_end_mono.get(leg_id)):
+        if broken is not None and broken >= home.mono:
+            return None
+    return home.count
+
+
 def _board(leg_id: int, rx: mcu_can.RxSnapshot, now: float) -> dict[str, Any]:
     stamps = {kind: rx.stamps.get((leg_id, kind)) for kind in mcu_can.RX_KINDS}
     telemetry_stamp = stamps["telemetry"]
@@ -151,6 +170,11 @@ def _board(leg_id: int, rx: mcu_can.RxSnapshot, now: float) -> dict[str, Any]:
             "commit": _number(info.get("commit")),
         }
 
+    joints = [_joint(joint_id, telemetry, status, telemetry_age, status_age) for joint_id in ids.JOINT_IDS]
+    if rx.knee_homes is not None:
+        count = _knee_home(leg_id, rx, now)
+        joints[ids.JOINT_K - 1].update(homed_this_boot=count is not None, curl_home_count=count)
+
     return {
         "leg_id": leg_id,
         "present": newest is not None,
@@ -169,10 +193,7 @@ def _board(leg_id: int, rx: mcu_can.RxSnapshot, now: float) -> dict[str, Any]:
         "last_reboot_age_s": None if last_reboot is None else now - last_reboot,
         "node_flags": {flag: _flag(status.get(flag)) for flag in NODE_FLAGS},
         "firmware": firmware,
-        "joints": [
-            _joint(joint_id, telemetry, status, telemetry_age, status_age)
-            for joint_id in ids.JOINT_IDS
-        ],
+        "joints": joints,
     }
 
 

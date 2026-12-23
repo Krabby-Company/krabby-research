@@ -33,6 +33,7 @@ from firmware.stm import bus_owner as bo
 from firmware.stm import calibration_file as calfile
 from firmware.stm import codec, ids, mcu_can
 from firmware.stm.mcu_can import KrabbyMCUCANSDK
+from firmware.stm.robot_state import robot_state
 from firmware.stm.routines import REGISTRY, ZERO_GRID, Routine, ZeroHold
 
 CAP = 0.3
@@ -1947,3 +1948,151 @@ def test_a_config_request_to_a_missing_board_from_bind_refuses_the_start(clock):
     assert not ack.ok and ack.reason.startswith('error in routine: ValueError("config to board 2')
     sim.run(0.2)
     assert sim.fatal == [] and sim.owner._routine is None and sim.config_sent() == []
+
+
+# --- P3b: knee homes -------------------------------------------------------------------------
+
+HOMES = {1: 517, 2: 1203}  # board -> its knee's raw hall count at the curl end
+
+
+def homed_sim(clock) -> Sim:
+    """Board 1 on can0 and board 2 on can1, both knees homed by a routine that has ended."""
+
+    def fn(r, now, elapsed, state):
+        for leg, count in HOMES.items():
+            r.ctx.set_knee_home(leg, count)
+        assert {leg: r.ctx.knee_home(leg) for leg in HOMES} == HOMES
+        return None
+
+    sim = scripted_sim(clock, fn, layout={"can0": (1,), "can1": (2,)})
+    assert knees(sim) == [(False, None), (False, None)], "an owner starts with no homes"
+    start_scripted(sim)
+    sim.run(0.1)
+    assert knees(sim) == [(True, 517), (True, 1203)]
+    return sim
+
+
+def knees(sim: Sim) -> list[tuple[Any, Any]]:
+    """Boards 1 and 2's ``homed_this_boot`` and ``curl_home_count``; their other joints stay unknown."""
+    boards = robot_state(sim.sdk)["boards"][:2]
+    for board in boards:
+        yaw, hip, _knee = board["joints"]
+        assert yaw["homed_this_boot"] == hip["homed_this_boot"] == "unknown"
+        assert "curl_home_count" not in yaw and "curl_home_count" not in hip
+    return [(b["joints"][2]["homed_this_boot"], b["joints"][2]["curl_home_count"]) for b in boards]
+
+
+def lost(sim: Sim) -> list[tuple[str, str]]:
+    return [(f["joint"], f["reason"]) for f in sim.log.kinds("home") if f["what"] == "lost"]
+
+
+def _reboot_between_looks(sim: Sim) -> None:
+    sim.boards[1].reboot(sim.now)
+    sim.held(0.2)
+
+
+def _silent(sim: Sim) -> None:
+    sim.boards[1].silent = True
+    sim.run(1.1)
+
+
+def _silent_between_looks(sim: Sim) -> None:
+    """The board is back, its uptime still counting, before the owner looks again."""
+    sim.boards[1].silent = True
+    sim.held(1.1)
+    sim.boards[1].silent = False
+    sim.held(0.2)
+
+
+def _own_config(op: int):
+    def lose(sim: Sim) -> None:
+        # Pulse also SETs VREFs on both boards: board 2's home shows that a SET keeps it.
+        sim.start_pulse(config=[(1, op, 0, 0, 0)], hold_s=0.4)
+        sim.run(0.6)
+
+    return lose
+
+
+def _own_load_unanswered(sim: Sim) -> None:
+    sim.boards[1].mute_config = True
+    sim.start_pulse(config=[(1, LOAD, 0, 0, 0)])
+    sim.until(lambda: bool(sim.config_sent()), 0.4)
+
+
+def _foreign_config(sim: Sim) -> None:
+    sim.foreign_frame("can0", can_id=ids.config_request_can_id(1))
+
+
+@pytest.mark.parametrize("lose, why", [
+    (_reboot_between_looks, "the board rebooted"),
+    (_silent, "the board was silent for over 1 s"),
+    (_silent_between_looks, "the board was silent for over 1 s"),
+    (_own_config(LOAD), "config LOAD"),
+    (_own_config(ids.CONFIG_OP_DEFAULTS), "config DEFAULTS"),
+    (_own_load_unanswered, "config LOAD"),
+    (_foreign_config, "a config request from another sender"),
+], ids=["reboot", "silent", "silent between looks", "load", "defaults", "load unanswered", "foreign config"])
+def test_a_knees_home_is_lost_and_the_other_boards_kept(clock, lose, why):
+    sim = homed_sim(clock)
+    lose(sim)
+    sim.run(0.02)
+    assert knees(sim) == [(False, None), (True, 1203)]
+    assert lost(sim) == [("1.3", why)]
+
+
+def test_a_short_silence_keeps_a_home(clock):
+    sim = homed_sim(clock)
+    sim.boards[1].silent = True
+    sim.run(0.8)
+    sim.boards[1].silent = False
+    sim.run(0.2)
+    assert knees(sim) == [(True, 517), (True, 1203)] and lost(sim) == []
+
+
+def _dropped_foreign_frames(sim: Sim, monkeypatch) -> None:
+    monkeypatch.setattr(
+        sim.sdk, "foreign_frames_since", lambda seq: mcu_can.ForeignFrames(events=[], dropped=3, last_seq=seq + 3)
+    )
+    sim.run(0.02)
+
+
+def _failed_owner(sim: Sim, monkeypatch) -> None:
+    sim.buses["can1"].fail = True
+    sim.cmd(lambda: sim.owner.stop("page"))
+    assert sim.owner.failed
+
+
+@pytest.mark.parametrize("lose, why", [
+    (_dropped_foreign_frames, "frames from another sender that weren't kept"),
+    (_failed_owner, "the bus owner failed"),
+    (lambda sim, _monkeypatch: sim.owner.close(), "the bus owner closed"),
+], ids=["dropped foreign frames", "failed", "closed"])
+def test_every_home_is_lost_when_the_owner_cant_vouch_for_any(clock, monkeypatch, lose, why):
+    sim = homed_sim(clock)
+    lose(sim, monkeypatch)
+    assert knees(sim) == [(False, None), (False, None)]
+    assert lost(sim) == [("1.3", why), ("2.3", why)]
+
+
+def test_a_home_is_refused_while_a_config_request_is_pending_and_dropped_on_request(clock):
+    """A LOAD on its way would wipe the limits a home set now goes with."""
+
+    def fn(r, now, elapsed, state):
+        if "load" not in r.mem:
+            r.mem["load"] = r.ctx.config(1, LOAD)
+        if r.ctx.reply(r.mem["load"]) is None:
+            with pytest.raises(ValueError, match="config request to it is pending"):
+                r.ctx.set_knee_home(1, 517)
+            r.mem["refused"] = True
+            return ZERO_GRID
+        r.ctx.set_knee_home(1, 517)
+        assert r.ctx.knee_home(1) == 517
+        r.ctx.drop_knee_home(1, "homing again")
+        assert r.ctx.knee_home(1) is None
+        return None
+
+    sim = scripted_sim(clock, fn)
+    r = start_scripted(sim)
+    sim.run(0.5)
+    assert r.mem["refused"] and sim.log.kinds("routine_end")[-1]["reason"] == "planned end"
+    assert knees(sim)[0] == (False, None) and lost(sim) == [("1.3", "homing again")]
