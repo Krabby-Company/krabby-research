@@ -217,10 +217,10 @@ def log_events(log_dir: Path, kind: str) -> list[dict[str, Any]]:
 def frozen_garbage() -> Iterator[None]:
     """Run a full garbage collection and freeze what it leaves out of later ones.
 
-    In a full run the test process holds some 300k objects by this file, and an automatic full
-    collection during a routine stopped every thread for 65 ms on a desktop, more on CI's
-    runners: long enough for the owner to find the rig's board silent past its 150 ms stale
-    window and end the routine (``board 1 stale``). The HAL's own process holds far fewer."""
+    Late in a full run the test process holds so many objects that an automatic full collection
+    during a routine can stop every thread for 150-300 ms (measured on a desktop, 2026-12-22):
+    long enough for the owner to find the rig's board silent past its 150 ms stale window and
+    end the routine (``board 1 stale``). The HAL's own process holds far fewer."""
     gc.collect()
     gc.freeze()
     try:
