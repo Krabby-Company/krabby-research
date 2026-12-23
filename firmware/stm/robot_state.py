@@ -15,17 +15,22 @@ Rules worth knowing before reading a field:
   has its own age (``status_age_s``), which anything reading STATUS flags (FAULT_LATCHED,
   CMD_TIMEOUT, current) must check too.
 - ``board_cal_bit``: the board's CALIBRATED bit. It reads 1 after a power cycle that lost
-  the encoder zero, so it is never shown as "calibrated". ``homed_this_boot`` stays
-  ``"unknown"`` until a later stage fills it.
+  the encoder zero, so it is never shown as "calibrated".
+- ``homed_this_boot``: for a knee with the control core on, true while the bus owner holds its
+  home (``curl_home_count``, the raw hall count at its curl end, else null) and its board hasn't
+  rebooted or been silent for over 1 s since. ``"unknown"`` for every other joint, and for every
+  joint with the control core off.
 - ``duty``: the duty the board reports applying (TELEMETRY), not what was commanded. The
   board reports it in logical sign (``telemetry_handler.c``); what was sent is under
   ``sent``.
 - ``rebooted``: set once a board's STATUS ``uptime_ms`` went backwards since the SDK started,
   and kept for the session (``reboots`` counts them).
 - ``imu``: two slots, ``zed`` and ``separate`` (``firmware.stm.imu_slots``). Each stays invalid
-  and empty until a source writes it (on the desk, the rig's IMU frames, accepted only when
-  every bus is virtual); nothing writes placeholder values into them. ``receive_time`` is on
-  the same clock as ``now``.
+  and empty until a source writes it (the robot's IMUs through ``firmware.stm.imu_source``; on
+  the desk, the rig's IMU frames, accepted only when every bus is virtual); nothing writes
+  placeholder values into them. ``sample_time`` and ``receive_time`` are on the same clock as
+  ``now``. ``valid`` already covers the sample's age (``imu_slots.judge``): a slot whose sample
+  is over 0.15 s old reads invalid, with ``reason`` and ``age_s`` saying why.
 """
 
 from __future__ import annotations
@@ -124,6 +129,22 @@ def _joint(
     return joint
 
 
+def _knee_home(leg_id: int, rx: mcu_can.RxSnapshot, now: float) -> int | None:
+    """The knee's home count, or None: never homed, or its board rebooted or went silent since
+    (the bus owner drops the home at its next look; no state shows it in between)."""
+    home = (rx.knee_homes or {}).get(leg_id)
+    if home is None:
+        return None
+    for kind in ("telemetry", "status"):
+        stamp = rx.stamps.get((leg_id, kind))
+        if stamp is None or now - stamp.mono > mcu_can.SILENT_AFTER_S:
+            return None
+    for broken in (rx.last_uptime_reset_mono.get(leg_id), rx.last_silence_end_mono.get(leg_id)):
+        if broken is not None and broken >= home.mono:
+            return None
+    return home.count
+
+
 def _board(leg_id: int, rx: mcu_can.RxSnapshot, now: float) -> dict[str, Any]:
     stamps = {kind: rx.stamps.get((leg_id, kind)) for kind in mcu_can.RX_KINDS}
     telemetry_stamp = stamps["telemetry"]
@@ -151,6 +172,11 @@ def _board(leg_id: int, rx: mcu_can.RxSnapshot, now: float) -> dict[str, Any]:
             "commit": _number(info.get("commit")),
         }
 
+    joints = [_joint(joint_id, telemetry, status, telemetry_age, status_age) for joint_id in ids.JOINT_IDS]
+    if rx.knee_homes is not None:
+        count = _knee_home(leg_id, rx, now)
+        joints[ids.JOINT_K - 1].update(homed_this_boot=count is not None, curl_home_count=count)
+
     return {
         "leg_id": leg_id,
         "present": newest is not None,
@@ -169,10 +195,7 @@ def _board(leg_id: int, rx: mcu_can.RxSnapshot, now: float) -> dict[str, Any]:
         "last_reboot_age_s": None if last_reboot is None else now - last_reboot,
         "node_flags": {flag: _flag(status.get(flag)) for flag in NODE_FLAGS},
         "firmware": firmware,
-        "joints": [
-            _joint(joint_id, telemetry, status, telemetry_age, status_age)
-            for joint_id in ids.JOINT_IDS
-        ],
+        "joints": joints,
     }
 
 
@@ -182,6 +205,7 @@ def robot_state(sdk: mcu_can.KrabbyMCUCANSDK, now: float | None = None) -> dict[
     *now* defaults to ``mcu_can._monotonic()``, the hook the receive stamps use, so a test or
     rig that swaps the clock gets ages from one clock.
     """
+    imu = sdk.imu.snapshot()  # before the clock is read, so no sample can look ahead of it
     rx = sdk.rx_snapshot()
     if now is None:
         now = mcu_can._monotonic()  # noqa: SLF001 - the stamps' own clock
@@ -202,7 +226,7 @@ def robot_state(sdk: mcu_can.KrabbyMCUCANSDK, now: float | None = None) -> dict[
         "now": now,
         "stale_after_s": STALE_AFTER_S,
         "boards": [_board(leg_id, rx, now) for leg_id in ids.LEG_IDS],
-        "imu": sdk.imu.snapshot(),
+        "imu": {slot: imu_slots.judge(fields, now) for slot, fields in imu.items()},
         "sent": {"nothing_sent_since_start": not sent, "buses": sent},
         "foreign": {
             "total": rx.foreign_total,

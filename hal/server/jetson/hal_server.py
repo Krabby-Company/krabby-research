@@ -3,8 +3,9 @@
 """
 
 import logging
+import os
 import time
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 import numpy as np
 
@@ -264,6 +265,8 @@ class JetsonHalServer(HalServerBase):
         self.side_camera: Optional[RgbDepthCamera] = None
         self._zed_imu_active: bool = False
         self._zed_tracking_active: bool = False
+        # The robot state's IMU readers (``firmware.stm.imu_source``), each on its own thread.
+        self._imu_readers: list[Any] = []
 
         # GStreamer multi-sensor interface (optional)
         self._sensor_interface: Optional[SensorInterface] = None
@@ -330,6 +333,7 @@ class JetsonHalServer(HalServerBase):
         """
         assert_hal_rgbd_catalog_config()
 
+        self._stop_imu_readers()  # before the camera one of them reads closes
         for cam in self._hal_rgbd_cameras.values():
             cam.close()
         self._hal_rgbd_cameras.clear()
@@ -457,6 +461,50 @@ class JetsonHalServer(HalServerBase):
                 "(catalog hal_open_rgbd, driver init, or missing/incorrect camera configuration)",
                 self.observation_dimensions.num_side_scan,
             )
+
+        self._start_imu_readers()
+
+    def _start_imu_readers(self) -> None:
+        """Read the IMUs into the robot state (P2b), each apart from the grab and this loop: the
+        ZED's, and the separate one if ``KRABBY_IMU_I2C_BUS`` names its bus.
+
+        The observations' ``base_quat_w`` / ``base_ang_vel_b`` still come from the grab.
+        """
+        sdk = getattr(self._mcusdk, "can_sdk", None)
+        if sdk is None:
+            return
+
+        def zed() -> Any:
+            from hal.server.jetson.zed_imu_source import ZedImuSensor
+
+            return ZedImuSensor(self.front_camera)
+
+        def separate() -> Any:
+            from hal.server.jetson.lsm6dso_imu_source import I2cBus, Lsm6dsoSensor
+
+            return Lsm6dsoSensor(I2cBus(int(bus)))
+
+        if self._zed_imu_active:
+            self._start_imu_reader(sdk, "zed", zed)
+        bus = os.environ.get("KRABBY_IMU_I2C_BUS", "").strip()  # the N of /dev/i2c-N
+        if bus:
+            self._start_imu_reader(sdk, "separate", separate)
+
+    def _start_imu_reader(self, sdk: Any, slot: str, make_sensor: Callable[[], Any]) -> None:
+        """A failure here leaves the slot invalid and never stops the HAL."""
+        try:
+            from firmware.stm import imu_source
+
+            mount = imu_source.load_mount(slot, imu_source.mount_path())
+            reader = imu_source.ImuReader(slot, make_sensor(), sdk.imu, mount, run_log=self.run_log)
+            self._imu_readers.append(reader.start())
+        except Exception:  # noqa: BLE001
+            logger.warning("The %s IMU's reader didn't start: its slot stays invalid", slot, exc_info=True)
+
+    def _stop_imu_readers(self) -> None:
+        for reader in self._imu_readers:
+            reader.stop()
+        self._imu_readers.clear()
 
     def initialize_sensors(self) -> None:
         """Initialize state sensors (IMU/encoders).
@@ -902,7 +950,8 @@ class JetsonHalServer(HalServerBase):
         if self._mcusdk is not None:
             self._mcusdk.close()
             self._mcusdk = None
-        
+
+        self._stop_imu_readers()  # before the camera one of them reads closes
         for cam in self._hal_rgbd_cameras.values():
             cam.close()
         self._hal_rgbd_cameras.clear()

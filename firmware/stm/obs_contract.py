@@ -374,7 +374,8 @@ class ContractBuilder:
                   and isinstance(gyro, (list, tuple)) and len(gyro) == 3 and all(g is not None for g in gyro)
                   and all(math.isfinite(float(v)) for v in [roll, pitch, *gyro]))
             if not ok:
-                reasons.append(f"imu_invalid:{slot}")
+                # robot_state already marks a sample too old or ahead of now invalid: say which it is
+                reasons.append(f"imu_{'stale' if s.get('reason') == 'stale' else 'invalid'}:{slot}")
                 raw[f"imu_{slot}_gyro"], raw[f"imu_{slot}_rp"] = np.zeros(3), np.zeros(2)
                 continue
             age = None if sample is None else now - float(sample)
