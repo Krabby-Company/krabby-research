@@ -264,6 +264,8 @@ class JetsonHalServer(HalServerBase):
         self.side_camera: Optional[RgbDepthCamera] = None
         self._zed_imu_active: bool = False
         self._zed_tracking_active: bool = False
+        # The robot state's IMU readers (``firmware.stm.imu_source``), each on its own thread.
+        self._imu_readers: list[Any] = []
 
         # GStreamer multi-sensor interface (optional)
         self._sensor_interface: Optional[SensorInterface] = None
@@ -330,6 +332,7 @@ class JetsonHalServer(HalServerBase):
         """
         assert_hal_rgbd_catalog_config()
 
+        self._stop_imu_readers()  # before the camera one of them reads closes
         for cam in self._hal_rgbd_cameras.values():
             cam.close()
         self._hal_rgbd_cameras.clear()
@@ -457,6 +460,34 @@ class JetsonHalServer(HalServerBase):
                 "(catalog hal_open_rgbd, driver init, or missing/incorrect camera configuration)",
                 self.observation_dimensions.num_side_scan,
             )
+
+        self._start_imu_readers()
+
+    def _start_imu_readers(self) -> None:
+        """Read the ZED's IMU into the robot state (P2b), apart from the grab and this loop.
+
+        The observations' ``base_quat_w`` / ``base_ang_vel_b`` still come from the grab. A
+        failure here leaves the slot invalid and never stops the HAL.
+        """
+        sdk = getattr(self._mcusdk, "can_sdk", None)
+        if sdk is None or not self._zed_imu_active:
+            return
+        try:
+            from firmware.stm import imu_source
+            from hal.server.jetson.zed_imu_source import ZedImuSensor
+
+            mount = imu_source.load_mount("zed", imu_source.mount_path())
+            reader = imu_source.ImuReader(
+                "zed", ZedImuSensor(self.front_camera), sdk.imu, mount, run_log=self.run_log
+            )
+            self._imu_readers.append(reader.start())
+        except Exception:  # noqa: BLE001
+            logger.warning("The ZED's IMU reader didn't start: its slot stays invalid", exc_info=True)
+
+    def _stop_imu_readers(self) -> None:
+        for reader in self._imu_readers:
+            reader.stop()
+        self._imu_readers.clear()
 
     def initialize_sensors(self) -> None:
         """Initialize state sensors (IMU/encoders).
@@ -902,7 +933,8 @@ class JetsonHalServer(HalServerBase):
         if self._mcusdk is not None:
             self._mcusdk.close()
             self._mcusdk = None
-        
+
+        self._stop_imu_readers()  # before the camera one of them reads closes
         for cam in self._hal_rgbd_cameras.values():
             cam.close()
         self._hal_rgbd_cameras.clear()

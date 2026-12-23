@@ -429,6 +429,9 @@ def test_both_imu_slots_read_invalid_with_no_placeholder_values(live) -> None:
             "values": None,
             "sample_time": None,
             "receive_time": None,
+            "age_s": None,
+            "reason": "no source",
+            "raw": None,
         }
 
 

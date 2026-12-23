@@ -452,6 +452,19 @@ def board_line(board: Mapping[str, Any]) -> str:
     return "  ".join(parts)
 
 
+def imu_line(name: str, slot: Mapping[str, Any]) -> str:
+    """One IMU: valid or why not, its sample's age, and the roll and pitch it shows."""
+    text = f"imu {name}: " + ("ok" if slot.get("valid") else f"INVALID ({slot.get('reason') or 'no reason given'})")
+    age = slot.get("age_s")
+    if age is not None:
+        text += f", sample {age * 1000.0:.0f} ms old"
+    values = slot.get("values") or {}
+    roll, pitch = values.get("roll_rad"), values.get("pitch_rad")
+    if roll is not None and pitch is not None:
+        text += f", roll {math.degrees(roll):+.2f} deg (+ left up), pitch {math.degrees(pitch):+.2f} deg (- nose up)"
+    return text
+
+
 def owner_text(owner: Mapping[str, Any], you: Any) -> str:
     """One commander the HAL knows: who and where, its link's worst gap, and for a local tool
     that nothing watches its terminal's link (answer 3)."""
@@ -553,6 +566,7 @@ def status_lines(state: Mapping[str, Any]) -> list[str]:
     stale = sum(1 for b in boards if b.get("present") and b.get("stale"))
     lines.append(f"boards: {len(boards) - absent} of {len(boards)} present, {stale} stale")
     lines += _board_lines(state)
+    lines += [imu_line(name, slot) for name, slot in ((state.get("robot") or {}).get("imu") or {}).items()]
     lines.append(f"log: {_log_text(state)}")
     return lines
 

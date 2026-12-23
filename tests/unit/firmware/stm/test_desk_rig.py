@@ -329,6 +329,7 @@ def _imu_ignored(rig, sdk) -> None:
     time.sleep(0.2)
     assert robot_state(sdk)["imu"]["zed"] == {
         "valid": False, "frame": None, "values": None, "sample_time": None, "receive_time": None,
+        "age_s": None, "reason": "no source", "raw": None,
     }
 
 
@@ -361,7 +362,7 @@ def test_a_malformed_rig_imu_frame_is_counted_not_fatal() -> None:
 
     sdk._on_message(Msg(), channel="vcan0")  # noqa: SLF001
     assert robot_state(sdk)["buses"]["vcan0"]["undecodable"] == 1
-    Msg.data = encode_rig_imu(sample_time=1.0, valid=True, roll=0, pitch=0, gyro=(0, 0, 0), accel=(0, 0, 0))
+    Msg.data = encode_rig_imu(sample_time=time.monotonic(), valid=True, roll=0, pitch=0, gyro=(0, 0, 0), accel=(0, 0, 0))
     sdk._on_message(Msg(), channel="vcan0")  # noqa: SLF001
     assert robot_state(sdk)["imu"]["separate"]["valid"] is True
 

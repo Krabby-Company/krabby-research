@@ -26,9 +26,11 @@ Rules worth knowing before reading a field:
 - ``rebooted``: set once a board's STATUS ``uptime_ms`` went backwards since the SDK started,
   and kept for the session (``reboots`` counts them).
 - ``imu``: two slots, ``zed`` and ``separate`` (``firmware.stm.imu_slots``). Each stays invalid
-  and empty until a source writes it (on the desk, the rig's IMU frames, accepted only when
-  every bus is virtual); nothing writes placeholder values into them. ``receive_time`` is on
-  the same clock as ``now``.
+  and empty until a source writes it (the robot's IMUs through ``firmware.stm.imu_source``; on
+  the desk, the rig's IMU frames, accepted only when every bus is virtual); nothing writes
+  placeholder values into them. ``sample_time`` and ``receive_time`` are on the same clock as
+  ``now``. ``valid`` already covers the sample's age (``imu_slots.judge``): a slot whose sample
+  is over 0.15 s old reads invalid, with ``reason`` and ``age_s`` saying why.
 """
 
 from __future__ import annotations
@@ -203,6 +205,7 @@ def robot_state(sdk: mcu_can.KrabbyMCUCANSDK, now: float | None = None) -> dict[
     *now* defaults to ``mcu_can._monotonic()``, the hook the receive stamps use, so a test or
     rig that swaps the clock gets ages from one clock.
     """
+    imu = sdk.imu.snapshot()  # before the clock is read, so no sample can look ahead of it
     rx = sdk.rx_snapshot()
     if now is None:
         now = mcu_can._monotonic()  # noqa: SLF001 - the stamps' own clock
@@ -223,7 +226,7 @@ def robot_state(sdk: mcu_can.KrabbyMCUCANSDK, now: float | None = None) -> dict[
         "now": now,
         "stale_after_s": STALE_AFTER_S,
         "boards": [_board(leg_id, rx, now) for leg_id in ids.LEG_IDS],
-        "imu": sdk.imu.snapshot(),
+        "imu": {slot: imu_slots.judge(fields, now) for slot, fields in imu.items()},
         "sent": {"nothing_sent_since_start": not sent, "buses": sent},
         "foreign": {
             "total": rx.foreign_total,
