@@ -1148,7 +1148,8 @@ class Home(Stroke):
             before = {}
         # Carried from here, so a run that is stopped before its first tick doesn't lose it.
         self._result.update(
-            vref_mv=self.vref_mv, duty=self.duty, last_home=before.get("last_home"), reboots=before.get("reboots")
+            vref_mv=self.vref_mv, saved_vref_mv=self.saved_vref_mv, duty=self.duty,
+            last_home=before.get("last_home"), reboots=before.get("reboots"),
         )
 
     def _start(self) -> Iterator[Grid]:
@@ -1324,10 +1325,11 @@ class Home(Stroke):
         pair = [("lower_limit", lower), ("upper_limit", upper)]
         if reply.value <= lower:  # the old pair is wholly under the new one: upper first
             pair.reverse()
+        self._result["limits_reason"] = "not known: the run ended while they were being set"
         why = yield from self._set_fields(dict([*pair, ("travel_limits_enabled", 1)]))
-        if why and (yield from self._set_fields({"travel_limits_enabled": 0})):
-            # A SET can take and still answer an error, so they are turned off again.
-            self._result["limits_reason"] = "not known: the board refused the SETs"
+        if why:  # a SET can take and still answer an error, so they are turned off again
+            still = yield from self._set_fields({"travel_limits_enabled": 0})
+            self._result["limits_reason"] = "not known: the board refused the SETs" if still else "off"
         return why
 
 

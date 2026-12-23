@@ -1418,12 +1418,16 @@ def cmd_home(
             if not result.get("changed"):
                 _say(f"home {key}: ended latched before it changed anything", err=True)
                 return code
-            _say(f"home {key}: ended latched; the knee is NOT homed", err=True)
-            if result.get("put_back") != "OK":
+            _say(f"home {key}: ended latched; the knee is NOT homed; its board limits: {result.get('limits_reason')}", err=True)
+            vref, saved = result.get("vref_mv"), result.get("saved_vref_mv")
+            if result.get("put_back") != "OK" and vref != saved:
                 _say(
-                    f"home {key}: its VREF ({_fmt(result.get('vref_mv'))} mV) wasn't put back, so the joint stays masked to "
-                    "the sticks until a home or a stroke of it ends normally or the board reboots", err=True,
+                    f"home {key}: its VREF ({_fmt(vref)} mV) wasn't put back to the saved {_fmt(saved)} mV: while they differ "
+                    "the joint stays masked to the sticks, until a home or a stroke of it ends normally or the board reboots",
+                    err=True,
                 )
+            else:  # commissioning saves the seek VREF when the file has one, so this is the usual case
+                _say(f"home {key}: once released, the sticks can move it", err=True)
         return code
     if not result.get("ok"):
         limits = result.get("limits_reason")

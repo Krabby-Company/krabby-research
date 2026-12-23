@@ -38,7 +38,7 @@ from firmware.stm import run_log_reader
 from firmware.stm.control_link import Commanders
 from firmware.stm.control_socket import ControlSocket
 from firmware.stm.robot_state import robot_state
-from firmware.stm.routines import REGISTRY, Home, Stroke
+from firmware.stm.routines import REGISTRY, Home, RoutineLatch, Stroke
 
 from tests.unit.firmware.stm.routine_plant import SAVED_VREF_MV, VREF_FIELD, Hal, PlantCtx
 from tests.unit.firmware.stm.run_log_helpers import wait_for
@@ -904,9 +904,11 @@ def knee_plant(plant, tmp_path) -> Callable[..., Hal]:
     """Leg 1's knee on the fake clock at *x*, its hip's pot at 178. The board holds travel limits
     that are on, and the knee is homed at *last* (None: not homed)."""
 
-    def make(x: float = 0.5, *, travel: Any = None, last: int | None = 1500, **params: Any) -> Hal:
+    def make(x: float = 0.5, *, travel: Any = None, last: int | None = 1500, saved: int = SAVED_VREF_MV, **params: Any) -> Hal:
         path = tmp_path / "calibration.json"
-        path.write_text(json.dumps(home_doc(travel)))
+        file = home_doc(travel)
+        file["joints"]["1.3"]["saved_vref_mv"] = saved
+        path.write_text(json.dumps(file))
         b = plant(models={2: JointModel(hip(178)), 3: Knee(replace(KNEE, **params), x)}, path=path)
         b.ctx.ram[3][ENABLED] = 1
         if last is not None:
@@ -985,17 +987,27 @@ def jam_once(when: Callable[[JointModel], bool], count: int) -> Callable[[Knee],
     return hook
 
 
-def enable_answers_an_error(b: Hal) -> None:
-    """The board takes the SET that turns the limits on, and answers that it didn't."""
+def on_set(b: Hal, field: int, value: int, do: Callable[[Any], None]) -> None:
+    """Call *do* with the request's handle once the board has taken the SET of *field* to *value*."""
     config = b.ctx.config
 
-    def wrapped(leg, op, page=0, field=0, value=0):
-        handle = config(leg, op, page, field, value)
-        if (op, field, value) == (ids.CONFIG_OP_SET, ENABLED, 1):
-            b.ctx._replies[handle] = replace(b.ctx._replies[handle], result=ids.CONFIG_RESULT_HARDWARE)
+    def wrapped(leg, op, page=0, field_=0, value_=0):
+        handle = config(leg, op, page, field_, value_)
+        if (op, field_, value_) == (ids.CONFIG_OP_SET, field, value):
+            do(handle)
         return handle
 
     b.ctx.config = wrapped
+
+
+def answers_an_error(field: int, value: int) -> Callable[[Hal], None]:
+    """The board takes that SET, and answers that it didn't."""
+
+    def setup(b: Hal) -> None:
+        on_set(b, field, value, lambda handle: b.ctx._replies.update(
+            {handle: replace(b.ctx._replies[handle], result=ids.CONFIG_RESULT_HARDWARE)}))
+
+    return setup
 
 
 @pytest.mark.parametrize("make, setup, args, why", [
@@ -1014,7 +1026,8 @@ def enable_answers_an_error(b: Hal) -> None:
     pytest.param({"counts_per_stroke": 1638, "last": 1638 + 70}, lambda b: setattr(b.joints[3], "hook", jam_once(lambda k: k.x == 0.0, 1638 - 75)),
                  {"stroke": True}, "145 counts short of the last home", id="each curl a little shorter"),
     pytest.param({"travel": END}, lambda b: setattr(b.ctx, "set_fails", UPPER), {}, "SET upper_limit", id="the limits aren't taken"),
-    pytest.param({"travel": END}, enable_answers_an_error, {}, "SET travel_limits_enabled 1", id="the limits go on with an error"),
+    pytest.param({"travel": END}, answers_an_error(ENABLED, 1), {}, "SET travel_limits_enabled 1", id="the limits go on with an error"),
+    pytest.param({"travel": END}, answers_an_error(VREF_FIELD, SAVED_VREF_MV), {}, "to put the VREF back", id="the VREF isn't put back"),
 ])
 def test_a_refused_home_leaves_no_home_and_the_limits_off(knee_plant, capsys, make, setup, args, why):
     b = knee_plant(**make)
@@ -1026,7 +1039,7 @@ def test_a_refused_home_leaves_no_home_and_the_limits_off(knee_plant, capsys, ma
     result = end["result"]
     assert end["planned"] and not result["ok"] and why in result["reason"], result["reason"]
     assert b.ctx.homes == {} and result["home"] is None and result["limits"] is None
-    assert board_limits(b)[0] == 0 and b.ctx.vref_mv[3] == SAVED_VREF_MV
+    assert board_limits(b)[0] == 0 and result["limits_reason"] == "off" and b.ctx.vref_mv[3] == SAVED_VREF_MV
     assert result["last_home"] == before, "kept for the next run to compare with"
     assert "NOT homed" in capsys.readouterr().err
 
@@ -1109,6 +1122,31 @@ def test_each_accepted_home_is_the_one_the_next_is_judged_by(knee_plant, capsys)
     # A board reset restarts the count, so nothing from before it counts.
     b.ctx.reboots = 1
     assert home_against(END - 81) == 0 and b.ctx.homes == {1: END - 81}
+    # Nor does another leg's: the refused run before it, made leg 2's.
+    assert home_against(END - 162) == 1
+    b.runs[-1]["args"]["leg"] = 2
+    assert home_against(END - 162) == 0 and b.ctx.homes == {1: END - 162}
+
+
+@pytest.mark.parametrize("saved, setting_limits, says, hides", [
+    (100, False, ["limits: off", "masked to the sticks"], "can move it"),
+    (400, False, ["limits: off", "the sticks can move it"], "masked"),  # the seek VREF, as commissioning saves it
+    (100, True, ["limits: not known", "the sticks can move it"], "masked"),
+])
+def test_a_home_that_latches_says_what_it_left(knee_plant, capsys, saved, setting_limits, says, hides):
+    b = knee_plant(saved=saved, travel=END)
+
+    def stop(_: Any) -> None:
+        raise RoutineLatch("STOP")
+
+    if setting_limits:
+        on_set(b, ENABLED, 1, stop)
+    else:
+        b.joints[3].hook = lambda knee: stop(knee) if knee.duty else None
+    assert home(b) == 1
+    err = capsys.readouterr().err
+    assert last(b)["latched"] and b.ctx.homes == {} and "NOT homed" in err
+    assert all(s in err for s in says) and hides not in err, err
 
 
 def test_a_speed_run_sets_no_home_and_records_no_travel(knee_plant):
