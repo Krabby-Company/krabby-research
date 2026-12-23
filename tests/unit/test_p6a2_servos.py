@@ -383,6 +383,41 @@ class _FlatLk:
         return 0.43 + 0.0 * tk
 
 
+def test_the_teachers_sums_unwind_only_when_the_rods_dont_follow(monkeypatch):
+    """P6c's labels (Nick 12-23): with ``unwind_s``, a robot that a network holds short of the targets doesn't wind the
+    height and tilt sums up to their clamps, a leg's own gap stays, and rods that follow the targets change nothing."""
+    slope = (0.22, -0.13)                                                         # rod m per m of height, hip and knee
+    monkeypatch.setattr(ds, "target_rods", lambda lk, qm, h, pins=None, mount=None: tuple(0.5 + s * h for s in slope))
+    qm = SimpleNamespace(h_range=(0.5, 1.3))
+    xy = torch.tensor([[[0.5, 0.3], [0.5, -0.3], [0.0, 0.4], [0.0, -0.4], [-0.5, 0.3], [-0.5, -0.3]]] * 2)
+    pitched = 0.02 * xy[:, :, 0]                                                  # front pivots 10 mm high
+    own = 0.01 * torch.tensor([[1.0, -1.0, -1.0, 1.0, 0.0, 0.0]] * 2)             # no height and no fore-aft tilt in it
+    own = own - ds.tilt_part(own, xy)
+    assert torch.allclose(ds.tilt_part(pitched + own + 0.3, xy), pitched, atol=1e-7)
+    h_lim, lf, up = torch.tensor([0.8, 0.8]), torch.ones(2, 6), torch.tensor([True, True])
+    h_err = torch.tensor([0.008, 0.008])                                          # the body 8 mm low, for good
+    held = 0.8 + 0.03 + own                                                       # where a network holds the rods
+    old, new = ds.TeacherRule(2, "cpu"), ds.TeacherRule(2, "cpu", unwind_s=2.0)
+    for tr in (old, new):
+        tr.reset(slice(None), torch.zeros(2, 6))
+    for i in range(600):                                                          # 65 s
+        t = 0.109 * i
+        h = new.heights(h_lim, t)
+        rods = torch.stack([held[0], h[1]])                                       # robot 1's rods follow the teacher
+        short = ds.rods_short_m(None, qm, h, *(0.5 + s * rods for s in slope))
+        assert torch.allclose(short, h - rods, atol=1e-5)
+        old.step(t, lf, up, pitched, h_err=h_err)
+        new.step(t, lf, up, pitched, h_err=h_err, short_m=short, pivot_xy=xy)
+    c = ds.TEACHER
+    assert float(old.i_h[0]) == pytest.approx(c["h_max_m"]) and float(old.i_cl[0].abs().max()) == pytest.approx(c["cl_max_m"])
+    gap = new.heights(h_lim, 0.0)[0] - held[0]
+    assert float(gap.mean()) == pytest.approx(c["h_ki_per_s"] * 2.0 * 0.008, abs=1e-4)              # the 8 mm it is off
+    tilt_gain = c["cl_gain"] * 2.0 / c["goal_dt_s"]
+    assert torch.allclose(ds.tilt_part(gap[None], xy[:1])[0], -tilt_gain * pitched[0], atol=1e-4)
+    assert torch.allclose(gap - gap.mean() - ds.tilt_part(gap[None], xy[:1])[0], -own[0], atol=1e-5)   # the leg's own
+    assert torch.allclose(new.heights(h_lim, 0.0)[1], old.heights(h_lim, 0.0)[1], atol=1e-6)        # it followed
+
+
 def test_the_posture_servo_has_a_dead_band_and_the_cap():
     class _Lk:
         DEFAULT_KNEE_MOUNT = "femur"

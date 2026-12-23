@@ -215,6 +215,8 @@ ap.add_argument("--cl-gain", type=float, default=None, help="the teacher's tilt 
 ap.add_argument("--cl-kp", type=float, default=None, help="the teacher's proportional tilt term (m per m), a control "
                 "run's; default the rule's own (duty_servo: from_start 0.5, sn3 0). --cl-gain 0.1 --cl-kp 0 is the "
                 "teacher before P6b PR 2's fix")
+ap.add_argument("--unwind-s", type=float, default=None, help="the time (s) over which the teacher's height and tilt sums "
+                "give back what the rods aren't doing (P6c's labels); default: never")
 ap.add_argument("--gain", type=float, default=None, help="posture: duty per m; default duty_servo.POSTURE_GAIN_PER_M")
 ap.add_argument("--band-mm", type=float, default=None, help="posture: dead band; default POSTURE_DEAD_BAND_M")
 ap.add_argument("--sweep-gains", default="50,100,200,400")
@@ -451,6 +453,7 @@ def net_config() -> dict:
         return {k: [x for x in v if not isinstance(x, str)] for k, v in priors.items()}
 
     return {"contract_version": CONTRACT["version"], "action_mode": want["KRABBY_ACTION_MODE"], "label_gain": SERVO.kp,
+            "label_unwind_s": args.unwind_s,
             "outputs": [f"{leg}_{joint}" for joint in ("hip", "knee") for leg in KIT.LEGS],
             "bands": {"law": {typ: numbers(p) for typ, p in PRIORS.items()}, "robot": numbers(da.ENV_PRIORS),
                       "pins": dict(pk.DEFAULT_HALF_WIDTHS),
@@ -786,11 +789,12 @@ def rise(seed: int, driver, hold_s=T_END_S, start_hold_s=0.0) -> dict:
         f_h, f_k = da.rod_forces(lk, th, tk, torque[:, hip_ids], torque[:, knee_ids] * knee_sign, mount, hip_pins=pins)
         return torch.nan_to_num(f_h), torch.nan_to_num(f_k)
 
-    def pivot_dz():
+    def pivots():
+        """Each hip pivot's height from the body's tilt ``(N, 6)`` and its place on the body ``(N, 6, 2)`` (m)."""
         rq = robot.data.root_quat_w[:, None, :].expand(-1, 6, -1).reshape(-1, 4)
         rel = (robot.data.body_pos_w[:, fem_ids, :] - robot.data.root_pos_w[:, None, :]).reshape(-1, 3)
         pb = quat_apply_inverse(rq, rel)
-        return (quat_apply(rq, pb)[:, 2] - pb[:, 2]).reshape(N, 6)
+        return (quat_apply(rq, pb)[:, 2] - pb[:, 2]).reshape(N, 6), pb[:, :2].reshape(N, 6, 2)
 
     def action(duty_h, duty_k):
         a = torch.zeros((N, A), device=dev)
@@ -860,7 +864,7 @@ def rise(seed: int, driver, hold_s=T_END_S, start_hold_s=0.0) -> dict:
     teacher = ds.TeacherRule(N, dev, rule=args.teacher_rule,
                              **({} if args.pre_lift_cap == "on" else {"h_max_pre_lift_m": ds.TEACHER["h_max_m"]}),
                              **({} if args.cl_gain is None else {"cl_gain": args.cl_gain}),
-                             **({} if args.cl_kp is None else {"cl_kp": args.cl_kp}))
+                             **({} if args.cl_kp is None else {"cl_kp": args.cl_kp}), unwind_s=args.unwind_s)
     # the from_start teacher (SLA08 slop PR): floor offsets net of each leg's drawn toe drop (privileged), and a height
     # loop on the true body height, h_start plus the belly corners' mean gap gain (as G2 measures the rise)
     toe_drop_m = slop.toe_in * IN if SLOP and slop.toe_in is not None else None
@@ -923,7 +927,10 @@ def rise(seed: int, driver, hold_s=T_END_S, start_hold_s=0.0) -> dict:
         lift_t = torch.where(torch.isnan(lift_t) & lifted, torch.full_like(lift_t, t), lift_t)
         h_lim = h_at(t + dt)
         h_true = h_start + (gaps.mean(dim=1) - gaps0)
-        teacher.step(t, lf, lifted, pivot_dz(), h_err=h_lim - h_true)
+        tilt_dz, pivot_xy = pivots()
+        short_m = None if args.unwind_s is None else ds.rods_short_m(
+            lk, qmap, teacher.heights(h_lim, t), term._hip_rod_len, term._knee_rod_len, pins, mount)
+        teacher.step(t, lf, lifted, tilt_dz, h_err=h_lim - h_true, short_m=short_m, pivot_xy=pivot_xy)
         f_h, f_k = rod_loads()
         read_h, read_k, bits = contract_rods()
         h_lim_next = h_at(t + 2 * dt)

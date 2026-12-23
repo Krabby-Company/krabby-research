@@ -38,6 +38,8 @@ PHASES = ("start_hold", "before_lift_off", "rising", "hold")
 KEEP, BUFFER_ROWS, WEIGHT_MAX = 0.25, 1_500_000, 20.0
 HELD_OUT = 0.1                          # of each round's robots: never trained on, their loss logged
 LR, BATCH, STEPS = 3e-4, 8192, 1000     # a round's learning steps; the rate falls on a cosine over the whole run
+#: the label's servo: a gentler gain than the teacher's 35/s, and sums that unwind (RECORD.md, PR 2)
+LABEL = ("--kp", "20", "--unwind-s", "2")
 #: the position-holding controller's numbers on seed 4245 (the plan's): a score beats it on all three
 REFERENCE = {"lifted_within_1in": 202, "falls": 19, "unloaded": 42}
 
@@ -185,11 +187,12 @@ def play_round(CR, net, r: int, seed: int, teacher_share: float, gen, buf: Buffe
     ticks = {"bits": torch.zeros(64, dtype=torch.long, device=dev), "over": 0, "missed": 0, "stored": 0}
     prev_used = torch.zeros(N, dtype=torch.bool, device=dev)
     i_h, at_clamp = torch.zeros(N, device=dev), torch.zeros(N, dtype=torch.bool, device=dev)
+    full, held = torch.zeros(2, device=dev), torch.zeros((), device=dev)    # the network's robots, lifted, in the hold
     finite = torch.ones((), dtype=torch.bool, device=dev)
 
     @torch.no_grad()
     def driver(obs, s):
-        nonlocal prev_used, i_h, at_clamp, finite
+        nonlocal prev_used, i_h, at_clamp, finite, full, held
         label = torch.cat(s["label"], dim=1).float()
         duty = label
         if not bool(teacher.all()):                     # the first round's network has no standardisation yet
@@ -205,6 +208,10 @@ def play_round(CR, net, r: int, seed: int, teacher_share: float, gen, buf: Buffe
         ticks["missed"] += (CR.contract.last_missed & prev_used).sum()
         prev_used = used
         phase = torch.where(s["t"] < start_hold, 0, torch.where(s["phase"] == 1, 3, torch.where(s["lifted"], 2, 1)))
+        mine = (phase == 3) & s["lifted"] & ~teacher
+        full = full + torch.stack([(x.abs() >= cap - 1e-6)[mine].float().mean(dim=1).sum()
+                                   for x, cap in zip(s["label"], (s["cap_h"], s["cap_k"]))])
+        held = held + mine.sum()
         keep = used & (torch.rand(N, device=dev) < KEEP)
         ticks["stored"] += keep.sum()
         rows = [x[keep & ~held_out] for x in (obs, label, phase)]
@@ -229,6 +236,7 @@ def play_round(CR, net, r: int, seed: int, teacher_share: float, gen, buf: Buffe
         "teacher_height_correction_mm": {"median": float(mm.median()), "largest": float(mm.max()),
                                          "ever_at_clamp": int(at_clamp.sum()),
                                          "ever_at_clamp_net_driven": int((at_clamp & ~teacher).sum())},
+        "label_at_full_power_net_driven_hold": dict(zip(("hip", "knee"), (full / held.clamp_min(1)).tolist())),
         "teacher_drove": summary(CR.GATES, [e for e, w in zip(rnd["rows"], who) if w]),
         "net_drove": summary(CR.GATES, [e for e, w in zip(rnd["rows"], who) if not w])}
 
@@ -239,7 +247,7 @@ def score(gates, ckpt: Path, out: Path) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     with open(out / "kit.log", "w") as log:
         subprocess.run([sys.executable, "-B", str(CHECK_RISE), "--servo", "net", "--ckpt", str(ckpt), "--slop",
-                        "--repeats", "4", "--seed", str(SCORE_SEED), "--out", str(out), "--headless"],
+                        *LABEL, "--repeats", "4", "--seed", str(SCORE_SEED), "--out", str(out), "--headless"],
                        env=ENV, cwd=out, stdout=log, stderr=subprocess.STDOUT, timeout=1800)
     d = json.loads((out / "check.json").read_text())        # Isaac can end well after an error: no file, no score
     s = {**summary(gates, d["rows"]), "nan_seen": d["nan_seen"], "dead_zone_robots": d["dead_zone_robots"]}
@@ -267,7 +275,7 @@ def main() -> None:
     seeds = range(args.seed, args.seed + args.rounds + 1)
     assert not set(seeds) & {SCORE_SEED, *BAR_SEEDS}, "a scoring seed"
     sys.argv = [str(CHECK_RISE), "--out", str(args.out / "sim"), "--servo", "priv", "--slop", "--n-random", str(ROBOTS),
-                "--repeats", "0", "--seed", str(args.seed), *isaac]
+                "--repeats", "0", *LABEL, "--seed", str(args.seed), *isaac]
     CR = load_module(CHECK_RISE, "check_rise")
     torch, dev = CR.torch, CR.dev
     config = CR.net_config()

@@ -15,12 +15,14 @@ _spec = importlib.util.spec_from_file_location("stand_net__test", STAND_NET_PY)
 sn = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sn)
 
-CONFIG = {"contract_version": 2, "action_mode": "duty", "label_gain": 35.0, "outputs": ["FL_hip", "FL_knee"],
+CONFIG = {"contract_version": 2, "action_mode": "duty", "label_gain": 35.0, "label_unwind_s": None,
+          "outputs": ["FL_hip", "FL_knee"],
           "bands": {"law": {"hip": {"v_max": (0.125, 0.1, 0.2)}}, "slop": {"KV": "2300:25000:1.5"}, "coarse_mm": 45.0}}
 
 
 @pytest.mark.parametrize("path, value", [
     (("contract_version",), 3), (("action_mode",), "position"), (("label_gain",), 20.0),
+    (("label_unwind_s",), 2.0),
     (("bands", "law", "hip", "v_max"), (0.125, 0.1, 0.3)), (("outputs",), ["FL_knee", "FL_hip"])])
 def test_a_checkpoint_loads_the_same_network_and_is_refused_by_a_run_that_differs(tmp_path, path, value):
     net = sn.StandNet().eval()

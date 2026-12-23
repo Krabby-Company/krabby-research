@@ -53,7 +53,11 @@ TEACHER = {"cl_gain": 0.05, "cl_kp": 0.5, "cl_max_m": 0.04, "goal_dt_s": 0.109, 
            # Until the belly first leaves the table it adds at most 0.05 m (the extra round, 2026-12-20: running the
            # tilt integral before lift-off instead raised the falls from 14 to 50 of 968; uncapped, robots whose belly
            # stayed down wound up to 0.15 m and tipped over)
-           "h_ki_per_s": 0.5, "h_max_m": 0.15, "h_load_share": 0.5, "h_max_pre_lift_m": 0.05}
+           "h_ki_per_s": 0.5, "h_max_m": 0.15, "h_load_share": 0.5, "h_max_pre_lift_m": 0.05,
+           # P6c's labels (Nick 12-23): the time (s) over which both sums, height and tilt, give back what the rods
+           # aren't doing (None: never). While a network drives, the rods don't follow the targets and the sums wind up:
+           # in the first pilot's holds the height sum asked for six times the height the body was off.
+           "unwind_s": None}
 #: How the teacher brings in a leg's floor offset (``TeacherRule(rule=...)``). ``from_start`` (the default, Nick
 #: 12-19): the whole offset from t = 0. ``sn3``: ramped in over ``td_ramp_s`` from the leg's touchdown, sn3's own rule,
 #: kept so the record's earlier runs reproduce; a leg whose floor sits below where q(h_lim) puts its toe gets no offset
@@ -130,6 +134,25 @@ def target_rods(linkage, qmap: QMap, h_leg: torch.Tensor, hip_pins=None, mount=N
     return rod_h, rod_k
 
 
+def rods_short_m(linkage, qmap: QMap, h_leg: torch.Tensor, rod_h, rod_k, hip_pins=None, mount=None,
+                 dh: float = 0.005) -> torch.Tensor:
+    """``(N, 6)`` the posture height (m) by which each leg's rods are short of its target ``h_leg``: the least-squares fit
+    over its two rods, on the map's slope about ``h_leg``."""
+    lo, hi = qmap.h_range
+    mid = h_leg.clamp(lo + dh, hi - dh)
+    below, above = (target_rods(linkage, qmap, mid + s * dh, hip_pins, mount) for s in (-1.0, 1.0))
+    err = [t - rod for t, rod in zip(target_rods(linkage, qmap, h_leg, hip_pins, mount), (rod_h, rod_k))]
+    slope = [(b - a) / (2.0 * dh) for a, b in zip(below, above)]
+    return (slope[0] * err[0] + slope[1] * err[1]) / (slope[0] ** 2 + slope[1] ** 2)
+
+
+def tilt_part(x: torch.Tensor, xy: torch.Tensor) -> torch.Tensor:
+    """The part of ``x`` ``(N, 6)`` that a tilt of the body makes: its best plane over the legs' ``xy`` ``(N, 6, 2)``, the
+    mean left out."""
+    q, _ = torch.linalg.qr(xy - xy.mean(dim=1, keepdim=True))
+    return (q @ (q.transpose(1, 2) @ x[:, :, None].to(q.dtype)))[:, :, 0].to(x.dtype)
+
+
 # ------------------------------------------------------------------------------------------------ the law, inverted
 def duty_for_speed(p: dict, v_des: torch.Tensor, force: torch.Tensor, duty_cap) -> dict:
     """The duty that moves a rod at ``v_des`` (m/s, + = extend) against its load ``force`` (N, + = the rod pushes), on
@@ -163,7 +186,13 @@ class TeacherRule:
     counts the drop twice), and closes a loop on the true body height (``I_h``, one per robot, :meth:`step`'s
     ``h_err``), which makes up the legs' sag under load at any stiffness without reading it. Before the belly first
     leaves the table it may only add ``h_max_pre_lift_m``: enough, with the ramp's own 2-4 in, to lift the softest
-    robot, and too little to drive a robot whose belly stays down over onto its side."""
+    robot, and too little to drive a robot whose belly stays down over onto its side.
+
+    With ``unwind_s`` ``T`` (P6c's labels), each goal tick both sums also give back ``goal_dt_s / T`` of the gap between
+    the targets and the rods (:meth:`step`'s ``short_m``): ``I_h`` its mean, ``I_cl`` its tilt. Rods that follow the
+    targets leave the sums as they are. Rods that don't, because a network drives, hold ``I_h`` where the targets ask
+    for ``h_ki_per_s x T`` times the height the body is off. A leg's own share of the gap stays: the label still sends a
+    hanging leg to its floor."""
 
     def __init__(self, num_envs: int, device, n_legs: int = 6, rule: str = TEACHER_RULE_DEFAULT, **overrides):
         if rule not in TEACHER_RULES:
@@ -197,15 +226,22 @@ class TeacherRule:
         self.next_goal[env_ids] = float(t0)
 
     def step(self, t: float, load_frac: torch.Tensor, lifted: torch.Tensor, pivot_dz: torch.Tensor,
-             h_err: torch.Tensor | None = None) -> None:
+             h_err: torch.Tensor | None = None, short_m: torch.Tensor | None = None,
+             pivot_xy: torch.Tensor | None = None) -> None:
         """Advance to time ``t`` (s): touchdowns from ``load_frac`` ``(N, 6)``; the proportional term on
         ``pivot_dz`` ``(N, 6)`` (each hip pivot's tilt-induced height, m) where ``lifted`` ``(N,)``, and at a goal tick
         the integral on it. ``h_err`` ``(N,)``
         (m; None = no height loop): ``h_lim`` less the true body height, as G2 measures the rise (``h_start`` plus the
         belly corners' mean gap gain); with ``from_start`` it is integrated at the goal ticks where the belly is off the
         table or the legs carry ``h_load_share`` of the weight, ``I_h <- clamp(I_h + h_ki dt e, -h_max, h_max)``, its
-        top held at ``h_max_pre_lift`` until the belly has first left the table."""
+        top held at ``h_max_pre_lift`` until the belly has first left the table. ``short_m`` ``(N, 6)`` and ``pivot_xy``
+        ``(N, 6, 2)`` (needed with ``unwind_s``): :func:`rods_short_m` at the current heights, and where the hip pivots
+        sit on the body."""
         c = self.cfg
+        give, short_h, short_cl = 0.0, 0.0, 0.0
+        if c["unwind_s"] is not None:
+            give = c["goal_dt_s"] / c["unwind_s"]
+            short_h, short_cl = short_m.mean(dim=1).to(self.i_h.dtype), tilt_part(short_m, pivot_xy).to(self.i_cl.dtype)
         new_td = (load_frac >= c["load_frac_loaded"]) & torch.isinf(self.t_td)
         self.t_td = torch.where(new_td, torch.full_like(self.t_td, float(t)), self.t_td)
         self.lifted_once = self.lifted_once | lifted.to(self.lifted_once.device)
@@ -215,14 +251,14 @@ class TeacherRule:
         tick = float(t) + 1e-9 >= self.next_goal
         if bool(tick.any()):
             upd = tick[:, None] & on
-            self.i_cl = torch.where(upd, (self.i_cl - c["cl_gain"] * e).clamp(-c["cl_max_m"], c["cl_max_m"]),
-                                    self.i_cl)
+            self.i_cl = torch.where(upd, (self.i_cl - c["cl_gain"] * e - give * short_cl).clamp(-c["cl_max_m"],
+                                                                                              c["cl_max_m"]), self.i_cl)
             if h_err is not None and self.rule == "from_start":
                 carrying = load_frac.sum(dim=1) >= c["h_load_share"] * load_frac.shape[1]
                 run = tick & (lifted | carrying)
                 hi = torch.where(self.lifted_once, torch.full_like(self.i_h, c["h_max_m"]),
                                  torch.full_like(self.i_h, c["h_max_pre_lift_m"]))
-                step_h = c["h_ki_per_s"] * c["goal_dt_s"] * h_err.to(self.i_h.dtype)
+                step_h = c["h_ki_per_s"] * c["goal_dt_s"] * h_err.to(self.i_h.dtype) - give * short_h
                 self.i_h = torch.where(run, torch.minimum((self.i_h + step_h).clamp_min(-c["h_max_m"]), hi), self.i_h)
             self.next_goal = torch.where(tick, self.next_goal + c["goal_dt_s"], self.next_goal)
 

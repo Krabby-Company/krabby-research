@@ -14,7 +14,7 @@ N_OBS, HIDDEN, N_OUT = 2635, (512, 256, 128), 12
 #: a standardised reading further out than this is cut to it, as in the memory test
 INPUT_CLAMP = 6.0
 #: what a checkpoint was trained with and a run must share: scoring refuses any difference
-MUST_MATCH = ("contract_version", "action_mode", "bands", "label_gain", "outputs")
+MUST_MATCH = ("contract_version", "action_mode", "bands", "label_gain", "label_unwind_s", "outputs")
 
 
 class StandNet(torch.nn.Module):
