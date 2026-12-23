@@ -1,5 +1,5 @@
 """P3a A7 and A8: the tool's ``stroke`` (and ``stroke --seek``) and ``record``, and the run log's
-trace summary; and P3b's ``home``, a stroke's legs on a knee.
+trace summary; and P3b's ``home`` and ``press``, a stroke's legs on a knee.
 
 On the in-process desk rig (``hal``), through the HAL's control socket, commanders and bus owner,
 to the boards' own firmware core and the rig's joint model (A9): each command end to end, and
@@ -38,11 +38,11 @@ from firmware.stm import run_log_reader
 from firmware.stm.control_link import Commanders
 from firmware.stm.control_socket import ControlSocket
 from firmware.stm.robot_state import robot_state
-from firmware.stm.routines import REGISTRY, Home, RoutineLatch, Stroke
+from firmware.stm.routines import REGISTRY, Home, Press, RoutineLatch, Stroke
 
 from tests.unit.firmware.stm.routine_plant import SAVED_VREF_MV, VREF_FIELD, Hal, PlantCtx
 from tests.unit.firmware.stm.run_log_helpers import wait_for
-from tests.unit.firmware.stm.test_bus_owner_rig import bench
+from tests.unit.firmware.stm.test_bus_owner_rig import bench, grid
 
 STAMP = {"date": "2026-12-17T00:00:00Z", "commit": "rig", "run_log": None}
 FAST = 2.0  # strokes a second at full duty
@@ -72,7 +72,7 @@ def hal(
     the routine ceiling at 1.0 (the bench unit's; None is the code's default); ``b.path`` is the
     socket."""
     with bench(
-        tmp_path, "one", allowed=("commission", "stroke", "zero_hold", "home"), routine_cap=routine_cap,
+        tmp_path, "one", allowed=("commission", "stroke", "zero_hold", "home", "press"), routine_cap=routine_cap,
         calibration=doc() if calibration is None else calibration,
     ) as b:
         commanders = Commanders(b.owner, robot_state=lambda: robot_state(b.sdk), run_log=b.log).start()
@@ -136,13 +136,14 @@ def plant(tmp_path, monkeypatch) -> Iterator[Callable[..., Hal]]:
     with ``doc()`` unless it exists)."""
     made: list[Hal] = []
 
-    def make(*, x: float = 0.5, models: dict[int, Any] | None = None, path: Path | None = None) -> Hal:
+    def make(*, x: float = 0.5, models: dict[int, Any] | None = None, path: Path | None = None, log_root: Any = None) -> Hal:
         path = path or tmp_path / "calibration.json"
         if not path.exists():
             path.write_text(json.dumps(doc()))
         joints = {j: m if isinstance(m, JointModel) else JointModel(m, x) for j, m in {1: SLA08, 2: YH8, **(models or {})}.items()}
-        made.append(Hal(path, joints))
+        made.append(Hal(path, joints, log_root))
         monkeypatch.setattr(tool, "run_routine", made[-1].run_routine)
+        monkeypatch.setattr(tool, "_wait", made[-1].wait)
         return made[-1]
 
     yield make
@@ -904,12 +905,12 @@ def knee_plant(plant, tmp_path) -> Callable[..., Hal]:
     """Leg 1's knee on the fake clock at *x*, its hip's pot at 178. The board holds travel limits
     that are on, and the knee is homed at *last* (None: not homed)."""
 
-    def make(x: float = 0.5, *, travel: Any = None, last: int | None = 1500, saved: int = SAVED_VREF_MV, **params: Any) -> Hal:
+    def make(x: float = 0.5, *, travel: Any = None, last: int | None = 1500, saved: int = SAVED_VREF_MV, log_root: Any = None, **params: Any) -> Hal:
         path = tmp_path / "calibration.json"
         file = home_doc(travel)
         file["joints"]["1.3"]["saved_vref_mv"] = saved
         path.write_text(json.dumps(file))
-        b = plant(models={2: JointModel(hip(178)), 3: Knee(replace(KNEE, **params), x)}, path=path)
+        b = plant(models={2: JointModel(hip(178)), 3: Knee(replace(KNEE, **params), x)}, path=path, log_root=log_root)
         b.ctx.ram[3][ENABLED] = 1
         if last is not None:
             b.ctx.homes[1] = last
@@ -1149,6 +1150,22 @@ def test_a_home_that_latches_says_what_it_left(knee_plant, capsys, saved, settin
     assert all(s in err for s in says) and hides not in err, err
 
 
+@pytest.mark.parametrize("confirmed, says", [("confirmed", "can move it"), ("not_confirmed", "isn't known")])
+def test_a_home_stopped_before_its_vref_goes_by_the_hals_mask(knee_plant, capsys, confirmed, says):
+    """The seek VREF differs from the saved one, but the board never took it."""
+    b = knee_plant()
+    b.confirmed = confirmed
+
+    def stop(_: Any) -> None:
+        raise RoutineLatch("STOP")
+
+    on_set(b, ENABLED, 0, stop)
+    assert home(b) == 1
+    err = capsys.readouterr().err
+    assert "limits: not known" in err, "stopped before the board answered"
+    assert says in err and "masked" not in err and ("can move it" in err) == (confirmed == "confirmed")
+
+
 def test_a_speed_run_sets_no_home_and_records_no_travel(knee_plant):
     """At 1000 mV, with a travel out of the band and an end short of the last home."""
     b = knee_plant(counts_per_stroke=1400, last=1500, travel=END)
@@ -1232,10 +1249,10 @@ def test_the_link_writes_nothing_else_to_a_joint(knee_plant, key, record):
 
 
 @contextlib.contextmanager
-def knee_hal(tmp_path: Path, **kw: Any) -> Iterator[Any]:
+def knee_hal(tmp_path: Path, travel: int | None = None, **params: Any) -> Iterator[Any]:
     """``hal`` with leg 1's knee on M3 (its board reading the hall count, as commissioning saves)
     and its hip's pot at 178, inside the range a home needs."""
-    with hal(tmp_path, home_doc(), models={3: replace(KNEE, vmax_stroke_s=FAST)}, **kw) as b:
+    with hal(tmp_path, home_doc(travel), models={3: replace(KNEE, vmax_stroke_s=FAST, **params)}) as b:
         b.rig.boards.set_pot(1, 1, 178)
         reply = b.sdk.config_set(1, 3, ids.config_field_index(3, "feedback_source"), 1)
         assert reply.ok, reply
@@ -1294,6 +1311,436 @@ def test_a_stop_mid_home_leaves_no_home_on_the_rig(tmp_path, capsys):
     assert end["latched"] and end["reason"] == "STOP" and end["result"]["last_home"] == held
     assert state["homed_this_boot"] is False and state["curl_home_count"] is None
     assert "confirmed off:" in out.out and "NOT homed" in out.err and "wasn't put back" in out.err
+
+
+# --- one push of the current test, and its ladder (P3b) ---------------------------------------
+
+
+@pytest.fixture
+def press_plant(knee_plant, tmp_path) -> Callable[..., Hal]:
+    """``knee_plant`` near its curl end and homed there, with a run log. ``b.sent`` is every
+    (duty, VREF) the knee was stepped with; the stop holds a push's load, as the real screw does."""
+
+    def make(x: float = 0.95, *, last: int | None = END, **kw: Any) -> Hal:
+        b = knee_plant(x, last=last, log_root=tmp_path / "logs", **{"screw_holds": True, **kw})
+        b.sent = []
+        b.also = lambda knee: None  # what else happens after each step
+
+        def hook(knee: Knee) -> None:
+            b.sent.append((knee.duty, b.ctx.vref_mv[3]))
+            b.also(knee)
+
+        b.joints[3].hook = hook
+        return b
+
+    return make
+
+
+def push(b, vref_mv: int, **args: Any) -> dict[str, Any]:
+    """One ``press`` run of leg 1, rested before it; how it ended."""
+    b.wait(15.0)
+    return b.run_routine(b, "press", {"leg": 1, "vref_mv": vref_mv, **args})[1]
+
+
+def ladder(b, ask: Callable[[str], str] = yes) -> int:
+    return with_tool(b, lambda link: tool.cmd_press_ladder(link, 1, ask))
+
+
+def let_go(b, ask: Callable[[str], str] = yes) -> int:
+    return with_tool(b, lambda link: tool.cmd_press_release(link, 1, ask))
+
+
+def driven_s(b: Hal, duty: float) -> float:
+    return sum(sent == duty for sent, _vref in b.sent) * 0.02
+
+
+def stop_when(b: Hal, when: Callable[[Knee], bool]) -> None:
+    """A STOP once, after the first step where *when* holds."""
+
+    def also(knee: Knee) -> None:
+        if when(knee):
+            b.also = lambda knee: None
+            raise RoutineLatch("STOP")
+
+    b.also = also
+
+
+def test_what_a_press_refuses_to_start_with(press_plant):
+    for bad, why in (
+        ({"leg": 7, "vref_mv": 400}, "leg must be"),
+        ({"leg": 1}, "vref_mv must be"),
+        ({"leg": 1, "vref_mv": 0}, "vref_mv must be"),
+        ({"leg": 1, "vref_mv": 3001}, "vref_mv must be"),
+        ({"leg": 1, "vref_mv": 400, "release": 1}, "release must be"),
+        ({"leg": 1, "vref_mv": 400, "duty": 1.0}, "unknown argument"),
+    ):
+        with pytest.raises(ValueError, match=why):
+            Press(bad)
+    for homed, pot, release, why in ((None, 178, False, "isn't homed"), (END, 9, False, "pot"), (END, 251, False, "pot"), (END, 251, True, "pot")):
+        b = press_plant(last=homed)
+        b.joints[2].params = hip(pot)
+        end = push(b, 400, release=release)
+        assert end["planned"] and not end["result"]["ok"] and why in end["result"]["reason"]
+        assert b.ctx.requests == [] and b.joints[3].x == 0.95 and not end["result"]["changed"]
+
+
+@pytest.mark.parametrize("vref_mv, limits_on", [(400, 1), (3000, 1), (3000, 0)])
+def test_a_push_backs_off_and_leaves_the_home_and_the_limits_as_they_were(press_plant, vref_mv, limits_on):
+    b = press_plant(stop_give_counts_per_a=5.0)
+    b.ctx.ram[3].update({ENABLED: limits_on, LOWER: 50, UPPER: 1495})
+    limit = vref_mv * KNEE.ma_per_vref_mv
+
+    def ripple(knee: Knee) -> None:  # 100 mA down every other step, and an inrush for the first 0.6 s
+        assert not knee.duty or not b.ctx.ram[3][ENABLED], "driven with the board's limits on"
+        if knee.duty == 1.0:
+            low = len(b.sent) % 2 * 100
+            knee._current_ma = 20_000 if driven_s(b, 1.0) < 0.6 else limit - low
+
+    b.also = ripple
+    end = push(b, vref_mv)
+    result = end["result"]
+    assert end["planned"] and result["ok"] and result["backed_off"] is True, result["reason"]
+    assert driven_s(b, 1.0) == pytest.approx(1.0) and 0 < driven_s(b, -1.0) <= 1.0
+    assert {vref for duty, vref in b.sent if abs(duty) == 1.0} == {vref_mv}
+    assert {(duty, vref) for duty, vref in b.sent if 0 < abs(duty) < 1.0} == {(0.5, 400)}, "the curl"
+    found = result["push"]
+    assert found["low_ma"] == pytest.approx(limit - 100, abs=1) and found["high_ma"] == pytest.approx(limit, abs=1)
+    assert found["low_ma"] <= found["current_ma"] <= found["high_ma"] and found["end_class"] == "mechanical"
+    assert found["past_home"] == pytest.approx(5.0 * limit / 1000, abs=1) and found["end_count"] == END + found["past_home"]
+    assert result["back_off"]["counts"] >= 150 and b.joints[3].hall <= found["end_count"] - 150
+    assert b.ctx.homes == {1: END} and board_limits(b) == (limits_on, 50, 1495) and b.ctx.vref_mv[3] == SAVED_VREF_MV
+    assert result["limits_reason"] == (None if limits_on else "off")
+
+
+@pytest.mark.parametrize("make, why", [
+    ({"last": END + 80}, None), ({"last": END + 81}, "81 counts short of the home"),
+    ({"last": END - 100}, None), ({"last": END - 101}, "101 counts past the home"),
+    ({"high_end": "switch"}, "as at a switch"),
+])
+def test_a_curl_that_doesnt_end_at_the_home_is_not_pushed(press_plant, make, why):
+    b = press_plant(**make)
+    result = push(b, 400)["result"]
+    home_was = make.get("last", END)
+    assert b.ctx.homes == {1: home_was} and board_limits(b)[0] == 1 and b.ctx.vref_mv[3] == SAVED_VREF_MV
+    assert result["ok"] is result["pushed"] is (why is None)
+    if why:
+        assert why in result["reason"] and driven_s(b, 1.0) == 0 and result["backed_off"] is None
+
+
+def give(counts: float) -> dict[str, Any]:
+    return {"stop_give_counts_per_a": counts / 9.9}  # 9.9 A at 3000 mV
+
+
+@pytest.mark.parametrize("make, pot, why", [
+    (give(100), None, None), (give(101), None, "101 counts past its home"),
+    ({}, 192, None), ({}, 193, "the hip (1.2) moved"), ({}, 163, "the hip (1.2) moved"), ({}, 251, "pot"),
+])
+def test_a_push_that_gives_stops_in_that_tick_and_latches_backed_off(press_plant, monkeypatch, make, pot, why):
+    b = press_plant(**make)
+    ticks: list[tuple[int, int, float]] = []  # the count and the hip's pot as the routine saw them, the duty it sent
+
+    class Watched(Press):
+        def tick(self, now, elapsed, state):
+            joints = state["boards"][0]["joints"]
+            ticks.append((joints[2]["hall"], joints[1]["pot"], 0.0))
+            grid = super().tick(now, elapsed, state)
+            ticks[-1] = (*ticks[-1][:2], 0.0 if grid is None else grid[0][2])
+            return grid
+
+    def move_hip(knee: Knee) -> None:
+        if pot is not None and driven_s(b, 1.0) > 0.5:
+            b.joints[2].params = hip(pot)
+
+    monkeypatch.setitem(REGISTRY, "press", Watched)
+    b.also = move_hip
+    end = push(b, 3000)
+    result = end["result"]
+    assert result["backed_off"] is True and result["back_off"]["counts"] >= 150, "with the hip still out of place"
+    assert b.ctx.homes == {1: END} and board_limits(b)[0] == 1 and b.ctx.vref_mv[3] == SAVED_VREF_MV
+    if why is None:
+        assert end["planned"] and result["ok"]
+        return
+    assert end["latched"] and why in end["reason"] and why in result["push"]["cut_short"] and not result["ok"]
+    seen = next(i for i, (count, at, _duty) in enumerate(ticks) if count > END + 100 or at == pot)
+    assert ticks[seen - 1][2] == 1.0 and ticks[seen][2] == 0.0
+    assert all(duty <= 0.0 for _count, _pot, duty in ticks[seen:])
+
+
+@pytest.mark.parametrize("release", [False, True])
+@pytest.mark.parametrize("moves, covers", [(0, False), (149, False), (150, True)])
+def test_a_back_off_short_of_150_latches_and_counts_as_loaded(press_plant, capsys, release, moves, covers):
+    b = press_plant(1.0 if release else 0.95, screw_holds=False)
+
+    def block(knee: Knee) -> None:
+        if knee.duty < 0:  # an end of travel in its way: at the count it has covered *moves* at
+            knee.x = max(knee.x, 1.0 - moves / END)
+
+    b.also = block
+    end = push(b, 3000, release=release)
+    result = end["result"]
+    assert end["latched"] is not covers and result["ok"] is covers and result["backed_off"] is covers
+    if covers:
+        return
+    assert "may still be loaded" in end["reason"] and driven_s(b, -1.0) == pytest.approx(1.0)
+    assert b.ctx.vref_mv[3] == 3000, "so the joint is masked to the sticks"
+
+
+def test_backed_off_is_true_to_the_leg_whatever_tick_a_stop_comes_at(press_plant):
+    """A STOP after every third tick of a push: the result says loaded from the first tick it drives
+    to the one that has seen the 150, and what the board's limits are."""
+    seen = set()
+    for stop_at in range(1, 3000, 3):
+        b = press_plant()
+        stop_when(b, lambda knee: len(b.sent) == stop_at)
+        end = push(b, 1000)
+        result = end["result"]
+        pushed = driven_s(b, 1.0) > 0
+        covered = END - b.joints[3].hall if driven_s(b, -1.0) else 0
+        seen.add(result["backed_off"])
+        assert result["pushed"] is pushed
+        # The back-off's drive ends in the tick that has seen the 150, up to 50 ms after the knee is there.
+        shown = covered >= 150 and b.sent[-1][0] == 0.0
+        assert result["backed_off"] is (shown if pushed else None), stop_at
+        assert {None: 1, "off": 0, "not turned off": 1}[result["limits_reason"]] == board_limits(b)[0]
+        if end["planned"]:
+            break
+    assert end["planned"] and seen == {None, False, True}
+
+
+def test_a_second_push_waits_and_never_follows_a_loaded_one(press_plant):
+    b = press_plant()
+    assert push(b, 700)["result"]["ok"]
+    b.clock += 14.9
+    soon = b.run_routine(b, "press", {"leg": 1, "vref_mv": 700})[1]["result"]
+    assert not soon["ok"] and "14.9 s ago" in soon["reason"] and not soon["changed"]
+    stop_when(b, lambda knee: knee.duty == 1.0)
+    assert push(b, 2000)["latched"]
+    for _ in range(2):  # the refusal is now the press before it: still refused
+        refused = push(b, 400)["result"]
+        assert not refused["ok"] and "--release first" in refused["reason"]
+        assert refused["backed_off"] is False and not refused["pushed"] and not refused["changed"]
+    # The HAL answers with the push that loaded the leg, not with the ones refused since.
+    data = b.request("last_press", leg=1)["data"]
+    assert data["push"]["vref_mv"] == 2000 and data["push"]["backed_off"] is False
+    assert b.request("last_press", leg=2)["data"] == {"push": None, "age_s": None}
+    assert let_go(b) == 0 and last(b)["args"]["vref_mv"] == 2000
+    assert b.request("last_press", leg=1)["data"]["push"]["backed_off"] is True
+    assert push(b, 700)["result"]["ok"]
+
+
+@pytest.mark.parametrize("then", ["a STOP", "a board reset", "a HAL restart", "the HAL died mid-push"])
+def test_a_loaded_leg_is_said_and_released_at_the_push_that_loaded_it(press_plant, tmp_path, monkeypatch, capsys, then):
+    b = press_plant()
+    stop_when(b, lambda knee: b.sent[-1] == (1.0, 700))
+    asked: list[str] = []
+    monkeypatch.setattr(tool, "PRESS_LADDER_MV", (700,))
+    b.log_ends = then != "the HAL died mid-push"
+    assert ladder(b) == 1
+    err = capsys.readouterr().err
+    assert "LOADED" in err and "press 1 --release" in err and "masked to the sticks" in err
+    knee = b.joints[3]
+    if then != "a STOP":  # the board's RAM goes back to its flash, or the HAL's memory is lost: so is the home
+        if then == "a board reset":
+            b.ctx.reboots += 1
+            b.ctx.ram = {j: dict(f) for j, f in b.ctx.flash.items()}
+            b.ctx.ram[3].update({ENABLED: 1, LOWER: 50, UPPER: 1495})  # saved on, for a count now gone
+            knee.lose_encoder_zero()
+            b.ctx.homes.clear()
+        else:
+            b.commanders.liveness.close()
+            b = Hal(tmp_path / "calibration.json", b.joints, tmp_path / "logs")
+            b.sent = []
+            monkeypatch.setattr(tool, "run_routine", b.run_routine)
+            monkeypatch.setattr(tool, "_wait", b.wait)
+            knee.hook = lambda k: b.sent.append((k.duty, b.ctx.vref_mv[3]))
+    try:
+        runs, at = len(b.runs), knee.hall
+        assert ladder(b, lambda p: asked.append(p) or "y") == 1
+        assert asked == [] and len(b.runs) == runs, "refused before it asks or drives anything"
+        assert let_go(b, lambda p: asked.append(p) or "n") == 1 and len(b.runs) == runs
+        assert "700 mV" in asked[0] and "LOADED" in capsys.readouterr().err
+        b.sent.clear()
+        assert let_go(b) == 0
+        assert {s for s in b.sent if s[0]} == {(-1.0, 700)} and at - knee.hall >= 150
+        assert last(b)["result"]["backed_off"] is True and board_limits(b)[0] == 0 and b.ctx.vref_mv[3] == SAVED_VREF_MV
+        assert b.request("last_press", leg=1)["data"]["push"]["backed_off"] is True
+    finally:
+        if "HAL" in then:
+            b.close()
+
+
+def step_vrefs(b: Hal) -> list[int]:
+    return [run["args"]["vref_mv"] for run in b.runs]
+
+
+ALL = [400, 700, 1000, 1350, 1700, 2000, 2350, 2700, 3000]
+
+
+def stalls_once(b: Hal) -> None:
+    """The motor stalls at 5 A, and no longer once the 2000 mV step (6.6 A) is repeated."""
+    b.also = lambda knee: setattr(knee, "params", replace(knee.params, stall_ma=5000 if len(b.runs) < 6 else None))
+
+
+def switch_at(vref_mv: int) -> Callable[[Hal], None]:
+    """The actuator's own end switch opens under that push."""
+
+    def setup(b: Hal) -> None:
+        def also(knee: Knee) -> None:
+            if b.sent[-1] == (1.0, vref_mv):
+                knee._current_ma = 0
+
+        b.also = also
+
+    return setup
+
+
+@pytest.mark.parametrize("make, setup, code, vrefs, why", [
+    ({}, None, 0, ALL, "it ran to 3000 mV"),
+    ({"stall_ma": 5000}, None, 0, ALL[:6] + [2000], "the motor's own stall"),
+    ({}, stalls_once, 0, ALL[:6] + ALL[5:], "it ran to 3000 mV"),
+    ({}, switch_at(1350), 0, ALL[:4], "end switch cut"),
+    ({}, lambda b: stop_when(b, lambda k: b.sent[-1] == (1.0, 1700)), 1, ALL[:5], "didn't end as planned"),
+    (give(120), None, 1, ALL[:8], "didn't end as planned"),
+    ({}, lambda b: setattr(b, "also", lambda k: len(b.runs) == 2 and setattr(b.joints[2], "params", hip(5))), 1, ALL[:3], "didn't end as planned"),
+], ids=["to the top", "stall", "a repeat that rises", "end switch", "a STOP", "the leg gives", "a refusal"])
+def test_how_the_ladder_ends(press_plant, monkeypatch, capsys, make, setup, code, vrefs, why):
+    b = press_plant(**make)
+    if setup:
+        setup(b)
+    starts, asked = [], []
+    run = b.run_routine
+
+    def timed(*args: Any, **kw: Any) -> Any:
+        starts.append((b.clock, b.ended_at if b.runs else None))
+        return run(*args, **kw)
+
+    monkeypatch.setattr(tool, "run_routine", timed)
+    assert ladder(b, lambda p: asked.append((p, len(b.runs))) or "y") == code
+    out = capsys.readouterr()
+    assert step_vrefs(b) == vrefs and why in out.out + out.err
+    assert all(start - ended >= 15.0 for start, ended in starts[1:])
+    # Two questions before the first, then one before each push above 1000 mV, repeats included.
+    assert [n for _p, n in asked[:2]] == [0, 0]
+    assert [n for _p, n in asked[2:]] == [n for n, vref in enumerate(vrefs) if vref > 1000]
+    for prompt, n in asked[2:]:
+        before = b.runs[n - 1]["result"]["push"]
+        assert f"{before['current_ma']} mA" in prompt and f"{before['past_home']:+d} counts" in prompt and "mm" in prompt
+    assert ("LOADED" in out.err) is (last(b)["result"]["backed_off"] is False)
+
+
+@pytest.mark.parametrize("no_at, vrefs, code", [(0, [], 1), (1, [], 1), (2, ALL[:3], 0), (3, ALL[:4], 0)])
+def test_the_ladder_drives_nothing_past_a_no(press_plant, no_at, vrefs, code):
+    b = press_plant()
+    answers = iter(["y"] * no_at + ["n"])
+    assert ladder(b, lambda _p: next(answers)) == code
+    assert step_vrefs(b) == vrefs
+
+
+def test_the_ladder_doesnt_start_on_a_hal_that_would_weaken_its_pushes(press_plant, capsys):
+    b = press_plant()
+    b.routine_cap = 0.3
+    assert ladder(b, lambda _p: pytest.fail("asked")) == 1
+    assert b.runs == [] and "caps a routine's duty at 0.3" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("log", ["off", "down", "empty"])
+def test_with_no_readable_log_nothing_is_pushed_or_released(press_plant, knee_plant, capsys, log):
+    b = knee_plant(1.0, last=END) if log == "off" else press_plant(1.0)
+    if log == "down":
+        assert push(b, 400)["result"]["ok"]
+        b.log._go_down("the disk is full")
+    runs = len(b.runs)
+    asked: list[str] = []
+    assert let_go(b, lambda p: asked.append(p) or "y") == 1
+    if log != "empty":  # no push in the logs is fine for a ladder
+        assert ladder(b, lambda p: asked.append(p) or "y") == 1
+    assert asked == [] and len(b.runs) == runs and "not started" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("stopped, answers, says", [
+    (True, True, "wasn't backed off"), (True, False, "isn't known"), (False, True, None),
+])
+def test_a_push_whose_end_isnt_seen_counts_as_loaded_unless_the_hal_says_otherwise(press_plant, monkeypatch, capsys, stopped, answers, says):
+    """The connection closed, or the state didn't say: the tool has no result to go by."""
+    b = press_plant()
+    if stopped:
+        stop_when(b, lambda knee: knee.duty == 1.0)
+    request = b.request
+
+    def unseen(*args: Any, **kw: Any) -> Any:
+        b.run_routine(*args, **kw)
+        if not answers:
+            monkeypatch.setattr(b, "request", lambda name, **f: None if name == "last_press" else request(name, **f))
+        return 1, None
+
+    monkeypatch.setattr(tool, "run_routine", unseen)
+    assert ladder(b) == 1
+    err = capsys.readouterr().err
+    assert ("LOADED" in err and says in err) if says else "LOADED" not in err
+
+
+def test_record_full_writes_a_push_that_ended_ok_beside_the_seek_pair(press_plant):
+    b = press_plant()
+    stop_when(b, lambda knee: b.sent[-1] == (1.0, 1700))
+    assert ladder(b) == 1
+    before = b.doc()
+    record = lambda vref, ask=yes: with_tool(b, lambda link: tool.cmd_record_full(link, vref, ask))  # noqa: E731
+    assert record(1700) == 1 and record(1200) == 1 and record(1350, lambda _p: "n") == 1
+    assert b.doc() == before
+    assert record(700) == 0, "past the newest four results"
+    wrote = b.doc()["types"]["yh8"]
+    assert (wrote.pop("full_vref_mv"), wrote.pop("full_duty")) == (700, 1.0)
+    full, run = wrote.pop("full"), b.runs[1]
+    assert full["run"] == run["run"] and full["joint"] == "1.3" and full["current_ma"] == run["result"]["push"]["current_ma"]
+    for doc_ in (wrote, before["types"]["yh8"]):
+        for key in ("date", "commit", "run_log"):
+            doc_.pop(key)
+    assert wrote == before["types"]["yh8"]
+    for bad in ("0", "3001"):
+        with pytest.raises(SystemExit):
+            tool.parse_args(["record", "full", "--vref", bad])
+
+
+def test_a_push_then_a_stop_mid_push_and_its_release_on_the_rig(tmp_path, monkeypatch, capsys):
+    """On the boards' own firmware core: the board's limits off for the push and on after it, the
+    screw holding the stopped push's load through the latch, and the release from the log."""
+    monkeypatch.setattr("firmware.stm.routines.PRESS_REST_S", 0.0)
+    for name in ("PRESS_REST_S", "PRESS_REST_MARGIN_S"):
+        monkeypatch.setattr(tool, name, 0.0)
+    monkeypatch.setattr(tool, "PRESS_LADDER_MV", (1000,))
+    with knee_hal(tmp_path, END, screw_holds=True, stop_give_counts_per_a=5.0) as b:
+        knee = b.rig.boards.joint(1, 2)
+        assert home(b) == 0
+        homed = last(b)["result"]["home"]
+        since = time.monotonic()
+        assert ladder(b) == 0
+        result = last(b)["result"]
+        assert result["ok"] and result["backed_off"] and result["limits_were_on"] and result["limits_reason"] is None
+        assert result["push"]["current_ma"] == pytest.approx(3300, abs=10)
+        assert knee_state(b)["curl_home_count"] == homed
+        assert b.sdk.config_get(1, 3, ENABLED).value == 1, "the board's own limits are on again"
+        rows = [(r.mono, grid(r)[0][2]) for r in b.duty_rows() if r.mono >= since]
+        for duty in (1.0, -1.0):
+            first = next(i for i, (_t, d) in enumerate(rows) if d == duty)
+            zero = next(t for t, d in rows[first:] if d == 0.0)
+            assert zero - rows[first][0] <= 1.02, "the zero is out within 1 s of the first frame that drove"
+
+        def stop_mid_push() -> None:
+            wait_for(lambda: knee.duty == 1.0 and knee.state == "mechanical", 10.0)
+            assert with_tool(b, lambda link: link.request("stop"))["ok"]
+
+        stopper = threading.Thread(target=stop_mid_push, daemon=True)
+        stopper.start()
+        assert ladder(b) == 1
+        stopper.join(5.0)
+        assert last(b)["latched"] and last(b)["result"]["backed_off"] is False and knee.held_ma == pytest.approx(3300, abs=10)
+        err = capsys.readouterr().err
+        assert "LOADED" in err and "masked to the sticks" in err
+        assert with_tool(b, lambda link: link.timed("release"))["ok"]
+        assert ladder(b) == 1, "refused: the leg is loaded"
+        assert let_go(b) == 0
+        assert knee.held_ma == 0 and last(b)["args"] == {"leg": 1, "vref_mv": 1000, "release": True}
+        assert b.mode() == "teleop"
 
 
 # --- the rehearsal: sitting 1's tool commands, end to end --------------------------------------

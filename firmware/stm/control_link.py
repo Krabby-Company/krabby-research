@@ -24,6 +24,9 @@ control frame, or a ``release`` or ``routine_start`` with a send time) arrived a
 command sent at connect over a stalled link would otherwise pass. The tool heartbeats that long
 before sending one; the page streams control frames.
 
+``last_press`` (P3b) reads the run logs, which can be large, so it answers from a short-lived
+thread: the thread that read the command goes back to reading, and a STOP behind it isn't held up.
+
 Clock: ``time.monotonic`` is ``mcu_can._monotonic`` (B1's receive stamps); this module doesn't
 import ``mcu_can``, so the tool's side never needs python-can.
 """
@@ -31,10 +34,13 @@ import ``mcu_can``, so the tool's side never needs python-can.
 from __future__ import annotations
 
 import itertools
+import json
 import logging
+import re
 import threading
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable
 
 from firmware.stm import calibration_file
@@ -43,6 +49,9 @@ from firmware.stm import control_msgs as msgs
 logger = logging.getLogger(__name__)
 
 Reply = Callable[[dict[str, Any]], None]
+
+LOG_WRITTEN_WITHIN_S = 2.0  # last_press: the run log's writer gets this long to write what is queued
+_LOG_FOLDER = re.compile(r"(\d{6})(-.*)?")  # run_log's: the number counts up from run to run
 
 
 class Freshness:
@@ -414,6 +423,11 @@ class Commanders:
             results = owner_api.routine_results(msg["runs"])
             reply(msgs.ack(cmd_id, name, True, data={"results": results}))
             return
+        if name == "last_press":
+            threading.Thread(
+                target=self._last_press, args=(msg["leg"], cmd_id, name, refuse, reply), name="last-press", daemon=True
+            ).start()
+            return
         if name == "stop":
             future = owner_api.stop(owner, arrival=arrival)
         elif name == "release":
@@ -512,6 +526,47 @@ class Commanders:
 
         future.add_done_callback(written)
 
+    # -- the last press of a leg (P3b): read back from the run logs, on a thread of its own --
+
+    def _last_press(self, leg: int, cmd_id: Any, name: Any, refuse: Callable[[str], None], reply: Reply) -> None:
+        try:
+            data = self._find_last_press(leg)
+        except Exception as exc:  # noqa: BLE001 - every command gets an ack
+            refuse(f"the run logs can't be read: {exc}")
+            return
+        reply(msgs.ack(cmd_id, name, True, data=data))
+
+    def _find_last_press(self, leg: int) -> dict[str, Any]:
+        """``last_press``'s data. Raises when the log isn't up: a press of this run could be missing."""
+        health = {"state": "off"} if self._log is None else self._log.health()
+        if health["state"] != "up":
+            raise RuntimeError(f"the log is {health['state']} ({health.get('reason')})")
+        own = Path(health["dir"])
+        # The log's writer runs behind: an event of our own, once it is in the file, shows that
+        # everything logged before it is too.
+        marker = self._log.event("last_press", leg=leg)
+        deadline = time.monotonic() + LOG_WRITTEN_WITHIN_S
+        while (presses := _presses(own / "events.jsonl", leg, marker)) is None:
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"the log hasn't written its newest events within {LOG_WRITTEN_WITHIN_S:g} s")
+            time.sleep(0.02)
+        folders = [f for f in own.parent.iterdir() if _LOG_FOLDER.fullmatch(f.name)]
+        age_s, let_go = None, False
+        for folder in sorted(folders, key=lambda f: f.name, reverse=True):
+            for start, end in reversed(presses if folder == own else _presses(folder / "events.jsonl", leg)):
+                if age_s is None:  # the stamps are the machine's clock: past now is an earlier boot's
+                    age_s = max(-1.0, time.monotonic() - (end or start)["mono"])
+                args, result = start["args"], (end or {}).get("result") or {}
+                if args.get("release"):
+                    let_go = let_go or result.get("backed_off") is True
+                elif result.get("pushed") is not False:  # no end logged: the HAL died, so it may have
+                    push = {
+                        "run": start["run"], "log": folder.name, "vref_mv": args["vref_mv"],
+                        "backed_off": let_go or result.get("backed_off") is True,
+                    }
+                    return {"push": push, "age_s": None if age_s < 0 else age_s}
+        return {"push": None, "age_s": None if age_s is None or age_s < 0 else age_s}
+
     # -- the state message --
 
     def state(self, owner: str, freshness_dropped: int) -> dict[str, Any]:
@@ -535,3 +590,34 @@ class Commanders:
     def _event(self, kind: str, **fields: Any) -> None:
         if self._log is not None:
             self._log.event(kind, **fields)
+
+
+def _presses(path: Path, leg: int, marker: int | None = None) -> list[tuple[dict[str, Any], dict[str, Any] | None]] | None:
+    """The ``press`` runs of *leg* in one run log's events, oldest first, each as its
+    ``routine_start`` and its ``routine_end`` (None when it has none). With *marker*, the seq of a
+    ``last_press`` event: None unless that event is in the file."""
+    runs: dict[Any, list[Any]] = {}
+    marked = False
+    try:
+        with path.open("rb") as lines:
+            for line in lines:
+                if b'press"' not in line:  # most of a log isn't: it isn't parsed
+                    continue
+                try:
+                    event = json.loads(line)
+                except ValueError:  # torn: the power went while it was written
+                    continue
+                kind = event.get("kind")
+                if kind == "last_press":
+                    marked = marked or event["seq"] == marker
+                elif event.get("name") != "press":
+                    continue
+                elif kind == "routine_start" and event["args"].get("leg") == leg:
+                    runs[event["run"]] = [event, None]
+                elif kind == "routine_end" and event["run"] in runs:
+                    runs[event["run"]][1] = event
+    except FileNotFoundError:  # that HAL's log never opened
+        pass
+    if marker is not None and not marked:
+        return None
+    return [(start, end) for start, end in runs.values()]

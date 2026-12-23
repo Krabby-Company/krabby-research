@@ -16,9 +16,11 @@ from pathlib import Path
 import pytest
 
 from firmware.stm import control_msgs as msgs
+from firmware.stm import run_log
 from firmware.stm.bus_owner import Ack
 from firmware.stm.control_link import Commanders, Freshness, Liveness
 from firmware.stm.control_socket import ControlSocket, start_from_env
+from firmware.stm.run_log import open_run_log
 
 
 class Clock:
@@ -316,6 +318,7 @@ def test_every_command_gets_one_ack_with_its_id():
         ({**msgs.cmd("stop", "a"), "v": True}, "unsupported version True (this HAL speaks 1)"),
         (msgs.cmd("dance", "a"), "unknown cmd 'dance'"),
         (msgs.cmd("routine_start", "a", sent_ms=1.0), "malformed: routine_start needs a routine name"),
+        (msgs.cmd("last_press", "a", leg=7), "malformed: last_press's leg must be an integer 1..6"),
     ],
 )
 def test_refusals_before_the_bus_owner(msg, reason):
@@ -438,6 +441,58 @@ def test_a_gone_owners_commands_are_refused_but_the_stops():
         replies, _ = handle(c, owner, msgs.cmd(name, "s"))
         assert replies[0]["ok"] is True, replies
     assert [call[0] for call in bus.calls] == ["stop", "routine_stop"]
+
+
+def press_log(root: Path):
+    """A run log under *root* holding one push of leg 1 that was backed off."""
+    log = open_run_log(root, repo=root, floor_bytes=0)
+    log.event("routine_start", name="press", args={"leg": 1, "vref_mv": 700}, run=1)
+    log.event("routine_end", name="press", run=1, result={"pushed": True, "backed_off": True})
+    return log
+
+
+def close_log(log) -> None:
+    log.close()
+    for fd in (log._sig_r, log._sig_w):  # it keeps them for a signal handler
+        os.close(fd)
+
+
+def test_a_stop_is_read_while_last_press_reads_the_logs(tmp_path):
+    os.mkdir(tmp_path / "000001-older")
+    os.mkfifo(tmp_path / "000001-older" / "events.jsonl")  # opening it blocks until something writes
+    log = press_log(tmp_path)
+    owner = FakeOwner()
+    commanders = Commanders(owner, run_log=log)
+    tool = commanders.open("tool")
+    try:
+        slow, _ = handle(commanders, tool, msgs.cmd("last_press", "c1", leg=2))  # none in this log: it reads on
+        assert handle(commanders, tool, msgs.cmd("stop", "c2"))[0][0]["ok"]
+        assert [call[0] for call in owner.calls] == ["stop"] and slow == []
+        with open(tmp_path / "000001-older" / "events.jsonl", "w"):
+            pass
+        deadline = time.monotonic() + 5.0
+        while not slow and time.monotonic() < deadline:
+            time.sleep(0.005)
+        assert slow[0]["ok"] and slow[0]["data"] == {"push": None, "age_s": None}
+    finally:
+        close_log(log)
+
+
+@pytest.mark.parametrize("behind_s, found", [(0.2, True), (1.0, False)])
+def test_last_press_waits_for_the_logs_writer_and_never_answers_from_a_log_behind(tmp_path, monkeypatch, behind_s, found):
+    write = run_log._file_write
+    monkeypatch.setattr(run_log, "_file_write", lambda fd, data: time.sleep(behind_s) or write(fd, data))
+    monkeypatch.setattr("firmware.stm.control_link.LOG_WRITTEN_WITHIN_S", 5.0 if found else 0.1)
+    log = press_log(tmp_path)
+    commanders = Commanders(FakeOwner(), run_log=log)
+    try:
+        if found:
+            assert commanders._find_last_press(1)["push"] == {"run": 1, "log": log.dir.name, "vref_mv": 700, "backed_off": True}
+        else:
+            with pytest.raises(RuntimeError, match="hasn't written"):
+                commanders._find_last_press(1)
+    finally:
+        close_log(log)
 
 
 def test_owner_ids_count_per_kind():

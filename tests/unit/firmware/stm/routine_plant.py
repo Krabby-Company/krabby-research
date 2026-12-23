@@ -17,13 +17,16 @@ joint models (``JointModel``, A9), with no rig, bus, firmware or wall clock.
 - ``Hal``: the HAL as the tool's link sees it. The tool's requests go to the HAL's own commanders
   over a stand-in bus owner, whose calibration is a real ``CalibrationStore``. Each routine is
   driven on the plant and kept by run number, as the bus owner keeps it, and its record is
-  written to that store. Patch the tool's ``run_routine`` with ``Hal.run_routine``.
+  written to that store. Patch the tool's ``run_routine`` with ``Hal.run_routine``. With a
+  *log_root* it has a real ``RunLog`` there, holding each routine's start and end as the bus
+  owner logs them; ``clock`` is its fake time, which the routines and ``wait`` move on.
 """
 
 from __future__ import annotations
 
 import copy
 import itertools
+import os
 import queue
 from typing import Any
 
@@ -34,6 +37,7 @@ from firmware.stm import ids
 from firmware.stm.control_link import Commanders
 from firmware.stm.mcu_can import ConfigReply
 from firmware.stm.routines import REGISTRY, RoutineLatch
+from firmware.stm.run_log import open_run_log
 
 TICK_S = 0.02  # the bus owner ticks a routine at 50 Hz
 TELEMETRY_TICKS = (2, 5)  # a reading every 2.5 ticks: a board's TELEMETRY comes every 50 ms
@@ -133,6 +137,7 @@ class PlantCtx(FakeCtx):
         super().__init__(**kw)
         self.joints = joints
         self.reboots = 0
+        self.now = 0.0  # the fake time of the routine's last tick, from its start
 
     @property
     def vref_mv(self) -> dict[int, int]:
@@ -161,6 +166,7 @@ def drive(routine: Any, ctx: PlantCtx, limit_s: float = 120.0) -> Any:
     while (now := tick * TICK_S) < limit_s:
         if tick and tick * per // every != (tick - 1) * per // every:
             state = ctx.readings()
+        ctx.now = now
         grid = routine.tick(now, now, state)
         if grid is None:
             return routine.result()
@@ -202,11 +208,17 @@ class Hal:
     *path* None is an unset file.
     """
 
-    def __init__(self, path: Any, joints: dict[int, JointModel]) -> None:
+    def __init__(self, path: Any, joints: dict[int, JointModel], log_root: Any = None) -> None:
         self.store = calfile.CalibrationStore(None if path is None else str(path))
         self.joints = joints
         self.runs: list[dict[str, Any]] = []
-        self.commanders = Commanders(_Owner(self.store, self.runs))
+        self.log = None if log_root is None else open_run_log(log_root, repo=log_root, floor_bytes=0)
+        self.log_ends = True  # False: the HAL dies before it logs a routine's end
+        self.clock = 0.0
+        self.ended_at = 0.0
+        self.confirmed = "confirmed"
+        self.routine_cap = 1.0
+        self.commanders = Commanders(_Owner(self.store, self.runs), run_log=self.log)
         self.ctx = PlantCtx(joints)
         self.ctx.owner = self.commanders.open("tool")
         self.ctx.write_calibration = self._write_calibration
@@ -219,8 +231,10 @@ class Hal:
         assert link is self, "the tool drives this HAL"
         self.ctx.calibration = self.store.current.calibration
         self.ctx.calibration_state = self.store.current.state
-        self.ctx.previous = self.runs[-1] if self.runs else None
+        self.ctx.previous = {**self.runs[-1], "ended_age_s": self.clock - self.ended_at} if self.runs else None
         run = REGISTRY[routine](args)
+        if self.log is not None:
+            self.log.event("routine_start", name=routine, args=run.describe(), run=len(self.runs) + 1)
         try:
             drive(run, self.ctx)
             reason, latched = "planned end", False
@@ -232,6 +246,10 @@ class Hal:
             "ended_age_s": 0.0,
         }
         self.runs.append(last)
+        self.clock += self.ctx.now
+        self.ended_at = self.clock
+        if self.log is not None and self.log_ends:
+            self.log.event("routine_end", **{k: last[k] for k in ("name", "run", "reason", "latched", "result")})
         return (1 if latched else None), copy.deepcopy(last)
 
     def _write_calibration(self, changes: Any, what: str) -> Any:
@@ -253,9 +271,30 @@ class Hal:
         except queue.Empty:
             return None  # as the link's request: no answer
 
-    def wait_state(self, after_seq: int, timeout: float) -> None:
-        return None  # no state stream: a latched end's "confirmed off" says so
+    def wait(self, seconds: float) -> None:
+        """Stands in for the tool's ``_wait``."""
+        self.clock += max(0.0, seconds)
+
+    def masked(self) -> dict[str, str]:
+        """The bus owner's mask with no routine running: each joint not at its saved VREF."""
+        out = {}
+        for (leg, joint), record in self.store.current.calibration.joints.items():
+            code, want = (calfile.vref_dac_code(v) for v in (self.ctx.ram[joint][VREF_FIELD], record.saved_vref_mv))
+            if code != want:
+                out[calfile.joint_key(leg, joint)] = f"DAC code {code}, not {want}"
+        return out
+
+    def wait_state(self, after_seq: int, timeout: float) -> tuple[int, dict[str, Any], float]:
+        core = {
+            "confirmed_off": {"state": self.confirmed}, "calibration": {"masked": self.masked()},
+            "last_routine": self.runs[-1] if self.runs else None, "routine_cap": self.routine_cap,
+        }
+        return after_seq + 1, {"core": core}, 0.0
 
     def close(self) -> None:
         self.commanders.close()
         self.store.close()
+        if self.log is not None:
+            self.log.close()
+            for fd in (self.log._sig_r, self.log._sig_w):  # it keeps them for a signal handler
+                os.close(fd)

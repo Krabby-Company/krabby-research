@@ -81,6 +81,21 @@ def test_below_the_no_load_current_the_joint_does_not_move() -> None:
     assert model.x > 0.5 and model.state == "free"
 
 
+def test_a_hard_push_makes_the_stop_give_and_loads_the_screw_up_to_the_motors_stall() -> None:
+    params = JointModelParams(counts_per_stroke=1000, stop_give_counts_per_a=10.0, stall_ma=6600, screw_holds=True)
+    model = JointModel(params, x=1.0)
+    for vref, gave in ((1000, 33), (2000, 66), (3000, 66), (1000, 66)):  # 3000 mV would allow 9.9 A
+        model.step(1.0, 1.0, vref_mv=vref)
+        assert model.hall == 1000 + gave and model.current_ma == min(6600, round(vref * 3.3))
+    model.step(0.0, 1.0)
+    model.step(-1.0, 0.1, vref_mv=1990)
+    assert model.hall == 1066 and model.state == "held" and model.stalled
+    model.step(-1.0, 0.1, vref_mv=2000)
+    assert model.hall < 1066 and model.state == "free"
+    model.step(-1.0, 0.1, vref_mv=400)
+    assert model.state == "free", "once let go, it holds nothing"
+
+
 def test_signs_reverse_the_motor_and_each_sensor() -> None:
     plain = JointModel(x=0.5)
     pot0, hall0 = plain.pot, plain.hall

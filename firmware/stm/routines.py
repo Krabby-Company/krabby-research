@@ -45,15 +45,16 @@ homed this boot (else None), ``ctx.set_knee_home(leg, count)`` keeps a new one a
 
 P2 ships zero-hold: it sends zero duty, proves the stops, and is the template for P3's and P4's
 routines. P3a adds ``commission`` (A6) and ``stroke`` (A7's strokes and A8's seek search), and P3b
-``home`` (a knee's curl end, and the board's travel limits from it), below.
+``home`` (a knee's curl end, and the board's travel limits from it) and ``press`` (one hard push of
+a homed knee against the leg's stop, and its back-off), below.
 A routine may raise ``RoutineLatch`` from ``tick`` to end itself latched (a stroke's distance
-limit).
+limit, a push whose leg gives).
 """
 
 from __future__ import annotations
 
 import math
-from typing import Any, ClassVar, Iterable, Iterator, Mapping, Protocol, Sequence
+from typing import Any, Callable, ClassVar, Iterable, Iterator, Mapping, Protocol, Sequence
 
 from firmware.stm import calibration_file as calfile
 from firmware.stm import control_msgs as msgs
@@ -1066,8 +1067,8 @@ LIMIT_INSET_COUNTS = 50  # the board's travel limits sit this far inside each en
 
 
 class _Refused(Exception):
-    """A home's refusal, raised wherever it is found: ``Home._home`` catches it in the same tick, so
-    that tick already sends zero."""
+    """A home's or a press's refusal, raised wherever it is found: the program catches it in the same
+    tick, so that tick already sends zero."""
 
 
 class Home(Stroke):
@@ -1237,19 +1238,30 @@ class Home(Stroke):
 
     # -- the run --
 
-    def _curl_end(self) -> Iterator[Grid]:
-        """From the limits going off to the last check: the home's count and this run's travel."""
+    def _limits_off(self) -> Iterator[Grid]:
+        """Turn the board's travel limits off. Until its answer comes, whether they are isn't known."""
+        self._result["limits_reason"] = "not known: the run ended while they were being turned off"
         why = yield from self._set_fields({"travel_limits_enabled": 0})
         if why:
+            self._result["limits_reason"] = "not known: the board refused to turn them off"
             raise _Refused(why)
         self._result["limits_reason"] = "off"
-        why = yield from self._set_vref(self.vref_mv)
-        if why:
-            raise _Refused(why)
+
+    def _threshold(self) -> Iterator[Grid]:
+        """Read the channel's floor: the current at or under which an end is a switch."""
         self._result["reason"] = "reading the floor"
         floor = yield from self._floor()
         threshold = floor + SWITCH_MARGIN_MA
         self._result.update(floor_ma=round(floor, 1), threshold_ma=round(threshold, 1))
+        return threshold
+
+    def _curl_end(self) -> Iterator[Grid]:
+        """From the limits going off to the last check: the home's count and this run's travel."""
+        yield from self._limits_off()
+        why = yield from self._set_vref(self.vref_mv)
+        if why:
+            raise _Refused(why)
+        threshold = yield from self._threshold()
         curl = yield from self._curl(threshold)
         if curl["travel"] < HOME_MOVED_COUNTS:
             target = curl["end"] - HOME_MOVED_COUNTS
@@ -1333,8 +1345,243 @@ class Home(Stroke):
         return why
 
 
+# --- the current test: one push (P3b) --------------------------------------------------------
+
+PRESS_VREF_MAX_MV = 3000  # the ceiling Nick set for the knee
+PUSH_DUTY = 1.0  # the push's and the back-off's
+PUSH_S = 1.0  # neither drives longer than this
+PUSH_WINDOW_S = 0.3  # a push's current is the median over its last this long
+PUSH_GIVE_COUNTS = 100  # over this far past the home, the leg is giving
+BACK_OFF_COUNTS = 150  # a back-off that covers this has let the load go
+PRESS_REST_S = 15.0  # at least this long between presses of a leg
+TICK_S = 0.020  # the bus owner's tick
+
+
+class Press(Home):
+    """One push of the current test (P3b): curl a homed knee to the leg's own stop, push at duty 1.0
+    for 1 s at ``vref_mv`` (1..3000), then back off. The actuator is a screw, so it holds a push's
+    load after the motor stops, power off included: a push that isn't backed off leaves the leg
+    loaded. ``leg``, ``vref_mv``, and ``release`` (default false) for the back-off alone.
+
+    - **A push is refused at its start,** with nothing changed, when the routine before it was a press
+      of this leg that wasn't backed off, or a press of this leg that ended under 15 s ago; when the
+      knee isn't homed; and when the hip's pot is outside a home's range.
+    - **The curl** is a home's, at the seek pair with the board's limits off. It never moves the home:
+      over 80 counts short of it, over 100 past it, or an end as at a switch, is refused.
+    - **The push** stops in the tick that sees the count over 100 past the home, or the hip out of
+      range or moved 15 counts. Then it backs off, puts back what it changed, and latches.
+      Its current is the median over its last 0.3 s; at or under the switch threshold, the actuator's
+      own end switch cut it (``end_class`` "switch").
+    - **The back-off** drives - at the push's own VREF and duty 1.0 until the count shows 150, for at
+      most 1 s. The hip isn't watched: letting the load go may move it. Short of 150 it latches there,
+      with the VREF as it is, so the joint stays masked to the sticks.
+    - **At the end** the VREF goes back, and the board's limits go on again if they were on. The home
+      is kept.
+    - **A release** needs no home and leaves the limits off.
+
+    ``backed_off`` in the result is what the tool and the next press go by, so it holds at every tick:
+    false from before the push first drives until the count has shown the 150, then true. A release,
+    and a push refused because the leg is loaded, start with it false; any other push with null.
+    ``pushed`` says whether this run's push drove.
+    """
+
+    name = "press"
+    max_limit_s = 60.0
+
+    def __init__(self, args: Mapping[str, Any]) -> None:
+        unknown = set(args) - {"leg", "vref_mv", "release"}
+        if unknown:
+            raise ValueError(f"unknown argument(s) {sorted(unknown)}")
+        Routine.__init__(self, args)  # not Home's: that checks a home's arguments
+        self.leg = _int_arg(args, "leg", ids.LEG_IDS)
+        self.joint = ids.JOINT_K
+        self.key = calfile.joint_key(self.leg, self.joint)
+        self.push_mv = _int_arg(args, "vref_mv", range(1, PRESS_VREF_MAX_MV + 1))
+        self.release = args.get("release", False)
+        if not isinstance(self.release, bool):
+            raise ValueError(f"release must be true or false, got {self.release!r}")
+        self.speed_only = False  # the curl is at the seek pair
+        self.span = msgs.CURL_TRAVEL_MAX  # a curl past 110% of it latches
+        self._before: Mapping[str, Any] = {}
+        self._result: dict[str, Any] = {
+            "ok": False, "reason": "not run", "joint": self.key, "release": self.release, "changed": False,
+            "home": None, "legs": [], "pushed": False, "push": None, "back_off": None, "backed_off": None,
+            "limits_were_on": None, "limits_reason": "not turned off",
+        }
+        self._now = 0.0
+        self._state: dict[str, Any] = {}
+        self._hip_start = 0
+
+    def bind(self, ctx: RoutineContext) -> None:
+        super().bind(ctx)
+        previous = ctx.previous or {}
+        if previous.get("name") == self.name and (previous.get("args") or {}).get("leg") == self.leg:
+            self._before = previous
+        for key in ("duty", "last_home", "reboots"):  # a home's
+            self._result.pop(key)
+        self._result.update(vref_mv=self.push_mv, seek_vref_mv=self.vref_mv, seek_duty=self.duty)
+        if self.release or self._left_loaded():
+            self._result["backed_off"] = False
+
+    def _start(self) -> Iterator[Grid]:
+        return self._press()
+
+    def _left_loaded(self) -> bool:
+        """Whether the press of this leg just before this one wasn't backed off."""
+        return bool(self._before) and (self._before.get("result") or {}).get("backed_off", False) is False
+
+    def _check_start(self) -> None:
+        if not self.release:
+            if self._left_loaded():
+                raise _Refused(f"the last press of leg {self.leg} wasn't backed off: run press {self.leg} --release first")
+            age = self._before.get("ended_age_s", math.inf)
+            if age < PRESS_REST_S:
+                raise _Refused(f"the last press of leg {self.leg} ended {age:.1f} s ago: wait {PRESS_REST_S:g} s between them")
+            if self._result["home"] is None:
+                raise _Refused(f"the knee ({self.key}) isn't homed this boot: run home {self.leg} first")
+        self._check_hip()
+
+    # -- the legs --
+
+    def _full(self, sign: int, done: Callable[[], bool]) -> Iterator[Grid]:
+        """Drive at duty 1.0 until *done* or, counted from this tick, PUSH_S; what each driven tick
+        led to, as (time, count, current). The caller's next yield is the zero that ends it."""
+        t0, samples = self._now, []
+        # The last drive sent still runs until the next tick, so that one has to fit too.
+        while not done() and self._now + TICK_S <= t0 + PUSH_S + 1e-6:
+            yield Stroke._grid(self, sign * PUSH_DUTY)  # not Home's: its hip check would skip the back-off
+            samples.append((self._now, self._count(), self._current()))
+        return t0, samples
+
+    def _push(self, threshold: float) -> Iterator[Grid]:
+        """Push at the stop; why it was cut short, or None."""
+        home, why = self._result["home"], None
+
+        def giving() -> bool:
+            nonlocal why
+            past = self._count() - home
+            if past > PUSH_GIVE_COUNTS:
+                why = f"the knee went {past} counts past its home ({home}), over {PUSH_GIVE_COUNTS}: the leg is giving"
+            else:
+                try:
+                    self._check_hip()
+                except _Refused as exc:
+                    why = str(exc)
+            return why is not None
+
+        self._check_hip()  # moved before the push: a refusal, with nothing to back off
+        self._result.update(reason="pushing", pushed=True, backed_off=False)
+        t0, samples = yield from self._full(1, giving)
+        window = [ma for t, _count, ma in samples if t >= self._now - PUSH_WINDOW_S - 1e-6]
+        current = _median(window)
+        self._result["push"] = {
+            "current_ma": current, "low_ma": min(window, default=None), "high_ma": max(window, default=None),
+            "end_class": None if current is None else "switch" if current <= threshold else "mechanical",
+            "end_count": self._count(), "past_home": max((c for _t, c, _ma in samples), default=self._count()) - home,
+            "cut_short": why, "t0": round(t0, 6), "t1": round(self._now, 6),
+        }
+        return why
+
+    def _back_off(self) -> Iterator[Grid]:
+        """Drive - until the count shows BACK_OFF_COUNTS; latches when it doesn't in PUSH_S."""
+        start = self._count()
+        t0, _samples = yield from self._full(-1, lambda: start - self._count() >= BACK_OFF_COUNTS)
+        end = self._count()
+        self._result["back_off"] = {
+            "start": start, "end": end, "counts": start - end, "t0": round(t0, 6), "t1": round(self._now, 6),
+        }
+        if start - end < BACK_OFF_COUNTS:
+            self._result["reason"] += (
+                f": the count shows {start - end} of {BACK_OFF_COUNTS} after {self._now - t0:.2f} s at {self.push_mv} mV. "
+                "The leg may still be loaded"
+            )
+            raise RoutineLatch(self._result["reason"])
+        self._result["backed_off"] = True
+        yield from self._zero_for(SETTLE_S)
+
+    # -- the run --
+
+    def _curl_and_push(self) -> Iterator[Grid]:
+        """From the limits going off to the back-off; why the push was cut short, or None."""
+        home = self._result["home"]
+        yield from self._limits_off()
+        why = yield from self._set_vref(self.vref_mv)
+        if why:
+            raise _Refused(why)
+        threshold = yield from self._threshold()
+        end = (yield from self._curl(threshold))["end"]
+        if not -HOME_SHORT_COUNTS <= end - home <= PUSH_GIVE_COUNTS:
+            raise _Refused(
+                f"the curl ended at {end}, {abs(end - home)} counts {'short of' if end < home else 'past'} the home ({home}): "
+                f"look at what is in the leg's way, then run home {self.leg}"
+            )
+        why = yield from self._set_vref(self.push_mv)
+        if why:
+            raise _Refused(why)
+        cut = yield from self._push(threshold)
+        yield from self._zero_for(SETTLE_S)
+        self._result["reason"] = "backing off" if cut is None else f"the push was stopped: {cut}; backing off"
+        yield from self._back_off()
+        return cut
+
+    def _let_go(self) -> Iterator[Grid]:
+        """A release: the back-off alone, from where the knee is."""
+        yield from self._limits_off()
+        why = yield from self._set_vref(self.push_mv)
+        if why:
+            raise _Refused(why)
+        self._result["reason"] = "backing off"
+        yield from self._back_off()
+
+    def _press(self) -> Iterator[Grid]:
+        result = self._result
+        self._hip_start = self._joint_reading(ids.JOINT_H).get("pot")
+        result.update(home=self.ctx.knee_home(self.leg), hip_pot=self._hip_start)
+        try:
+            self._check_start()
+        except _Refused as exc:
+            result["reason"] = str(exc)
+            return
+        limits = yield from self._ask(_GET, self.joint, _field("travel_limits_enabled"))
+        if not limits.ok:
+            result["reason"] = f"GET travel_limits_enabled on joint {self.key}: {limits.result_name}"
+            return
+        result.update(changed=True, limits_were_on=bool(limits.value))
+        cut, refused = None, False
+        try:
+            cut = yield from (self._let_go() if self.release else self._curl_and_push())
+            result["reason"] = (
+                f"the push was stopped: {cut}; it was backed off" if cut
+                else f"backed off {result['back_off']['counts']} counts at {self.push_mv} mV" if self.release
+                else f"pushed at {self.push_mv} mV and backed off"
+            )
+        except _Refused as exc:
+            refused = True
+            result["reason"] = str(exc)
+            yield from self._zero_for(SETTLE_S)
+        good = yield from self._put_back()
+        if result["limits_were_on"] and not self.release:
+            good = (yield from self._limits_on()) and good
+        if cut:
+            raise RoutineLatch(result["reason"])
+        result["ok"] = good and not refused
+
+    def _limits_on(self) -> Iterator[Grid]:
+        """Turn the board's limits on again, as they still are in its RAM. True if it took it; else
+        the result's reason says so."""
+        self._result["limits_reason"] = "not known: the run ended while they were being turned on again"
+        why = yield from self._set_fields({"travel_limits_enabled": 1})
+        if why:
+            self._result["limits_reason"] = "not known: the board refused to turn them on again"
+            self._result["reason"] += f"; {why}"
+            return False
+        self._result["limits_reason"] = None
+        return True
+
+
 # Every routine the bus owner knows, by name. Starting one also needs its name on the
 # allow-list (``KRABBY_ALLOWED_ROUTINES``), which is empty by default.
 REGISTRY: dict[str, type[Routine]] = {
     ZeroHold.name: ZeroHold, Commission.name: Commission, Stroke.name: Stroke, Home.name: Home,
+    Press.name: Press,
 }

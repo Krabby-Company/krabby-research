@@ -17,7 +17,12 @@ JSON object a line on the control socket (the tool):
   the operator's yes. P3b: with ``section`` ``joints``, only ``{"curl_stroke": {...}}`` for a knee
   (``"<leg>.3"``) that has a record: it is set inside that record, the rest kept) and
   ``routine_results`` (with ``runs``, a list of run numbers: its ack's ``data.results`` holds how
-  each of those routines ended, from the bus owner's last 64).
+  each of those routines ended, from the bus owner's last 64), and P3b's ``last_press`` (with
+  ``leg``: its ack's ``data.push`` is that leg's newest ``press`` that pushed, read back from the
+  run logs, this HAL run's and those before it: its ``run``, ``log``, ``vref_mv`` and
+  ``backed_off``, or null when the logs hold none; ``data.age_s`` is how long ago the leg's newest
+  press of any kind ended, null when that was before the machine booted. Refused when the logs
+  can't be read. The ack comes later, from a thread of its own).
   ``sent_ms`` is the sender's own clock in ms; any epoch
   will do, since only differences count. ``release`` and ``routine_start`` are refused without a
   usable ``sent_ms``; when it is stale by main's freshness rule (more than 250 ms past the
@@ -64,7 +69,7 @@ MAX_LINE_BYTES = 64 * 1024  # one socket line
 
 COMMANDS = (
     "stop", "release", "routine_start", "routine_stop", "state", "calibration", "calibration_void",
-    "calibration_record", "routine_results",
+    "calibration_record", "routine_results", "last_press",
 )
 RECORD_SECTIONS = ("types", "units")
 MAX_RESULT_RUNS = 4  # a seek search's result is about 5 KB: four fit one socket line  # calibration_record writes these; joints are commissioning's
@@ -117,11 +122,11 @@ def check_cmd(msg: dict[str, Any]) -> str | None:
             return "malformed: routine_start args must be an object"
     if name == "state" and not isinstance(msg.get("on", True), bool):
         return "malformed: state's on must be true or false"
-    if name == "calibration_void":
-        for key, top in (("leg", 6), ("joint", 3)):
+    if name in ("calibration_void", "last_press"):
+        for key, top in (("leg", 6), ("joint", 3)) if name == "calibration_void" else (("leg", 6),):
             value = msg.get(key)
             if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= top:
-                return f"malformed: calibration_void's {key} must be an integer 1..{top}"
+                return f"malformed: {name}'s {key} must be an integer 1..{top}"
     if name == "calibration_record":
         if msg.get("section") == "joints":
             if _is_curl_stroke(msg.get("key"), msg.get("record")):
