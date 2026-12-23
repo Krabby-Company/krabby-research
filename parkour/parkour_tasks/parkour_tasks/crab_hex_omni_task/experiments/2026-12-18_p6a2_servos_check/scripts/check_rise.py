@@ -90,6 +90,10 @@ Writes ``check.json`` (per-env rows, the verdict per pass number) and ``trace.np
 Each row carries P6b's two rocking measures (:func:`rocking`) and ``hold_reversals_per_s``: how often the commanded
 duties change sign over the powered hold, zeros skipped, summed over the 12 hips and knees and divided by the hold.
 
+``--servo net --ckpt PATH`` (P6c PR 2) scores a stand network (``2026-12-22_p6c_stand_net/scripts/stand_net.py``): it
+drives from the stand observation and nothing else, its duties cut to the robot's own cap as the actuator cuts them. A
+checkpoint trained with another contract version, action mode, bands, label gain or output order is refused.
+
 ``--pre-lift-cap off`` (P6b) lifts the teacher's 0.05 m cap on ``I_h`` before the first lift-off (to ``h_max_m``).
 
   run under the shared GPU lock: python check_rise.py --out DIR --servo priv --headless
@@ -117,6 +121,7 @@ TERRAIN_KEYS = ("KRABBY_FLAT_TERRAIN_MODE", "KRABBY_FLAT_TERRAIN_GEOM", "KRABBY_
                 "KRABBY_FLAT_TERRAIN_DIFF", "KRABBY_FLAT_TERRAIN_CURRICULUM", "KRABBY_FIELD_PAD_R", "KRABBY_FIELD_BLOCKS",
                 "KRABBY_FIELD_KINDS", "KRABBY_FIELD_EDGES")
 SN3_DIR = EXPS / "2026-12-09_sn3_real_stand/scripts"
+STAND_NET_PY = EXPS / "2026-12-22_p6c_stand_net/scripts/stand_net.py"
 Q_JSON = EXPS / "2026-12-18_p6a2_duty_plant/results/q_sla08_nominal.json"
 TASK = "Isaac-Crab-Hex-Omni-Walk-Play-v0"
 IN = 0.0254
@@ -188,8 +193,10 @@ for p in (str(PARKOUR), str(PARKOUR / "parkour_tasks")):
 ap = argparse.ArgumentParser()
 ap.add_argument("--out", required=True)
 ap.add_argument("--seed", type=int, default=4242)
-ap.add_argument("--servo", choices=("priv", "posture", "posture_floors"), required=True,
-                help="posture_floors: the posture servo on the teacher's per-leg heights (floor offsets, tilt loop)")
+ap.add_argument("--servo", choices=("priv", "posture", "posture_floors", "net"), required=True,
+                help="posture_floors: the posture servo on the teacher's per-leg heights (floor offsets, tilt loop); "
+                     "net: the stand network at --ckpt")
+ap.add_argument("--ckpt", default=None, help="net: the checkpoint (P6c's train.py)")
 ap.add_argument("--teacher-rule", choices=("from_start", "sn3"), default="from_start",
                 help="how the teacher brings in the floor offsets (priv and posture_floors): from the start (Nick "
                      "12-19) or sn3's ramp from touchdown")
@@ -223,6 +230,8 @@ from isaaclab.app import AppLauncher  # noqa: E402
 
 AppLauncher.add_app_launcher_args(ap)
 args = ap.parse_args()
+if (args.servo == "net") != (args.ckpt is not None):
+    ap.error("--servo net and --ckpt go together")
 app = AppLauncher(args).app
 
 import gymnasium as gym  # noqa: E402
@@ -251,6 +260,7 @@ def _load(path, name):
 
 KIT = _load(SN3_DIR / "sn3_kit.py", "_check_sn3_kit")
 GATES = _load(HERE / "check_gates.py", "_check_gates")
+SN = _load(STAND_NET_PY, "_check_stand_net")
 assert set(ds.TEACHER_RULES) == {"from_start", "sn3"} and ds.TEACHER_RULE_DEFAULT == "from_start", ds.TEACHER_RULES
 UNLOADED_FRAC, TOP_WINDOW_S = GATES.UNLOADED_FRAC, GATES.TOP_WINDOW_S
 SN3W = _load(SN3_DIR / "sn3_wrapper.py", "_check_sn3_wrapper")
@@ -258,7 +268,7 @@ SN3RP = _load(SN3_DIR / "sn3_replay.py", "_check_sn3_replay")
 imported = {n: str(Path(m.__file__).resolve()) for n, m in (
     ("parkour_actions", parkour_actions), ("duty_actuator", da), ("duty_servo", ds), ("hip_pin_dr", hpd),
     ("contract_obs", co), ("pin_knobs", pk), ("sn3_kit", KIT), ("sn3_wrapper", SN3W), ("sn3_replay", SN3RP),
-    ("check_gates", GATES))}
+    ("check_gates", GATES), ("stand_net", SN))}
 shared_loaded = sorted({str(getattr(m, "__file__", "") or "") for m in list(sys.modules.values())
                         if str(getattr(m, "__file__", "") or "").startswith(SHARED)})
 print("IMPORTED", json.dumps(imported, indent=1), "SHARED", shared_loaded, flush=True)
@@ -432,6 +442,22 @@ A = uw.action_manager.total_action_dim
 qmap = ds.QMap.from_json(Q_JSON, device=dev)
 #: the teacher's servo (``--kp``): the label in every round, and ``--servo priv``'s driver
 SERVO = ds.PrivilegedServo(lk, qmap, tick_s=dt, kp_per_s=ds.PRIV_KP_PER_S if args.kp is None else args.kp)
+
+
+def net_config() -> dict:
+    """What a stand network trained in this process depends on, and what scoring one must share (``stand_net.MUST_MATCH``):
+    every band the robots, the terrain and the table are drawn from, among the rest."""
+    def numbers(priors):
+        return {k: [x for x in v if not isinstance(x, str)] for k, v in priors.items()}
+
+    return {"contract_version": CONTRACT["version"], "action_mode": want["KRABBY_ACTION_MODE"], "label_gain": SERVO.kp,
+            "outputs": [f"{leg}_{joint}" for joint in ("hip", "knee") for leg in KIT.LEGS],
+            "bands": {"law": {typ: numbers(p) for typ, p in PRIORS.items()}, "robot": numbers(da.ENV_PRIORS),
+                      "pins": dict(pk.DEFAULT_HALF_WIDTHS),
+                      "contract": {path: [b["centre"], b["lo"], b["hi"]] for path, b in CBANDS},
+                      "scenario": {k: list(v) for k, v in SCENARIO.items()}, "slop": SLOP_ENV if SLOP else None,
+                      "terrain_levels": [LEVEL_LO, LEVEL_HI], "coarse_mm": args.coarse_mm}}
+
 
 # ---------------------------------------------------------------------------------------------- draw control
 ctl = [i for i, r in enumerate(ROWS) if r["kind"] != "random"]          # every non-random env sits at the centre ...
@@ -655,8 +681,8 @@ def rise(seed: int, driver, hold_s=T_END_S, start_hold_s=0.0) -> dict:
     ``driver(obs, s) -> (hip duty, knee duty)``, ``(N, 6)`` each in the action term's leg order (``KIT.LEGS``), once a
     50 Hz tick. ``obs`` is the contract's stand observation ``(N, 2635)``, all the robot has. ``s`` is the simulator's
     view of the same tick: ``t`` (s); ``phase`` ``(N,)`` (0 the start hold and the rise, 1 the powered hold, 2 duty 0:
-    the driver's duty is replaced by 0); ``h_lim`` ``(N,)``; ``heights``, the teacher's per-leg heights; ``read_h`` /
-    ``read_k``, the contract's rods; ``bits``, its stop bits; ``cap_h`` / ``cap_k``; ``teacher``; ``priv(rod_h, rod_k)``,
+    the driver's duty is replaced by 0); ``lifted`` ``(N,)``, the belly has left the table; ``h_lim``
+    ``(N,)``; ``heights``, the teacher's per-leg heights; ``read_h`` / ``read_k``, the contract's rods; ``bits``, its stop bits; ``cap_h`` / ``cap_k``; ``teacher``; ``priv(rod_h, rod_k)``,
     the privileged servo's duties at these rods; and ``label``, its duties at the true ones, whoever drives.
 
     ``hold_s``: the powered hold at the top; ``start_hold_s``: a hold at the start height before the ramp. Each a number
@@ -915,8 +941,8 @@ def rise(seed: int, driver, hold_s=T_END_S, start_hold_s=0.0) -> dict:
 
         out = priv(term._hip_rod_len, term._knee_rod_len)
         dh_raw, dk_raw = driver(stand_obs(h_lim), {
-            "t": t, "phase": phase, "h_lim": h_lim, "heights": teacher.heights(h_lim, t), "read_h": read_h,
-            "read_k": read_k, "bits": bits, "cap_h": cap_h, "cap_k": cap_k, "teacher": teacher,
+            "t": t, "phase": phase, "lifted": torch.isfinite(lift_t), "h_lim": h_lim,
+            "heights": teacher.heights(h_lim, t), "read_h": read_h, "read_k": read_k, "bits": bits, "cap_h": cap_h, "cap_k": cap_k, "teacher": teacher,
             "priv": lambda rod_h, rod_k: duties(priv(rod_h, rod_k)), "label": duties(out)})
         sat_h, sat_k = dh_raw.abs() >= cap_h, dk_raw.abs() >= cap_k
         on = active[:, None]
@@ -954,7 +980,7 @@ def rise(seed: int, driver, hold_s=T_END_S, start_hold_s=0.0) -> dict:
         ph_now = torch.where(active, torch.where(t < t_ramp, 0, 1), 2)
         gap_min_ph = torch.minimum(gap_min_ph, torch.where(torch.arange(3, device=dev)[None, :] == ph_now[:, None],
                                                            gm1[:, None], torch.full_like(gap_min_ph, float("inf"))))
-        nan_seen |= not bool(torch.isfinite(robot.data.joint_pos).all())
+        nan_seen |= not all(bool(torch.isfinite(x).all()) for x in (robot.data.joint_pos, dh, dk))
         if kt % 5 == 0:
             rock.append(torch.stack([torch.rad2deg(rr), torch.rad2deg(pp), gm1 / IN]).cpu())
             for key, val in (("t", torch.full((1,), t)), ("z", robot.data.root_pos_w[:, 2]), ("roll", rr), ("pitch", pp),
@@ -1057,6 +1083,14 @@ def rise(seed: int, driver, hold_s=T_END_S, start_hold_s=0.0) -> dict:
 # ---------------------------------------------------------------------------------------------- the scoring run
 def scoring_driver():
     """``--servo``'s driver for :func:`rise`, and its settings for ``check.json``."""
+    if args.servo == "net":
+        net, ck = SN.load(args.ckpt, net_config(), dev)
+
+        @torch.no_grad()
+        def drive_net(obs, s):
+            return SN.capped(net(obs), s["cap_h"], s["cap_k"])
+
+        return drive_net, {"ckpt": Path(args.ckpt).name, "round": ck["round"], "args": ck["args"]}
     if args.servo == "priv":
         cfg = {"kp_per_s": SERVO.kp, "force_ff": SERVO.force_ff, "rods": args.rods}
         if args.rods == "contract":
@@ -1090,8 +1124,12 @@ if __name__ == "__main__":
     rnd = rise(args.seed, drive, hold_s=args.hold_s)
     rand = [e for e in rnd["rows"] if e["kind"] == "random"]
     cen = [e for e in rnd["rows"] if e["kind"] == "centre"]
+    dead_zone = [e for e in rand if "hip_pot_dead_zone" in e["stop_bits"]]       # the real robot stops there
     res = {"what": "P6a2 PR D check: sn3's table rise on the duty robot; P6b PR 1: on SH's field terrain", "servo": args.servo, "servo_cfg": servo_cfg,
-           "set": args.rowset, "verdict": GATES.verdict(rand, rnd["rows"], cen), "bar": GATES.bar({args.seed: rnd["rows"]}),
+           "set": args.rowset, "verdict": GATES.verdict(rand, rnd["rows"], cen),
+           # a run that blew up has no score
+           "bar": None if rnd["nan_seen"] else GATES.bar({args.seed: rnd["rows"]}),
+           "dead_zone_robots": {**GATES.counts(dead_zone), "falls": sum(e["G4_fell"] for e in dead_zone)},
            "teacher_rule": args.teacher_rule, "repeats": args.repeats, "rows": rnd["rows"], "bands": [b[:2] + b[3:] for b in BANDS],
            "imported": imported, "env_vars": want, "compose_notes": notes, "front": front, "ground": rnd["ground"],
            "seed": args.seed, "num_envs": N, "step_dt": dt, "physics_dt": pdt, "wall_s": rnd["wall_s"], "nan_seen": rnd["nan_seen"],
@@ -1120,5 +1158,6 @@ if __name__ == "__main__":
           f"{[i for i, m in rocked if m['swing_deg'] > 5.0]}; a corner back on the table "
           f"{[i for i, m in rocked if m['corner_on_table']]}", flush=True)
     print("NICK'S BAR, this seed alone (it allows 9 falls over three seeds)", json.dumps(res["bar"]), flush=True)
+    print("OF THEM, a hip pot in its dead zone", json.dumps(res["dead_zone_robots"]), flush=True)
     env.close()
     app.close()

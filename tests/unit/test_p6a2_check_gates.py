@@ -60,23 +60,33 @@ def test_a_robot_that_never_lifts_cant_pass_and_isnt_an_unloaded_leg():
 
 
 def _seeds(*rows):
-    return dict(zip(g.BAR_SEEDS, rows, strict=True))
+    """The bar's three seeds, each with these random rows and the corner, centre and mount rows of a whole run."""
+    rest = [_env(256 + i, kind=k) for i, k in enumerate(["corner"] * 696 + ["centre"] * 4 + ["mount"] * 4)]
+    return {seed: rand + rest for seed, rand in zip(g.BAR_SEEDS, rows, strict=True)}
 
 
 def test_nicks_bar_on_falls_and_unloaded_legs_and_only_on_whole_runs():
     """P6c PR 1 (Nick 12-22): 9 falls over the three seeds pass and 10 fail; one robot past 15 deg fails, and so does one
-    whose tilt isn't a number; 9 unloaded legs in a seed pass and 10 fail. Rows short of the bar's own get no answer."""
+    whose tilt isn't a number; 9 unloaded legs in a seed pass and 10 fail. Rows short of the bar's own get no answer,
+    a missing corner row among them (P6c PR 2): it could have fallen."""
     ok = [_env() for _ in range(256)]
-    dropped = _env(300, kind="corner", corner_gap_min_per_corner_in=[-0.6, 0.0, 0.0, 0.0])
+    drop = {"corner_gap_min_per_corner_in": [-0.6, 0.0, 0.0, 0.0]}
+    dropped = _env(**drop)
     hanging = _env(longest_unloaded_after_liftoff_s=0.5)
-    assert g.bar(_seeds(ok + [dropped] * 4, ok + [dropped] * 5, ok))["pass"]
-    assert not g.bar(_seeds(ok + [dropped] * 5, ok + [dropped] * 5, ok))["pass"]
+    assert g.bar(_seeds(ok[4:] + [dropped] * 4, ok[5:] + [dropped] * 5, ok))["pass"]
+    assert not g.bar(_seeds(ok[5:] + [dropped] * 5, ok[5:] + [dropped] * 5, ok))["pass"]
+    corners = _seeds(ok, ok, ok)
+    corners[4243][256:266] = [_env(kind="corner", **drop)] * 10
+    assert g.bar(corners)["falls_by_kind"]["corner"] == 10 and g.bar(corners)["pass"] is False
     for tilt in (15.1, float("nan")):
         b = g.bar(_seeds(ok[1:] + [_env(worst_abs_roll_pitch_deg=tilt)], ok, ok))
         assert (b["falls"], b["past_15deg"], b["pass"]) == (1, 1, False)
     assert g.bar(_seeds(ok[9:] + [hanging] * 9, ok, ok))["pass"]
     assert not g.bar(_seeds(ok[10:] + [hanging] * 10, ok, ok))["pass"]
-    for short in ({}, {4242: ok}, _seeds(ok, ok, ok[1:])):
+    whole = _seeds(ok, ok, ok)
+    assert g.bar(whole)["pass"]
+    for short in ({}, {4242: whole[4242]}, _seeds(ok, ok, ok[1:]), dict.fromkeys(g.BAR_SEEDS, ok),
+                  {**whole, 4244: whole[4244][:300] + whole[4244][301:]}):
         assert g.bar(short)["pass"] is None
 
 

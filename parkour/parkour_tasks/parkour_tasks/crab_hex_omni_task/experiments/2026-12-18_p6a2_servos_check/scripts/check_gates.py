@@ -30,6 +30,8 @@ legs, and the verdict's pass numbers stay as they were.
 """
 from __future__ import annotations
 
+from collections import Counter
+
 G2_IN, G2_SHARE = 1.0, 0.9
 G3_S, G3_SHARE = 0.5, 0.02
 UNLOADED_FRAC = 0.05
@@ -38,7 +40,9 @@ G4_DEG, G4_GAP_IN = 15.0, -0.5
 TILT_DEG = 4.0
 #: Nick's bar (12-22): falls over all the seeds' envs together; the rest in each seed, over its random draws
 BAR_FALLS, BAR_LIFTED_SHARE, BAR_UNLOADED = 9, 0.9, 9
-BAR_SEEDS, BAR_ROBOTS = (4242, 4243, 4244), 256
+BAR_SEEDS = (4242, 4243, 4244)
+#: a whole run of a seed: ``check_rise.py --slop --repeats 4``'s 960 rows (two ends of 87 bands, four times)
+BAR_ROWS = {"random": 256, "corner": 696, "centre": 4, "mount": 4}
 PASS_NUMBERS = {"G2_in": G2_IN, "G2_share": G2_SHARE, "G3_s": G3_S, "G3_share": G3_SHARE, "unloaded_frac": UNLOADED_FRAC,
                 "six_loaded_top_window_s": TOP_WINDOW_S, "G4_deg": G4_DEG, "G4_gap_in": G4_GAP_IN,
                 "tilt_change_deg": TILT_DEG, "G3_counts": "after lift-off (Nick 12-18)",
@@ -88,21 +92,26 @@ def verdict(es_rand: list, es_all: list, es_centre: list) -> dict | None:
             "tilt_centre": {"tilt_change_deg": tilt, "pass": bool(tilt) and all(x <= TILT_DEG for x in tilt)}}
 
 
+def counts(es: list) -> dict:
+    """The bar's counts over these rows."""
+    return {"n": len(es), "lifted_within_1in": sum(e["G2_ok"] for e in es),
+            "never_lifted": sum(e["never_lifted"] for e in es), "unloaded": sum(e["G3_unloaded"] for e in es),
+            "never_touched": sum(e["never_touched"] for e in es)}
+
+
 def bar(seeds: dict[int, list]) -> dict:
     """Nick's bar (12-22) over ``{seed: its rows}``: at most ``BAR_FALLS`` falls in all and none past ``G4_DEG``; in each
     seed at least ``BAR_LIFTED_SHARE`` of the random robots lifted and within ``G2_IN``, and at most ``BAR_UNLOADED`` of
     them with an unloaded leg. The falls also by kind of robot: a corner row repeats ``--repeats`` times. ``pass`` is None
-    unless the rows are the bar's own: ``BAR_SEEDS``, ``BAR_ROBOTS`` random robots each."""
+    unless the rows are the bar's own: ``BAR_SEEDS``, all of ``BAR_ROWS`` in each (every row can fall)."""
     falls = [(seed, e) for seed, es in seeds.items() for e in es if e["G4_fell"]]
     past = [(seed, e) for seed, e in falls if not e["worst_abs_roll_pitch_deg"] <= G4_DEG]
     per_seed = {}
     for seed, es in seeds.items():
-        rand = [e for e in es if e["kind"] == "random"]
-        good, unloaded = sum(e["G2_ok"] for e in rand), sum(e["G3_unloaded"] for e in rand)
-        per_seed[seed] = {"n": len(rand), "lifted_within_1in": good, "never_lifted": sum(e["never_lifted"] for e in rand),
-                          "unloaded": unloaded, "never_touched": sum(e["never_touched"] for e in rand),
-                          "pass": good >= BAR_LIFTED_SHARE * len(rand) and unloaded <= BAR_UNLOADED}
-    whole = set(seeds) == set(BAR_SEEDS) and all(v["n"] == BAR_ROBOTS for v in per_seed.values())
+        c = counts([e for e in es if e["kind"] == "random"])
+        per_seed[seed] = {**c, "pass": (c["lifted_within_1in"] >= BAR_LIFTED_SHARE * c["n"]
+                                        and c["unloaded"] <= BAR_UNLOADED)}
+    whole = set(seeds) == set(BAR_SEEDS) and all(Counter(e["kind"] for e in es) == BAR_ROWS for es in seeds.values())
     return {"falls": len(falls), "falls_by_kind": {k: sum(e["kind"] == k for _, e in falls)
                                                    for k in ("random", "corner", "centre", "mount")},
             "past_15deg": len(past), "fell": [[seed, e["env"], e["kind"]] for seed, e in falls], "seeds": per_seed,
