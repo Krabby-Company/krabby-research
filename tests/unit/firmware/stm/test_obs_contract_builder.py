@@ -7,8 +7,8 @@ by ``tests/unit/test_obs_contract.py`` (the golden test).
 Pinned: numpy / json / math only, torch never imported, the JSON shipped in the package; the conversions (pot, halls,
 current, flags, IMU mount) on a known snapshot; the vector's order (frame | limits | command | history, oldest first)
 and the history's pushes; every stop (a board missing, stale TELEMETRY or STATUS, a knee or yaw not homed this boot --
-today's robot state says ``"unknown"``, so it stops until homing is reported --, a pot invalid or in its dead zone, an
-IMU invalid, in another frame or stale); decision 3's refusal (ranges not recorded, a value outside, another geometry).
+a yaw always says ``"unknown"``, and a knee isn't true until the bus owner holds its home, so it stops until then --, a
+pot invalid or in its dead zone, an IMU invalid, in another frame or stale); decision 3's refusal (ranges not recorded, a value outside, another geometry).
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ np = pytest.importorskip("numpy")
 from firmware.stm import obs_contract as oc  # noqa: E402
 from firmware.stm import robot_state as rs  # noqa: E402
 from firmware.stm.imu_slots import ImuSlots  # noqa: E402
-from firmware.stm.mcu_can import RxSnapshot, RxStamp  # noqa: E402
+from firmware.stm.mcu_can import KneeHome, RxSnapshot, RxStamp  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[4]
 C = oc.load_contract()
@@ -70,6 +70,7 @@ class _Sdk:
 
     def __init__(self):
         self.telemetry, self.status, self.stamps = {}, {}, {}
+        self.knee_homes = None  # the control core off
         self.imu = ImuSlots()
 
     def board(self, leg, *, age=0.01, status_age=None, **frames):
@@ -91,7 +92,8 @@ class _Sdk:
     def rx_snapshot(self):
         return RxSnapshot(telemetry=self.telemetry, status=self.status, board_info={}, stamps=self.stamps,
                           uptime_resets={}, last_uptime_reset_mono={}, foreign_total=0, last_foreign=None, sent={},
-                          channels=("can0",), receive_alive={"can0": True}, error_frames={}, undecodable={})
+                          channels=("can0",), receive_alive={"can0": True}, error_frames={}, undecodable={},
+                          knee_homes=self.knee_homes)
 
 
 def _healthy():
@@ -104,8 +106,7 @@ def _healthy():
 
 
 def _state(sdk, *, homed=True, now=NOW):
-    """``robot_state()``; ``homed`` marks every knee and yaw homed this boot (a later stage's report: today's robot
-    state says ``"unknown"``)."""
+    """``robot_state()``; ``homed`` marks every knee and yaw homed this boot (a yaw's is a later stage's report)."""
     state = rs.robot_state(sdk, now=now)
     if homed:
         for board in state["boards"]:
@@ -223,9 +224,16 @@ def test_a_healthy_robot_does_not_stop():
     assert _reasons(_healthy()) == []
 
 
-def test_todays_robot_state_stops_on_every_knee_and_yaw_until_homing_is_reported():
-    reasons = _reasons(_healthy(), homed=False)
-    assert sorted(reasons) == sorted(f"uncalibrated:{leg}{j}" for leg in C["leg_ids"] for j in "KY")
+@pytest.mark.parametrize("homes, stops", [
+    (None, "KY"),  # the control core off: "unknown"
+    ({}, "KY"),  # on, nothing homed: False
+    ({leg: KneeHome(500, NOW - 5.0) for leg in C["leg_ids"]}, "Y"),  # every knee homed: True
+], ids=["core off", "not homed", "homed"])
+def test_todays_robot_state_stops_on_every_knee_and_yaw_until_homing_is_reported(homes, stops):
+    sdk = _healthy()
+    sdk.knee_homes = homes
+    reasons = _reasons(sdk, homed=False)
+    assert sorted(reasons) == sorted(f"uncalibrated:{leg}{j}" for leg in C["leg_ids"] for j in stops)
 
 
 @pytest.mark.parametrize("case, reason", [

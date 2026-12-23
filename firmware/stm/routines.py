@@ -38,6 +38,11 @@ P3a adds (A1 to A4):
   thread, returning a Future at once: only a routine whose operator has already confirmed may
   call it (P3a A5, A6).
 
+P3b adds knee homes: ``ctx.knee_home(leg)`` is the knee's raw hall count at its curl end if it was
+homed this boot (else None), ``ctx.set_knee_home(leg, count)`` keeps a new one and
+``ctx.drop_knee_home(leg, why)`` forgets it. The owner drops a home itself when it stops holding
+(``bus_owner``'s docstring says when), so read it when it's needed rather than keeping a copy.
+
 P2 ships zero-hold: it sends zero duty, proves the stops, and is the template for P3's and P4's
 routines. P3a adds ``commission`` (A6) and ``stroke`` (A7's strokes and A8's seek search), below.
 A routine may raise ``RoutineLatch`` from ``tick`` to end itself latched (a stroke's distance
@@ -72,6 +77,15 @@ class RoutineContext(Protocol):
 
     def vref_ready(self, leg_id: int, joint_id: int) -> bool:
         """True once this run has set the joint's VREF and the board's STATUS shows its code."""
+
+    def knee_home(self, leg_id: int) -> int | None:
+        """The knee's home, its raw hall count at the curl end, or None if it isn't homed."""
+
+    def set_knee_home(self, leg_id: int, count: int) -> None:
+        """Keep *count* as the knee's home (a board the routine drives, with no config pending)."""
+
+    def drop_knee_home(self, leg_id: int, why: str) -> None:
+        """Forget the knee's home, if it has one; *why* goes in the run log."""
 
     @property
     def owner(self) -> str:
@@ -569,6 +583,7 @@ SEEK_MARGIN_MV = 200  # the seek VREF is the lowest clean step of a clean pair p
 CLEAN_TRAVEL = 0.02  # a clean step's travel is within this share of the reference stroke's
 END_CLASSES = ("switch", "mechanical")
 STROKE_TYPES = {"sla08": "pot", "yh8": "hall"}  # COMMISSION_TYPES' feedback
+AT_LIMIT = "at a board limit"  # a leg's outcome: stalled while the board shows LOWER or UPPER
 
 
 def _median(values: Sequence[float]) -> float | None:
@@ -601,7 +616,7 @@ class Stroke(Routine):
     and ``minus_only``, optional ``span_counts``): SETs the joint's VREF and waits for the board's
     STATUS to show it, reads the channel's no-drive current for 0.3 s (its floor), drives - to its
     end, then + to its end, or + until the count reaches ``to_count``, or (``minus_only``) stops at
-    the - end. At a normal end it LOADs the board's saved config back, which puts the VREF back.
+    the - end. At a normal end it SETs the VREF commissioning saved back.
 
     ``mode: "seek"`` (``ref``: the reference stroke's run, travel, end classes and + end count):
     from the reference stroke's + end, at duty 0.5, steps the VREF 200, 300, ... mV, one stroke
@@ -625,15 +640,18 @@ class Stroke(Routine):
       short; the expected span is ``span_counts``, else the type's recorded scale times its
       nameplate stroke, or the seek's reference travel. With none, a + stall after moving is an
       end.
+      A stall while the board shows the joint at a travel limit (LOWER or UPPER) is "at a board
+      limit", never an end: the board cut the drive, which is still and draws nothing, as a
+      switch end is.
     - **Limits:** a leg past 110% of the expected span latches (``RoutineLatch``); the owner's
       time limit latches. A pot reading 0 (an open wiper; nothing inhibits a - drive then) ends
       the stroke at once.
 
-    A did-not-move, stuck or pot-0 leg ends a stroke (the routine's planned end, its result saying
-    so); in the seek search it scores the step not clean and the search goes on. The result holds
-    the floor and threshold, each leg's start and end count, travel, outcome, end class and
-    current, speed and its span on the run log's clock (``t0``, ``t1``), and the seek's steps and
-    proposal. Its traces are in the run log (``run_log_reader <dir> stroke``).
+    A did-not-move, stuck, at-a-board-limit or pot-0 leg ends a stroke (the routine's planned end,
+    its result saying so); in the seek search it scores the step not clean and the search goes on.
+    The result holds the floor and threshold, each leg's start and end count, travel, outcome, end
+    class and current, speed and its span on the run log's clock (``t0``, ``t1``), and the seek's
+    steps and proposal. Its traces are in the run log (``run_log_reader <dir> stroke``).
     """
 
     name = "stroke"
@@ -714,6 +732,7 @@ class Stroke(Routine):
         record = ctx.calibration.joints.get((self.leg, self.joint))
         if record is None:
             raise ValueError(f"joint {self.key} isn't commissioned (commission it first)")
+        self.saved_vref_mv = record.saved_vref_mv
         self.type = record.record.get("type")
         if self.type not in STROKE_TYPES:
             raise ValueError(f"joint {self.key}'s record has type {self.type!r}, not one of {sorted(STROKE_TYPES)}")
@@ -790,11 +809,15 @@ class Stroke(Routine):
         return max(readings)
 
     def _put_back(self) -> Iterator[Grid]:
-        """LOAD the board's saved config back (decision 4): the joint's VREF is the saved one."""
-        reply = yield from self._ask(ids.CONFIG_OP_LOAD)
+        """SET the joint's VREF back to the saved one (decision 4). Not a LOAD: that would replace
+        the whole board's config, and with it a homed knee's travel limits."""
+        reply = yield from self._ask(_SET, self.joint, _field("current_vref_mv"), self.saved_vref_mv)
         self._result["put_back"] = reply.result_name
-        if not reply.ok:
-            self._result["reason"] = f"{self._result.get('reason')}; LOAD to put the VREF back: {reply.result_name}"
+        if not reply.ok or reply.value != self.saved_vref_mv:
+            self._result["reason"] = (
+                f"{self._result.get('reason')}; SET to put the VREF back to {self.saved_vref_mv} mV: "
+                f"{reply.result_name} (the board has {reply.value})"
+            )
 
     def _leg(self, sign: int, threshold: float, target: int | None = None) -> Iterator[Grid]:
         """Drive one way until an end, a not-an-end at the dwell limit, or *target*; the leg's
@@ -828,7 +851,10 @@ class Stroke(Routine):
                 window = [i for t, _c, i in samples if t >= self._now - STALL_S]
                 end_ma = _median(window)
                 end_class = "switch" if end_ma <= threshold else "mechanical"
-                if not left_start:
+                joint = self._joint_reading()
+                if joint.get("lower") or joint.get("upper"):
+                    outcome = AT_LIMIT
+                elif not left_start:
                     # Never left its start. On the - leg that may be the joint already at its -
                     # end (at once at a switch's current, after the dwell at a stop's): a
                     # provisional end, which the stroke accepts only if the + leg then moves. A

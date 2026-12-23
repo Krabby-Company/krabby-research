@@ -10,7 +10,7 @@ the same joint models (``plant``: ``routine_plant.Hal``), in milliseconds.
 The rig's joints run at 2 strokes a second at full duty (the presets' 0.25 would make a stroke
 take seconds): an SLA08 on M1 (pot, 3300 counts end to end) and a YH8 on M2 (hall, 1083 counts),
 both with a switch at each end, unless a test says otherwise. The calibration file lists both as
-commissioned at the board's default 100 mV, the VREF the boards boot with, so a stroke's LOAD puts
+commissioned at the board's default 100 mV, the VREF the boards boot with, so a stroke's SET puts
 that back; ``test_rehearsal_on_the_rig`` commissions them from the tool instead, as sitting 1 does.
 """
 
@@ -40,7 +40,7 @@ from firmware.stm.control_socket import ControlSocket
 from firmware.stm.robot_state import robot_state
 from firmware.stm.routines import Stroke
 
-from tests.unit.firmware.stm.routine_plant import SAVED_VREF_MV, Hal, PlantCtx
+from tests.unit.firmware.stm.routine_plant import SAVED_VREF_MV, VREF_FIELD, Hal, PlantCtx
 from tests.unit.firmware.stm.run_log_helpers import wait_for
 from tests.unit.firmware.stm.test_bus_owner_rig import bench
 
@@ -151,8 +151,8 @@ def plant(tmp_path, monkeypatch) -> Iterator[Callable[..., Hal]]:
 
 
 def put_back(b: Hal, joint: int) -> bool:
-    """The routine's last config request was the LOAD that put the joint's saved VREF back."""
-    return b.ctx.requests[-1][0] == ids.CONFIG_OP_LOAD and b.ctx.vref_mv[joint] == SAVED_VREF_MV
+    """The routine's last config request was the SET that put the joint's saved VREF back."""
+    return b.ctx.requests[-1] == (ids.CONFIG_OP_SET, joint, VREF_FIELD, SAVED_VREF_MV) and b.ctx.vref_mv[joint] == SAVED_VREF_MV
 
 
 # --- the routine's argument check (no rig) ---------------------------------------------------
@@ -420,7 +420,7 @@ def test_a_plus_leg_that_does_not_move_confirms_no_end(plus_reading, reason, out
 
     class Ctx:
         boards = (1,)
-        calibration = SimpleNamespace(joints={(1, 1): SimpleNamespace(record={"type": "sla08"})}, doc={"types": {}})
+        calibration = SimpleNamespace(joints={(1, 1): SimpleNamespace(record={"type": "sla08"}, saved_vref_mv=100)}, doc={"types": {}})
 
         def config(self, leg, op, page=0, field=0, value=0):
             return value
@@ -446,6 +446,52 @@ def test_a_plus_leg_that_does_not_move_confirms_no_end(plus_reading, reason, out
     assert not result["ok"] and result["reason"] == reason
     minus, plus = result["legs"]
     assert minus["at_start"] and plus["outcome"] == outcome and plus["left_start"] is left_start
+
+
+class Limited(JointModel):
+    """A joint whose board holds travel limits at x 0.3 and 0.7: past one it cuts the drive, so the
+    joint is still and draws nothing, as at a switch end, and the board shows LOWER or UPPER."""
+
+    @property
+    def lower(self) -> bool:
+        return self.x <= 0.3
+
+    @property
+    def upper(self) -> bool:
+        return self.x >= 0.7
+
+    def step(self, duty, dt, vref_mv):
+        super().step(0.0 if (self.lower and duty < 0) or (self.upper and duty > 0) else duty, dt, vref_mv)
+
+
+@pytest.mark.parametrize("x, open_end, reason, outcomes", [
+    (0.5, None, "- leg: at a board limit", ["at a board limit"]),
+    (0.3, None, "- leg: at a board limit", ["at a board limit"]),  # parked at it: never leaves its start
+    (0.5, "lower", "+ leg: at a board limit", ["end", "at a board limit"]),
+])
+def test_a_stall_at_a_board_limit_is_never_an_end(plant, monkeypatch, x, open_end, reason, outcomes):
+    if open_end:  # no limit on that side, so the - leg reaches its switch
+        monkeypatch.setattr(Limited, open_end, False)
+    joint, _type, params, span, vref = PATHS["hall"]
+    b = plant(models={joint: Limited(params, x)})
+    assert stroke(b, joint, vref, 0.5) == 1
+    result = last(b)["result"]
+    assert not result["ok"] and result["reason"] == reason
+    assert [leg["outcome"] for leg in result["legs"]] == outcomes
+    assert result["legs"][-1]["end_class"] is None and "high_end" not in result
+    assert put_back(b, joint)
+
+
+def test_a_stroke_keeps_another_joints_travel_limits(plant):
+    """A homed knee's limits are in the board's RAM only: a LOAD would wipe them."""
+    joint, _type, params, span, vref = PATHS["hall"]
+    b = plant()
+    limits = {ids.config_field_index(3, name): value for name, value in (
+        ("travel_limits_enabled", 1), ("lower_limit", 300), ("upper_limit", 1200))}
+    b.ctx.ram[3].update(limits)
+    knee = dict(b.ctx.ram[3])
+    assert stroke(b, joint, vref, 0.5) == 0
+    assert b.ctx.ram[3] == knee and put_back(b, joint)
 
 
 # --- to a count, and to the - end -------------------------------------------------------------

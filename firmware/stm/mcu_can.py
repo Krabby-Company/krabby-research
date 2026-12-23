@@ -7,8 +7,8 @@ import functools
 import logging
 import threading
 import time
-from dataclasses import dataclass
-from typing import Any, Callable
+from dataclasses import dataclass, field
+from typing import Any, Callable, Mapping
 
 from firmware.stm import can_transport, codec, ids, imu_slots
 
@@ -33,6 +33,10 @@ RX_KINDS = ("telemetry", "status", "board_info", "config_reply")
 # wrap (about 49.7 days of uptime), not a reboot.
 _UPTIME_WRAP_WINDOW_MS = 10_000
 _UPTIME_TOP = 1 << 32
+
+# A leg whose TELEMETRY or STATUS stops for longer than this went silent: it may have power-cycled
+# (``RxSnapshot.last_silence_end_mono``).
+SILENT_AFTER_S = 1.0
 
 # Foreign-frame events kept for ``foreign_frames_since`` (older ones are counted as dropped).
 FOREIGN_EVENTS_KEPT = 64
@@ -135,6 +139,15 @@ class SentDuty:
 
 
 @dataclass(frozen=True)
+class KneeHome:
+    """A knee's home, as the bus owner keeps it: the raw hall count at its curl end, and when the
+    owner took it (``mono``, on ``_monotonic``)."""
+
+    count: int
+    mono: float
+
+
+@dataclass(frozen=True)
 class RxSnapshot:
     """One consistent copy of what the SDK has received and sent (``rx_snapshot``)."""
 
@@ -152,6 +165,10 @@ class RxSnapshot:
     error_frames: dict[str, int]
     undecodable: dict[str, int]
     sink_errors: int = 0
+    # When a leg's TELEMETRY or STATUS last came back after more than ``SILENT_AFTER_S``.
+    last_silence_end_mono: dict[int, float] = field(default_factory=dict)
+    # The bus owner's knee homes by leg, or None with no bus owner (the control core off).
+    knee_homes: Mapping[int, KneeHome] | None = None
 
 
 def _channel_key(channel: str | None) -> str:
@@ -290,6 +307,8 @@ class KrabbyMCUCANSDK:
         self._stamps: dict[tuple[int, str], RxStamp] = {}
         self._uptime_resets: dict[int, int] = {leg: 0 for leg in ids.LEG_IDS}
         self._last_uptime_reset_mono: dict[int, float] = {}
+        self._last_silence_end_mono: dict[int, float] = {}
+        self._knee_homes: dict[int, KneeHome] | None = None
         self._foreign: collections.deque[ForeignFrame] = collections.deque(
             maxlen=FOREIGN_EVENTS_KEPT
         )
@@ -437,7 +456,14 @@ class KrabbyMCUCANSDK:
                 error_frames=dict(self._error_frames),
                 undecodable=dict(self._undecodable),
                 sink_errors=self._sink_errors,
+                last_silence_end_mono=dict(self._last_silence_end_mono),
+                knee_homes=self._knee_homes,
             )
+
+    def set_knee_homes(self, homes: Mapping[int, KneeHome]) -> None:
+        """The bus owner's knee homes by leg, for ``rx_snapshot``. Only the bus owner calls this."""
+        with self._lock:
+            self._knee_homes = dict(homes)
 
     def foreign_frames_since(self, seq: int = 0) -> ForeignFrames:
         """Foreign-frame events with a seq above *seq*, oldest first (see ``ForeignFrames``)."""
@@ -837,6 +863,8 @@ class KrabbyMCUCANSDK:
         self, leg_id: int, kind: str, now: float, kernel: float | None, channel: str | None
     ) -> None:
         old = self._stamps.get((leg_id, kind))
+        if kind in ("telemetry", "status") and old is not None and now - old.mono > SILENT_AFTER_S:
+            self._last_silence_end_mono[leg_id] = now
         self._stamps[(leg_id, kind)] = RxStamp(
             count=(old.count if old else 0) + 1,
             mono=now,

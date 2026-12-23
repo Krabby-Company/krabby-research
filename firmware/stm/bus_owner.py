@@ -49,6 +49,13 @@ within 0.5 s, or no reply within 0.5 s of the send, ends the routine, latched. E
 reply goes in the run log. A routine drives a joint only after it has set that joint's VREF
 in this run and the board's STATUS shows the DAC code for it.
 
+Knee homes (P3b): the owner keeps each knee's home, its raw hall count at the curl end, in memory
+only. A routine sets, reads and drops it through its context, and ``robot_state`` shows it. The
+owner drops it, with a ``home`` event saying why, when its board reboots or is silent (TELEMETRY
+or STATUS) for over 1 s, when it sends that board a LOAD or DEFAULTS (whatever the reply), when
+another sender puts any CONFIG_REQUEST to that board on the bus, and when the owner closes or
+fails. A LOAD or DEFAULTS over a board's USB isn't seen on the bus, so it isn't caught.
+
 Every age, window and limit is on ``mcu_can._monotonic``, the clock B1's receive stamps use.
 
 The in-process API (any thread, never blocking) stands in for both commanders: B4b's page
@@ -244,6 +251,16 @@ class _RoutineContext:
 
     def vref_ready(self, leg_id: int, joint_id: int) -> bool:
         return self._owner._vref_ok(self._run, self._run.state or {}, leg_id, joint_id)
+
+    def knee_home(self, leg_id: int) -> int | None:
+        home = self._owner._homes.get(leg_id)
+        return None if home is None else home.count
+
+    def set_knee_home(self, leg_id: int, count: int) -> None:
+        self._owner._set_home(self._run, leg_id, count)
+
+    def drop_knee_home(self, leg_id: int, why: str) -> None:
+        self._owner._lose_home(leg_id, why)
 
 
 def _fresh(board: dict[str, Any]) -> bool:
@@ -531,6 +548,8 @@ class BusOwner:
         # The last HISTORY_RUNS routine ends, oldest first: a tuple replaced, never changed in
         # place, so another thread reads it with one attribute read (``routine_results``).
         self._history: tuple[dict[str, Any], ...] = ()
+        self._homes: dict[int, mcu_can.KneeHome] = {}  # by leg; the SDK's snapshots carry a copy
+        sdk.set_knee_homes(self._homes)
         self._publish_status(_now())
 
     # -- the API: any thread, never blocking --
@@ -748,6 +767,7 @@ class BusOwner:
         if self.mode not in ("stopped", "failed"):
             self._latch_stop(str(cmd.fields.get("reason") or "HAL closing"), "close", cmd.arrival)
         self._stop_flag = True
+        self._lose_every_home("the bus owner closed")  # nothing watches the boards from here
         self._log.event("bus_owner", what="closed", mode=self.mode)
         return None
 
@@ -1097,6 +1117,10 @@ class BusOwner:
         for event in found.events:
             if self._confirm.on_foreign(event.mono, event.name == "SET_DUTY"):
                 zero = True
+            if event.name.startswith("CONFIG_REQUEST"):  # any op: a SET can move the limits too
+                self._lose_home(event.leg_id, "a config request from another sender")
+        if found.dropped:
+            self._lose_every_home("frames from another sender that weren't kept")
         if found.dropped and not found.events:
             zero = zero or self._confirm.on_foreign(_now(), True)
         first = found.events[0] if found.events else None
@@ -1193,6 +1217,8 @@ class BusOwner:
             if verdict == "wait":
                 req.waiting = why
                 continue
+            if req.op in (ids.CONFIG_OP_LOAD, ids.CONFIG_OP_DEFAULTS):
+                self._lose_home(leg_id, f"config {ids.CONFIG_OP_NAMES[req.op]}")
             req.ticket = self._sdk.config_send(leg_id, req.op, req.page, req.field, req.value)
             self._log.event(
                 "config_request", what="sent", seq=req.ticket.seq, sent=req.ticket.sent_mono, **req.describe()
@@ -1279,6 +1305,45 @@ class BusOwner:
                     what = "dropped"
                 self._log.event("config_request", what=what, reason=reason, **req.describe())
             queue.clear()
+
+    # -- knee homes (P3b) --
+
+    def _set_home(self, run: _RoutineRun, leg_id: int, count: int) -> None:
+        """``ctx.set_knee_home``: keep the count, replacing the last. Raises on a bad request."""
+        if run is not self._routine:
+            raise RuntimeError("the routine has ended")
+        if leg_id not in run.boards:
+            raise ValueError(f"a home on board {leg_id}, which this routine doesn't drive {list(run.boards)}")
+        if isinstance(count, bool) or not isinstance(count, int):
+            raise ValueError(f"a home must be an integer count, got {count!r}")
+        if leg_id in run.pending_boards():  # a LOAD in flight would wipe its limits after this
+            raise ValueError(f"a home on board {leg_id} while a config request to it is pending")
+        # Stamped with the tick that read the count: a reboot seen since then voids it.
+        self._homes[leg_id] = mcu_can.KneeHome(count, run.tick_now)
+        self._sdk.set_knee_homes(self._homes)
+        self._log.event("home", what="set", joint=calfile.joint_key(leg_id, ids.JOINT_K), count=count)
+
+    def _lose_home(self, leg_id: int | None, why: str) -> None:
+        home = self._homes.pop(leg_id, None)
+        if home is None:
+            return
+        self._sdk.set_knee_homes(self._homes)
+        self._log.event("home", what="lost", joint=calfile.joint_key(leg_id, ids.JOINT_K), count=home.count, reason=why)
+
+    def _lose_every_home(self, why: str) -> None:
+        for leg_id in list(self._homes):
+            self._lose_home(leg_id, why)
+
+    def _check_homes(self, state: dict[str, Any]) -> None:
+        """Drop each home *state* no longer shows: its board rebooted or went silent since."""
+        for board in state["boards"]:
+            home = self._homes.get(board["leg_id"])
+            if home is None or board["joints"][ids.JOINT_K - 1]["homed_this_boot"] is True:
+                continue
+            reboot_age = board["last_reboot_age_s"]
+            rebooted = reboot_age is not None and state["now"] - reboot_age >= home.mono
+            silent = f"the board was silent for over {mcu_can.SILENT_AFTER_S:g} s"
+            self._lose_home(board["leg_id"], "the board rebooted" if rebooted else silent)
 
     # -- routine results and the calibration file (P3a A6) --
 
@@ -1422,6 +1487,7 @@ class BusOwner:
     def _read_state(self, now: float) -> dict[str, Any]:
         state = robot_state(self._sdk, now)
         self._last_state = state
+        self._check_homes(state)
         return state
 
     def _present_now(self, now: float) -> list[int]:
@@ -1534,6 +1600,7 @@ class BusOwner:
             self._abandon_config(self._routine, f"bus owner failed: {self._failed_reason}")
         except Exception:  # noqa: BLE001
             logger.exception("bus owner: dropping config requests after a failure failed")
+        self._lose_every_home("the bus owner failed")
         logger.error("bus owner failed: %r (the HAL exits)", exc, exc_info=exc)
         self._log.event("bus_owner", what="failed", error=repr(exc), sync=True)
         self._publish_status(_now())  # before any Ack resolves
