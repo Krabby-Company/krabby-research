@@ -24,8 +24,9 @@ sn3's numbers (Nick 12-18: kept), with G3 as Nick set it on 12-18 after PR #52's
 
 P6c PR 1 (Nick 12-22): a robot whose belly never leaves the table (``never_lifted``) misses G2 whatever its height
 reads, and is not counted as an unloaded leg; among those that lift, a leg that never touches down (``never_touched``)
-is an unloaded leg, so G3 sees it too. :func:`bar` is **Nick's bar**, which decides P6c; it is looser than the verdict
-above on falls and unloaded legs, and the verdict stays as it was.
+is an unloaded leg, so G3 sees it too. A robot whose tilt isn't a number (a simulation that blew up) is a fall past
+``G4_DEG``. :func:`bar` is **Nick's bar**, which decides P6c; it is looser than the verdict above on falls and unloaded
+legs, and the verdict's pass numbers stay as they were.
 """
 from __future__ import annotations
 
@@ -37,6 +38,7 @@ G4_DEG, G4_GAP_IN = 15.0, -0.5
 TILT_DEG = 4.0
 #: Nick's bar (12-22): falls over all the seeds' envs together; the rest in each seed, over its random draws
 BAR_FALLS, BAR_LIFTED_SHARE, BAR_UNLOADED = 9, 0.9, 9
+BAR_SEEDS, BAR_ROBOTS = (4242, 4243, 4244), 256
 PASS_NUMBERS = {"G2_in": G2_IN, "G2_share": G2_SHARE, "G3_s": G3_S, "G3_share": G3_SHARE, "unloaded_frac": UNLOADED_FRAC,
                 "six_loaded_top_window_s": TOP_WINDOW_S, "G4_deg": G4_DEG, "G4_gap_in": G4_GAP_IN,
                 "tilt_change_deg": TILT_DEG, "G3_counts": "after lift-off (Nick 12-18)",
@@ -59,7 +61,7 @@ def env_flags(e: dict) -> dict:
             "G3_unloaded": never_touched or e["longest_unloaded_after_liftoff_s"] >= G3_S,
             "G3_unloaded_from_touchdown": e["longest_unloaded_s"] >= G3_S,
             "six_loaded_top": min(e["top_load_frac_min"]) >= UNLOADED_FRAC,
-            "G4_fell": e["worst_abs_roll_pitch_deg"] > G4_DEG or g4_corner_fell(e),
+            "G4_fell": not e["worst_abs_roll_pitch_deg"] <= G4_DEG or g4_corner_fell(e),      # NaN: a fall
             "tilt_ok": e["tilt_change_deg"] <= TILT_DEG}
 
 
@@ -89,9 +91,10 @@ def verdict(es_rand: list, es_all: list, es_centre: list) -> dict | None:
 def bar(seeds: dict[int, list]) -> dict:
     """Nick's bar (12-22) over ``{seed: its rows}``: at most ``BAR_FALLS`` falls in all and none past ``G4_DEG``; in each
     seed at least ``BAR_LIFTED_SHARE`` of the random robots lifted and within ``G2_IN``, and at most ``BAR_UNLOADED`` of
-    them with an unloaded leg. The falls also by kind of robot: a corner row repeats ``--repeats`` times."""
+    them with an unloaded leg. The falls also by kind of robot: a corner row repeats ``--repeats`` times. ``pass`` is None
+    unless the rows are the bar's own: ``BAR_SEEDS``, ``BAR_ROBOTS`` random robots each."""
     falls = [(seed, e) for seed, es in seeds.items() for e in es if e["G4_fell"]]
-    past = [(seed, e) for seed, e in falls if e["worst_abs_roll_pitch_deg"] > G4_DEG]
+    past = [(seed, e) for seed, e in falls if not e["worst_abs_roll_pitch_deg"] <= G4_DEG]
     per_seed = {}
     for seed, es in seeds.items():
         rand = [e for e in es if e["kind"] == "random"]
@@ -99,7 +102,8 @@ def bar(seeds: dict[int, list]) -> dict:
         per_seed[seed] = {"n": len(rand), "lifted_within_1in": good, "never_lifted": sum(e["never_lifted"] for e in rand),
                           "unloaded": unloaded, "never_touched": sum(e["never_touched"] for e in rand),
                           "pass": good >= BAR_LIFTED_SHARE * len(rand) and unloaded <= BAR_UNLOADED}
+    whole = set(seeds) == set(BAR_SEEDS) and all(v["n"] == BAR_ROBOTS for v in per_seed.values())
     return {"falls": len(falls), "falls_by_kind": {k: sum(e["kind"] == k for _, e in falls)
                                                    for k in ("random", "corner", "centre", "mount")},
             "past_15deg": len(past), "fell": [[seed, e["env"], e["kind"]] for seed, e in falls], "seeds": per_seed,
-            "pass": len(falls) <= BAR_FALLS and not past and all(v["pass"] for v in per_seed.values())}
+            "pass": len(falls) <= BAR_FALLS and not past and all(v["pass"] for v in per_seed.values()) if whole else None}

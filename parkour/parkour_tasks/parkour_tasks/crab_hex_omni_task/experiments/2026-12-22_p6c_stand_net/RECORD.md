@@ -28,11 +28,16 @@ Branch `p6c-stand-rise` from main @ `59687645`. Nothing is trained here.
   height, 29 numbers each. The input goes from 1,185 to 2,635 numbers. It follows the 10-tick history's rules: filled
   with the first reading at a start, counted in ticks actually built, reset after a stop. The walker's 1,175 numbers
   don't change, and the walker's sampler doesn't allocate it.
+  - **The rise loop resets it after a stop too,** as the Orin's builder does (the PR's review found it didn't; the
+    env's own reset on a stop is off in this scene). It matters for the robots that start with a hip pot in its dead
+    zone, 12 to 27 of 256 a seed: their past starts when the pot leaves it.
 - **The double-observe edge left from #50 is fixed.** Observing twice in a start's tick dropped the refill: after a
   missed tick, the history could hold a frame that was never built.
 - **The gates** (`check_gates.py`): a robot whose belly never leaves the table misses the height check whatever its
-  height reads. A leg that never touched down counts as unloaded, for robots that lifted. `bar()` is the bar above,
-  printed beside the script's own stricter verdict, whose pass numbers are unchanged.
+  height reads. A leg that never touched down counts as unloaded, for robots that lifted, and so does one that hangs
+  0.5 s or longer after lift-off before it first loads. A robot whose tilt isn't a number is a fall. `bar()` is the bar
+  above, printed beside the script's own stricter verdict, whose pass numbers are unchanged. It answers only for the
+  bar's own three seeds of 256 random robots.
 - **`--hold-s`** sets the hold at the top, and every row carries P6b's two rocking measures (`rock_trace_report.md`'s
   definitions) and how often the duties reverse in the hold. **`--rods contract`** gives the privileged servo the
   contract's delayed rods.
@@ -138,10 +143,11 @@ robot's readings would start from there. It has its memory to do better with, an
 
 ### Checks
 
-- **Nothing old moved.** Seed 4242, `--slop --repeats 4`, before this branch and on its final code, 960 rows and 57,080
-  values each: the teacher and `posture_floors` give the same values everywhere, except that 3 and 6 robots that never
-  lift no longer pass the height check. The teacher's per-tick trace is identical too. In `posture_floors`' trace only
-  the hip target differs: the trace now holds the teacher's targets, whoever drives.
+- **Nothing old moved.** Seed 4242, `--slop --repeats 4`, before this branch and on it, all 960 rows: the teacher and
+  `posture_floors` give the same values everywhere, except that 3 and 6 robots that never lift no longer pass the height
+  check. The teacher's per-tick trace is identical too. In `posture_floors`' trace only the hip target differs: the
+  trace now holds the teacher's targets, whoever drives. The hanging leg's count came after these runs. With it, four of
+  the teacher's robots show a longer unloaded time (0.22 s at most) and no flag changes.
 - **Same-seed hashes:** 300 steps `0dfcff5c5f566837`, 500 steps (episode 4 s) `0d492c58fd3379f5`, duty mode 150 steps
   `742d02275365e2c4`: all three as before.
 - **The walker's input:** 3,014 ticks of 16 robots through the old and the new sampler, 5,046 missed ticks among them:
@@ -150,18 +156,26 @@ robot's readings would start from there. It has its memory to do better with, an
   leg, its height the commanded one, its angles within a few degrees of the simulator's (the drawn sag and calibration
   errors), and its 50 snapshots the frames built 40 ticks apart. Across 512 robots each leg's rods, angles and duties
   follow that leg and no other.
+- **The loop against the Orin's builder** (seed 4242, the teacher driving): 44 robots, each with its own
+  `ContractBuilder` fed the same robot states, 61,376 builds. The largest difference is 6e-8, and the stop flags agree
+  on every build. 21 of the 44 have stops; before the loop's reset after a stop, those 21 differed after their first.
+  No unit test reaches the loop: it needs the simulator.
 - **A later round** draws the same 960 robots as a fresh process of that seed. Its measurements differ slightly (the
   height by 0.0002 in at the median) and its bar comes out the same: 3 falls, 249 of 256.
 - **The gates against P6b's counts:** the teacher's 249 / 248 / 251 within 1 in, 5 falls and no unloaded leg;
   `posture_floors`' 200 / 200 / 204, 58 falls (56 random robots, 2 corner rows), 7 past 15° and 51 / 56 / 52 unloaded.
-  The never-touched rule moves none of them. It moves nine rows in P6b's rigid-leg runs.
+  The never-touched rule moves none of them. It moves nine rows in P6b's rigid-leg runs. The hanging leg's rule moves
+  none of them either: over these six runs one robot has a leg that first loads 0.5 s or more after lift-off (4242/10,
+  `posture_floors`), and it was counted already. On seed 4245 it adds one to `posture_floors` (34), 43 instead of 42.
 - **The rocking measures** against P6b's own code on its three saved 15 s runs (2,860 lifted robots): the same corner
   flags, and swings within 0.08°. The start of the window can fall one 0.1 s sample later here.
 - **The reversals** were counted a second time outside the loop, from the duties the driver returned: 960 of 960 agree.
-- **Tests:** three new. The two builders agree to 1e-6 on the stand input with its memory over 2,300 ticks a robot, with
+- **Tests:** four new. The two builders agree to 1e-6 on the stand input with its memory over 2,300 ticks a robot, with
   missed ticks and stops (`test_obs_contract.py`, the existing test's second case); a start's tick observed twice keeps
-  the refill (same file); a robot that never lifts can't pass and isn't an unloaded leg (`test_p6a2_check_gates.py`).
-- **Unit suite** (`tests/unit`, the CI command; the battery test left out, it needs tkinter): 8,686 passed, 219
+  the refill (same file); a robot that never lifts can't pass and isn't an unloaded leg (`test_p6a2_check_gates.py`);
+  the bar's limits on falls, tilt and unloaded legs (same file).
+- **Unit suite** (`tests/unit`, the CI command, before the review's fixes and main's #69; the battery test left out, it
+  needs tkinter): 8,686 passed, 219
   skipped, 3 failed, the three known ones (the two task4 tests and the rod-speed test, recorded data missing).
   **Firmware tests:** 1,243 passed, 5 skipped, the battery test left out.
 - **A 60 s hold** runs: the teacher on seed 4245 gives the same bar counts as with 5 s, with no swing over 5°.
@@ -169,7 +183,6 @@ robot's readings would start from there. It has its memory to do better with, an
 ### Not verified
 
 - **Driving from the stand observation.** Only servos drive so far, and they don't read it.
-- **The bar's limits on falls and unloaded legs have no unit test,** only the recount of P6b's runs above.
 - **The current reading's leg order** was checked in the code only: it takes the duty's own reordering.
 - **The memory on the Orin.** Its builder matches the simulator's in the tests. No runner there uses the stand input.
 
@@ -183,6 +196,7 @@ robot's readings would start from there. It has its memory to do better with, an
 - **Score 4245 in a process of its own:** the terrain mesh depends on `--seed`.
 - **The label is 35/s on the true rods.** The driver also gets `priv(rod_h, rod_k)` for a label on other rods, and the
   `teacher`, whose height correction the plan wants logged.
+- **A run's `nan_seen`** is in its `check.json` and nothing reads it. A network's score should be refused when it is set.
 
 ### Backing data
 

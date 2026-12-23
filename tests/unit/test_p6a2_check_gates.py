@@ -53,9 +53,31 @@ def test_a_robot_that_never_lifts_cant_pass_and_isnt_an_unloaded_leg():
     assert v["G2"]["never_lifted"] == 1 and v["G3"]["never_touched"] == 1
     # in Nick's bar: 25 on the table of 256 pass (231 >= 230.4), 26 fail; none of them is an unloaded leg
     rows = lambda n: [down] * n + [_env()] * (256 - n)  # noqa: E731
-    assert g.bar({1: rows(25)})["pass"] and not g.bar({1: rows(25), 2: rows(26)})["pass"]
+    assert g.bar(_seeds(rows(25), rows(25), rows(25)))["pass"]
+    assert not g.bar(_seeds(rows(25), rows(26), rows(25)))["pass"]
     assert g.bar({1: rows(25)})["seeds"][1] == {"n": 256, "lifted_within_1in": 231, "never_lifted": 25, "unloaded": 0,
                                                 "never_touched": 0, "pass": True}
+
+
+def _seeds(*rows):
+    return dict(zip(g.BAR_SEEDS, rows, strict=True))
+
+
+def test_nicks_bar_on_falls_and_unloaded_legs_and_only_on_whole_runs():
+    """P6c PR 1 (Nick 12-22): 9 falls over the three seeds pass and 10 fail; one robot past 15 deg fails, and so does one
+    whose tilt isn't a number; 9 unloaded legs in a seed pass and 10 fail. Rows short of the bar's own get no answer."""
+    ok = [_env() for _ in range(256)]
+    dropped = _env(300, kind="corner", corner_gap_min_per_corner_in=[-0.6, 0.0, 0.0, 0.0])
+    hanging = _env(longest_unloaded_after_liftoff_s=0.5)
+    assert g.bar(_seeds(ok + [dropped] * 4, ok + [dropped] * 5, ok))["pass"]
+    assert not g.bar(_seeds(ok + [dropped] * 5, ok + [dropped] * 5, ok))["pass"]
+    for tilt in (15.1, float("nan")):
+        b = g.bar(_seeds(ok[1:] + [_env(worst_abs_roll_pitch_deg=tilt)], ok, ok))
+        assert (b["falls"], b["past_15deg"], b["pass"]) == (1, 1, False)
+    assert g.bar(_seeds(ok[9:] + [hanging] * 9, ok, ok))["pass"]
+    assert not g.bar(_seeds(ok[10:] + [hanging] * 10, ok, ok))["pass"]
+    for short in ({}, {4242: ok}, _seeds(ok, ok, ok[1:])):
+        assert g.bar(short)["pass"] is None
 
 
 def test_six_loaded_at_the_top_sees_a_leg_that_never_touched():

@@ -931,11 +931,14 @@ def rise(seed: int, driver, hold_s=T_END_S, start_hold_s=0.0) -> dict:
         stop_ticks += (active & (bits != 0)).float()
         stop_bits_seen |= torch.where(active, bits, torch.zeros_like(bits))
         uw.step(action(dh, dk))
+        # the Orin's builder starts its history and memory afresh after a stop (the env's own reset on one is off here);
+        # a tick the bus owner missed built nothing there, so it stopped nothing
+        contract.restart((bits != 0) & ~contract.last_missed)
         lf = sc.load_frac(mass_total)
         touched = torch.isfinite(teacher.t_td)
         unl_run = torch.where(active[:, None] & touched & (lf < UNLOADED_FRAC), unl_run + dt, torch.zeros_like(unl_run))
         unl_max = torch.maximum(unl_max, unl_run)
-        after_lo = active[:, None] & touched & torch.isfinite(lift_t)[:, None] & (lf < UNLOADED_FRAC)
+        after_lo = active[:, None] & torch.isfinite(lift_t)[:, None] & (lf < UNLOADED_FRAC)   # touched down yet or not
         unl_run_lo = torch.where(after_lo, unl_run_lo + dt, torch.zeros_like(unl_run_lo))
         unl_max_lo = torch.maximum(unl_max_lo, unl_run_lo)
         in_top = (active & (t + dt >= t_end - TOP_WINDOW_S))[:, None]
