@@ -164,6 +164,7 @@ def test_robot_env_file_is_can0_brs_off_its_checkout_and_the_local_portal() -> N
     assert env_lines("robot-orin.env") == {
         "KRABBY_CAN_INTERFACES": "can0",
         "KRABBY_CAN_BRS": "0",
+        "KRABBY_IMU_I2C_BUS": "7",
         "PYTHONPATH": "/home/krabigail/krabby-hal/krabby-research",
         # P1r decision 10: the local portal, never the fleet shim (the unit's default 127.0.0.1).
         "KRABBY_BENCH_TELEOP_URL": "ws://127.0.0.1:9100/ws/robot",

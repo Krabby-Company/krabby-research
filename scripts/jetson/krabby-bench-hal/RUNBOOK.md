@@ -18,6 +18,7 @@ SHA=<full commit hash>; S=${SHA:0:12}
 
 Section 6 (the local portal and local env file, for P2's gates) comes after a deploy.
 Section 7 is the robot's Orin (`robot-orin`, P1r): what differs there, and its own checks.
+Section 8 is the two IMUs' sittings (P2b), one on each Orin.
 
 The robot rules in `~/krabby/CLAUDE.md` apply throughout: one named robot session, a yes per
 robot-affecting action, stopping always allowed.
@@ -563,6 +564,151 @@ sudo systemctl enable krabby-locomotion                      # starts at the nex
   `~/krabby-hal/`, and the ZED SDK on the host.
 
 To roll back to an earlier repo commit instead, deploy that commit by sections 2 to 4 with 7's differences.
+
+## 8. The two IMUs (P2b; for the robot session Nick names)
+
+The ZED's own IMU fills the robot state's `zed` slot and the LSM6DSO its `separate` slot. Two
+sittings: the bench Orin first (about 1.5 h), then the robot's (about 45 min). No motor moves in
+either, and motor power stays off throughout.
+
+| Step | Robot-affecting? | Who |
+|---|---|---|
+| Deploy, env file, reboot, every HAL start and restart | **yes**: Nick's yes for each, Nick at the robot | Nick types every `sudo` |
+| A HAL stop | only as part of a step Nick said yes to; stopping for safety is always allowed | the robot session |
+| Wiring, tilting, pulling cables | hands on the robot | Nick |
+| `imu_level`, reading states and logs | no: it asks the HAL for its state and writes one file beside the calibration file | the robot session |
+
+### 8a. Before either sitting
+
+- **The commit** is deployed by sections 2 to 4 (with section 7's differences on the robot's Orin).
+- **The local env file** needs `KRABBY_RUN_LOG_DIR`, `KRABBY_CONTROL_SOCKET` and
+  `KRABBY_CALIBRATION_FILE` (section 6a). The bench Orin's has them. The robot's Orin has no local
+  file unless a later sitting wrote one: Nick writes it with sudo, those three lines only, with
+  krabigail's paths. It must not name `KRABBY_BENCH_TELEOP_URL` (section 7).
+- **The HAL's user can open the bus:** `id; ls -l /dev/i2c-*` on the Orin shows the device's group among
+  the user's groups. If it doesn't, Nick adds the user (`sudo usermod -aG i2c <user>`), and the HAL
+  needs a restart to pick it up.
+- **The mount file is read only when the HAL starts.** After every `imu_level` command, restart the
+  HAL. Until then `control_tool status` still shows the old mount, and nothing says so.
+- Commands on the Orin run in the HAL's checkout, with its venv and the calibration path:
+  ```bash
+  cd ~/krabby-hal/krabby-research
+  export KRABBY_CALIBRATION_FILE=/var/lib/krabby-bench-hal/calibration.json PYTHONDONTWRITEBYTECODE=1
+  ~/krabby-hal/venv/bin/python -m firmware.stm.control_tool status      # one line per IMU
+  ```
+
+### 8b. Wire the LSM6DSO (on each Orin: measure again on its own carrier)
+
+1. **The cable:** a 4-pin JST-GH 1.25 mm pigtail and a Qwiic pigtail, joined **by signal name**, 30 cm
+   or less. The plugs order their pins differently (J6: ground, SDA, SCL, supply. Qwiic: ground,
+   3.3 V, SDA, SCL), so a straight-through cable puts the wrong signals on the board.
+2. **Measure J6's supply pin** against ground with the Orin on and the IMU unplugged. **Go on only at
+   3.2 to 3.4 V.** Neither datasheet states it, and 5 V would damage the chip.
+3. Power the Orin down, connect, power it up. The HAL starts on boot.
+4. **Check the bus number.** This only reads the chip's ID:
+   ```bash
+   ~/krabby-hal/venv/bin/python -c 'from hal.server.jetson.lsm6dso_imu_source import I2cBus; print(hex(I2cBus(7).read(0x6B, 0x0F, 1)[0]))'
+   ```
+   `0x6c` is the LSM6DSO on bus 7. An error or another number: check the wiring, then try `0x6A` for
+   `0x6B`, then list the buses (`ls -l /sys/bus/i2c/devices/`) and find J6's in the carrier's schematic.
+   **Don't try the other buses blindly.** Another number is a small PR to the env file, then a
+   deploy: the env file is part of the named commit.
+
+### 8c. Saving the 10 Hz states
+
+B3, B4, R3 and R4 are judged on every state the HAL sent, so save them for the whole check. This
+only listens. Give it the seconds and a new file outside the checkout:
+
+```bash
+~/krabby-hal/venv/bin/python - 660 ~/imu-B3.jsonl <<'PY'
+import json, sys, time
+from firmware.stm import control_tool
+link = control_tool.Link.open_socket("/run/krabby-bench-hal/control.sock")
+if not (link.request("state") or {}).get("ok"):
+    sys.exit("the HAL doesn't answer")
+end, seq = time.monotonic() + float(sys.argv[1]), 0
+with open(sys.argv[2], "x") as out:
+    while time.monotonic() < end:
+        got = link.wait_state(seq, 1.0)
+        if got is None:
+            sys.exit("the HAL stopped sending its state: this file is short")
+        seq, state, _ = got
+        robot = state["robot"]
+        print(json.dumps({"now": robot["now"], "imu": robot["imu"]}), file=out, flush=True)
+link.close()
+print("complete")
+PY
+```
+
+The rates and publish delays come from the run log: every published sample is a `frames.log` row
+(`RIG_IMU_zed`, `RIG_IMU_separate`, read with `firmware.stm.run_log_reader`), and each failure and
+recovery is an `imu` line in `events.jsonl`. The two IMUs add about 13 kB/s to `frames.log`, which is
+capped at 2 GB. Copy the run folder off the Orin after the sitting.
+
+### 8d. The bench sitting (bench Orin)
+
+Move the ZED here. Fix both sensors square on one flat plate: the LSM6DSO chip up with its X arrow to
+the plate's front, the ZED looking to the front (its IMU's X then points right and its Z back). Then:
+
+```bash
+~/krabby-hal/venv/bin/python -m firmware.stm.imu_level nominal separate --x front --z up
+~/krabby-hal/venv/bin/python -m firmware.stm.imu_level nominal zed --x right --z back
+# restart the HAL; put the digital level on the plate; keep everything still
+~/krabby-hal/venv/bin/python -m firmware.stm.imu_level level separate
+~/krabby-hal/venv/bin/python -m firmware.stm.imu_level level zed
+# restart the HAL
+```
+
+The ZED's axes above are from its documentation, not measured. If `level` refuses it for sitting too
+far from its nominal direction, or B1 or B2 shows a wrong sign, stop and tell Nick. The limits below
+don't move on the day.
+
+| | Check | Passes when |
+|---|---|---|
+| B1 | Plate tilted about 10° nose up, nose down, left up, right up | Right sign (nose up is negative pitch, left up positive roll); each IMU's change is within 0.5° of the digital level's |
+| B2 | Plate turned 90° by hand about each axis against a square edge, 3 s or longer | Right axis and sign; each gyro adds up to 90° ± 5°; the two within 3° of each other; their rates differ by at most 10% of the rate (RMS), on common sample times and averaged over 0.2 s first |
+| B3 | 10 minutes at rest, camera and HAL running | Valid in every saved state, no failure logged; each 45 to 55 Hz; 99% of samples published within 50 ms (ZED) and 10 ms (LSM6DSO) of being taken, none stamped more than 5 ms ahead; never older than 0.15 s; gyro average within 0.01 rad/s of zero; average acceleration within 0.5 m/s² of 9.81 |
+| B4 | Each cable pulled, three times | No saved state is valid with a sample over 0.15 s old; the first one past that age is invalid; no sample is stamped after the pull; the HAL's process is the same one |
+| B5 | Each cable put back | The LSM6DSO reads valid again by itself. The ZED may need a HAL restart, but stays invalid until its samples are real |
+
+- **B3's noise** (gyro above 2.1e-3 rad/s or acceleration above 0.036 m/s²) doesn't fail the sitting:
+  the numbers go to P6.
+- **B4's pull time** is the kernel's USB-disconnect line for the ZED and the first read error for the
+  LSM6DSO. Near a ZED pull, note both clocks (`cat /proc/uptime; date +%s.%N`): the ZED stamps in wall
+  time, the states in monotonic.
+- **If the ZED misses B3's rate or age limits,** stop: whether the tilt stop moves to the LSM6DSO is
+  Nick's decision.
+- If P3b's 50 Hz tick check ran before this commit, run it again with both readers on.
+
+### 8e. The robot sitting (robot's Orin)
+
+The LSM6DSO's part can go with any visit. The ZED's waits for the mount P6d chooses, and must be done
+before P4's first stand. The robot stays where it stands: only the sensors are tipped.
+
+1. Record each sensor's `nominal` direction and restart the HAL. The LSM6DSO sits beside the Orin,
+   chip up, X arrow to the robot's front: `--x front --z up`. A ZED that looks down needs
+   `--nose-down <deg>` too.
+2. **R1, before bolting:** hold the sensor at its spot, facing as it will be mounted. Lift its front
+   edge, then its left edge.
+3. Bolt it down, square to a body edge within 2°, measured and written down: **no later check can see
+   a sensor turned about the vertical.**
+4. Put the digital level on the deck's flat middle, run `imu_level level` for each sensor, restart the HAL.
+
+| | Check | Passes when |
+|---|---|---|
+| R1 | Tip at the mounting spot | Front up reads negative pitch, left up positive roll, each at least 3°, and each time the tipped axis reads larger than the other |
+| R2 | After a HAL restart, robot at rest, level placed again and turned end for end | Roll and pitch within 0.5° of the level, both IMUs |
+| R3 | 10 minutes at rest, with the HAL that started at boot | B3's limits, on this Orin with its own cameras. Counts only if the Orin's clock synced after the ZED opened |
+| R4 | One pull per sensor | As B4 |
+
+- **R3 and the clock:** the ZED's stamps are wall time, which jumps when the Orin syncs after a cold
+  boot. Compare the sync (`journalctl -b -u systemd-timesyncd`) with the HAL's camera-open line. If the
+  ZED's slot stays invalid with "sample stamped … s ago" after the sync, the SDK kept the old clock:
+  record it, restart the HAL, and tell Nick, because every cold boot would then need it.
+- **R2 can't prove the zero,** which came from the same level. It proves the zero was stored and
+  applied the right way round.
+
+Record the commit, both mount files, the run folders and each check's numbers in the test's log.
 
 ## One-time: the ZED SDK on the host
 
