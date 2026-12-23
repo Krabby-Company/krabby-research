@@ -415,6 +415,19 @@ def test_an_idle_boards_flags_are_not_a_fault_and_the_hals_faults_are():
         assert f"FAULT {flag}" in tool.board_line(faulty)
 
 
+@pytest.mark.parametrize("over, shows, hides", [
+    ({"homed_this_boot": True, "curl_home_count": -455}, ["count -510 home -455"], ["not homed", "LOWER", "UPPER"]),
+    ({"homed_this_boot": True, "curl_home_count": -455, "upper": True}, ["home -455 UPPER"], ["LOWER"]),
+    ({"homed_this_boot": False, "curl_home_count": None, "lower": True}, ["count -510 not homed LOWER"], ["home None", "UPPER"]),
+    ({"homed_this_boot": "unknown", "upper": True}, [], ["home", "count", "UPPER"]),  # the control core off
+])
+def test_a_boards_line_shows_the_knees_home_and_the_limit_it_is_at(over, shows, hides):
+    hip = joint("H", hall=77, homed_this_boot="unknown", lower=True)
+    row = tool.board_line(board(2, joints=[joint("Y"), hip, joint("K", hall=-510, **over)]))
+    assert all(s in row for s in shows) and not any(h in row for h in hides), row
+    assert "77" not in row
+
+
 def test_status_and_watch_show_each_owner_and_a_local_ones_missing_link_watch():
     """The plan: the status shows each owner (the page, or the tool's process and terminal) and
     its worst gap; answer 3: a local tool's says "local: no link watch, ends at its time limit"."""

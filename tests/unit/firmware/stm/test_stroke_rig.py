@@ -1,5 +1,5 @@
 """P3a A7 and A8: the tool's ``stroke`` (and ``stroke --seek``) and ``record``, and the run log's
-trace summary.
+trace summary; and P3b's ``home``, a stroke's legs on a knee.
 
 On the in-process desk rig (``hal``), through the HAL's control socket, commanders and bus owner,
 to the boards' own firmware core and the rig's joint model (A9): each command end to end, and
@@ -30,7 +30,7 @@ from typing import Any, Callable, Iterator
 
 import pytest
 
-from firmware.sim.desk_rig import PRESETS, JointModel
+from firmware.sim.desk_rig import PRESETS, JointModel, JointModelParams
 from firmware.stm import calibration_file as calfile
 from firmware.stm import control_tool as tool
 from firmware.stm import ids
@@ -38,7 +38,7 @@ from firmware.stm import run_log_reader
 from firmware.stm.control_link import Commanders
 from firmware.stm.control_socket import ControlSocket
 from firmware.stm.robot_state import robot_state
-from firmware.stm.routines import Stroke
+from firmware.stm.routines import REGISTRY, Home, RoutineLatch, Stroke
 
 from tests.unit.firmware.stm.routine_plant import SAVED_VREF_MV, VREF_FIELD, Hal, PlantCtx
 from tests.unit.firmware.stm.run_log_helpers import wait_for
@@ -72,7 +72,7 @@ def hal(
     the routine ceiling at 1.0 (the bench unit's; None is the code's default); ``b.path`` is the
     socket."""
     with bench(
-        tmp_path, "one", allowed=("commission", "stroke", "zero_hold"), routine_cap=routine_cap,
+        tmp_path, "one", allowed=("commission", "stroke", "zero_hold", "home"), routine_cap=routine_cap,
         calibration=doc() if calibration is None else calibration,
     ) as b:
         commanders = Commanders(b.owner, robot_state=lambda: robot_state(b.sdk), run_log=b.log).start()
@@ -866,6 +866,436 @@ def test_record_writes_nothing_without_a_yes(plant):
     assert code == 1 and writes and file_doc(b)["types"] == {}
 
 
+# --- a knee's home (P3b) ----------------------------------------------------------------------
+
+KNEE = PRESETS["knee"]
+END = KNEE.counts_per_stroke  # 1545: the hall count at the curl end, with no offset
+ENABLED, LOWER, UPPER = (ids.config_field_index(3, n) for n in ("travel_limits_enabled", "lower_limit", "upper_limit"))
+
+
+class Knee(JointModel):
+    """A knee that calls ``hook(self)`` after every step: what a test has happen mid-run."""
+
+    hook = staticmethod(lambda knee: None)
+
+    def step(self, duty, dt, vref_mv):
+        super().step(duty, dt, vref_mv)
+        self.hook(self)
+
+    def jam(self, count: int | None) -> None:
+        self.jam_x, self.jam_from = (None if count is None else count / self.params.counts_per_stroke), 0
+
+
+def hip(pot: int) -> JointModelParams:
+    return JointModelParams(pot_low=pot, pot_span=0)
+
+
+def home_doc(curl_stroke: Any = None, **seek: Any) -> dict[str, Any]:
+    pair = {"seek_vref_mv": 400, "seek_duty": 0.5, "counts_per_mm": 10.58, "stroke_mm": 203.2, **seek}
+    out = doc({"yh8": {**STAMP, **{k: v for k, v in pair.items() if v is not None}}})
+    out["joints"].update({"1.2": joint_record("sla08"), "1.3": joint_record("yh8")})
+    if curl_stroke is not None:
+        out["joints"]["1.3"]["curl_stroke"] = curl_stroke if not isinstance(curl_stroke, int) else {**STAMP, "travel": curl_stroke}
+    return out
+
+
+@pytest.fixture
+def knee_plant(plant, tmp_path) -> Callable[..., Hal]:
+    """Leg 1's knee on the fake clock at *x*, its hip's pot at 178. The board holds travel limits
+    that are on, and the knee is homed at *last* (None: not homed)."""
+
+    def make(x: float = 0.5, *, travel: Any = None, last: int | None = 1500, saved: int = SAVED_VREF_MV, **params: Any) -> Hal:
+        path = tmp_path / "calibration.json"
+        file = home_doc(travel)
+        file["joints"]["1.3"]["saved_vref_mv"] = saved
+        path.write_text(json.dumps(file))
+        b = plant(models={2: JointModel(hip(178)), 3: Knee(replace(KNEE, **params), x)}, path=path)
+        b.ctx.ram[3][ENABLED] = 1
+        if last is not None:
+            b.ctx.homes[1] = last
+        return b
+
+    return make
+
+
+def belly_only(prompt: str) -> str:
+    return "y" if "belly" in prompt else "n"
+
+
+def home(b, ask: Callable[[str], str] = belly_only, **kw: Any) -> int:
+    return with_tool(b, lambda link: tool.cmd_home(link, 1, ask=ask, **kw))
+
+
+def signs(b: Hal) -> list[int]:
+    return [leg["sign"] for leg in last(b)["result"]["legs"]]
+
+
+def board_limits(b: Hal) -> tuple[int, int, int]:
+    ram = b.ctx.ram[3]
+    return ram.get(ENABLED, 0), ram.get(LOWER, 0), ram[UPPER]
+
+
+def test_what_a_home_refuses_to_start_with(knee_plant):
+    for bad, why in (
+        ({"leg": 1, "joint": 3}, "unknown argument"),
+        ({"leg": 7}, "leg must be"),
+        ({"leg": 1, "stroke": 1}, "stroke must be"),
+        ({"leg": 1, "vref_mv": 1001}, "vref_mv must be"),
+    ):
+        with pytest.raises(ValueError, match=why):
+            Home(bad)
+    unhomed = home_doc()
+    del unhomed["joints"]["1.3"]
+    hip_type = home_doc()
+    hip_type["joints"]["1.3"] = joint_record("sla08")
+    for calibration, args, why in (
+        (home_doc(), {"leg": 2}, "isn't present"),
+        (unhomed, {"leg": 1}, "isn't commissioned"),
+        (hip_type, {"leg": 1}, "only a yh8"),
+        *((home_doc(seek_vref_mv=v), {"leg": 1}, "seek_vref_mv") for v in (None, 0, 1001, 400.0)),
+        *((home_doc(seek_duty=v), {"leg": 1}, "seek_duty") for v in (None, 0, 1.01, True)),
+    ):
+        ctx = PlantCtx({3: JointModel(KNEE)}, doc=calibration)
+        with pytest.raises(ValueError, match=why):
+            Home(args).bind(ctx)
+        assert ctx.requests == []
+
+
+@pytest.mark.parametrize("pot, travel, why", [
+    (9, None, "pot"), (251, None, "pot"), (None, None, "pot"),
+    (178, {**STAMP, "travel": 1478}, "curl_stroke"), (178, {**STAMP}, "curl_stroke"), (178, 5, "curl_stroke"),
+])
+def test_a_home_refused_at_its_start_changes_nothing(knee_plant, capsys, pot, travel, why):
+    b = knee_plant(travel=travel)
+    if pot is None:
+        del b.joints[2]  # no reading
+    else:
+        b.joints[2].params = hip(pot)
+    assert home(b) == 1
+    assert why in last(b)["result"]["reason"] and "Nothing changed" in capsys.readouterr().err
+    assert b.ctx.homes == {1: 1500} and b.ctx.requests == [] and board_limits(b)[0] == 1
+    assert b.joints[3].x == 0.5
+
+
+def jam_once(when: Callable[[JointModel], bool], count: int) -> Callable[[Knee], None]:
+    """A hook that jams the knee at *count* from the first step where *when* holds."""
+
+    def hook(knee: Knee) -> None:
+        if knee.jam_x is None and when(knee):
+            knee.jam(count)
+
+    return hook
+
+
+def on_set(b: Hal, field: int, value: int, do: Callable[[Any], None]) -> None:
+    """Call *do* with the request's handle once the board has taken the SET of *field* to *value*."""
+    config = b.ctx.config
+
+    def wrapped(leg, op, page=0, field_=0, value_=0):
+        handle = config(leg, op, page, field_, value_)
+        if (op, field_, value_) == (ids.CONFIG_OP_SET, field, value):
+            do(handle)
+        return handle
+
+    b.ctx.config = wrapped
+
+
+def answers_an_error(field: int, value: int) -> Callable[[Hal], None]:
+    """The board takes that SET, and answers that it didn't."""
+
+    def setup(b: Hal) -> None:
+        on_set(b, field, value, lambda handle: b.ctx._replies.update(
+            {handle: replace(b.ctx._replies[handle], result=ids.CONFIG_RESULT_HARDWARE)}))
+
+    return setup
+
+
+@pytest.mark.parametrize("make, setup, args, why", [
+    pytest.param({"high_end": "switch"}, None, {}, "as at a switch", id="the curl ends at a switch"),
+    pytest.param({"deadband": 0.6, "idle_ma": 0, "ma_per_duty": 0}, None, {}, "isn't driving", id="no current, no movement"),
+    pytest.param({"low_end": "mechanical"}, None, {"stroke": True}, "without reaching the actuator's switch",
+                 id="the uncurl doesn't end at a switch"),
+    pytest.param({"counts_per_stroke": 1478, "last": None}, None, {"stroke": True}, "the travel is 1478", id="travel below the band"),
+    pytest.param({"counts_per_stroke": 1639}, None, {"stroke": True}, "the travel is 1639", id="travel above the band"),
+    pytest.param({"last": END + 81}, None, {}, "81 counts short of the last home", id="short of the last home"),
+    pytest.param({"x": 1.0}, lambda b: b.joints[3].jam(END - 100), {}, "back-off", id="the back-off is blocked"),
+    pytest.param({"x": 1.0}, lambda b: setattr(b.joints[3], "hook", jam_once(lambda k: k.hall <= END - 150, END - 81)), {},
+                 "short of the first", id="the second curl is short"),
+    pytest.param({"counts_per_stroke": 1600}, lambda b: setattr(b.joints[3], "hook", jam_once(lambda k: k.x == 0.0, 1600 - 81)),
+                 {"stroke": True}, "short of the first", id="the curl after the uncurl is short"),
+    pytest.param({"counts_per_stroke": 1638, "last": 1638 + 70}, lambda b: setattr(b.joints[3], "hook", jam_once(lambda k: k.x == 0.0, 1638 - 75)),
+                 {"stroke": True}, "145 counts short of the last home", id="each curl a little shorter"),
+    pytest.param({"travel": END}, lambda b: setattr(b.ctx, "set_fails", UPPER), {}, "SET upper_limit", id="the limits aren't taken"),
+    pytest.param({"travel": END}, answers_an_error(ENABLED, 1), {}, "SET travel_limits_enabled 1", id="the limits go on with an error"),
+    pytest.param({"travel": END}, answers_an_error(VREF_FIELD, SAVED_VREF_MV), {}, "to put the VREF back", id="the VREF isn't put back"),
+])
+def test_a_refused_home_leaves_no_home_and_the_limits_off(knee_plant, capsys, make, setup, args, why):
+    b = knee_plant(**make)
+    before = b.ctx.homes.get(1)
+    if setup:
+        setup(b)
+    assert home(b, **args) == 1
+    end = last(b)
+    result = end["result"]
+    assert end["planned"] and not result["ok"] and why in result["reason"], result["reason"]
+    assert b.ctx.homes == {} and result["home"] is None and result["limits"] is None
+    assert board_limits(b)[0] == 0 and result["limits_reason"] == "off" and b.ctx.vref_mv[3] == SAVED_VREF_MV
+    assert result["last_home"] == before, "kept for the next run to compare with"
+    assert "NOT homed" in capsys.readouterr().err
+
+
+def test_a_home_drives_nothing_when_the_limits_wont_go_off(knee_plant):
+    b = knee_plant()
+    b.ctx.set_fails = ENABLED
+    assert home(b) == 1
+    assert "travel_limits_enabled" in last(b)["result"]["reason"]
+    assert b.ctx.homes == {} and b.joints[3].x == 0.5
+
+
+@pytest.mark.parametrize("start, to, refused", [(178, 193, True), (178, 163, True), (240, 251, True), (178, 192, False), (178, 164, False)])
+def test_a_hip_that_moves_stops_the_knee_in_that_tick(knee_plant, monkeypatch, start, to, refused):
+    b = knee_plant()
+    b.joints[2].params = hip(start)
+    ticks: list[tuple[int, float]] = []  # the hip's pot as the routine saw it, the knee's duty it sent
+
+    class Watched(Home):
+        def tick(self, now, elapsed, state):
+            grid = super().tick(now, elapsed, state)
+            ticks.append((state["boards"][0]["joints"][1]["pot"], 0.0 if grid is None else grid[0][2]))
+            return grid
+
+    def move_hip(knee: Knee) -> None:
+        if knee.x > 0.7:
+            b.joints[2].params = hip(to)
+
+    monkeypatch.setitem(REGISTRY, "home", Watched)
+    b.joints[3].hook = move_hip
+    assert home(b) == (1 if refused else 0)
+    seen = next(i for i, (pot, _duty) in enumerate(ticks) if pot == to)
+    assert ticks[seen - 1][1] == 0.5, "it moved while the knee was driven"
+    if refused:
+        assert all(duty == 0.0 for _pot, duty in ticks[seen:])
+        assert b.ctx.homes == {} and board_limits(b)[0] == 0 and "hip" in last(b)["result"]["reason"]
+    else:
+        assert b.ctx.homes == {1: END}
+
+
+def test_a_hip_that_moves_after_the_last_drive_is_refused_too(knee_plant):
+    b = knee_plant()
+
+    def move_hip(knee: Knee) -> None:
+        if knee.x == 1.0 and knee.duty == 0.0:
+            b.joints[2].params = hip(200)
+
+    b.joints[3].hook = move_hip
+    assert home(b) == 1
+    assert "hip" in last(b)["result"]["reason"] and b.ctx.homes == {}
+
+
+@pytest.mark.parametrize("x, legs", [(0.5, [1]), (1.0, [1, -1, 1]), (1.0 - 149 / END, [1, -1, 1]), (1.0 - 151 / END, [1])])
+def test_a_home_follows_real_movement(knee_plant, x, legs):
+    b = knee_plant(x)
+    assert home(b) == 0
+    result = last(b)["result"]
+    assert signs(b) == legs and result["legs"][-1]["travel"] >= 150
+    assert b.ctx.homes == {1: END} and result["home"] == result["last_home"] == END
+    assert put_back(b, 3)
+
+
+def test_each_accepted_home_is_the_one_the_next_is_judged_by(knee_plant, capsys):
+    b = knee_plant(last=None)
+    knee = b.joints[3]
+
+    def home_against(stop: int | None, **kw: Any) -> int:
+        knee.x = 0.5
+        knee.jam(stop)
+        return home(b, **kw)
+
+    assert home_against(None) == 0 and b.ctx.homes == {1: END}
+    assert home_against(END - 80) == 0 and b.ctx.homes == {1: END - 80}, "80 short is accepted, and replaces it"
+    assert home_against(None) == 0 and b.ctx.homes == {1: END}, "so is a deeper one"
+    for _ in range(2):  # the refusal dropped the home: the same one again is still refused
+        assert home_against(END - 81) == 1 and b.ctx.homes == {}
+        assert f"last home ({END})" in last(b)["result"]["reason"]
+    assert home_against(None, vref_mv=1000) == 0 and b.ctx.homes == {}, "a speed run carries it too"
+    assert home_against(END - 81) == 1 and b.ctx.homes == {}
+    # A board reset restarts the count, so nothing from before it counts.
+    b.ctx.reboots = 1
+    assert home_against(END - 81) == 0 and b.ctx.homes == {1: END - 81}
+    # Nor does another leg's: the refused run before it, made leg 2's.
+    assert home_against(END - 162) == 1
+    b.runs[-1]["args"]["leg"] = 2
+    assert home_against(END - 162) == 0 and b.ctx.homes == {1: END - 162}
+
+
+@pytest.mark.parametrize("saved, setting_limits, says, hides", [
+    (100, False, ["limits: off", "masked to the sticks"], "can move it"),
+    (400, False, ["limits: off", "the sticks can move it"], "masked"),  # the seek VREF, as commissioning saves it
+    (100, True, ["limits: not known", "the sticks can move it"], "masked"),
+])
+def test_a_home_that_latches_says_what_it_left(knee_plant, capsys, saved, setting_limits, says, hides):
+    b = knee_plant(saved=saved, travel=END)
+
+    def stop(_: Any) -> None:
+        raise RoutineLatch("STOP")
+
+    if setting_limits:
+        on_set(b, ENABLED, 1, stop)
+    else:
+        b.joints[3].hook = lambda knee: stop(knee) if knee.duty else None
+    assert home(b) == 1
+    err = capsys.readouterr().err
+    assert last(b)["latched"] and b.ctx.homes == {} and "NOT homed" in err
+    assert all(s in err for s in says) and hides not in err, err
+
+
+def test_a_speed_run_sets_no_home_and_records_no_travel(knee_plant):
+    """At 1000 mV, with a travel out of the band and an end short of the last home."""
+    b = knee_plant(counts_per_stroke=1400, last=1500, travel=END)
+    before = b.doc()
+    assert home(b, yes, vref_mv=1000, stroke=True) == 0
+    result = last(b)["result"]
+    assert signs(b) == [1, -1, 1] and result["vref_mv"] == 1000 and all(leg["speed_cps"] for leg in result["legs"])
+    assert result["ok"] and result["home"] is None and result["travel"] is None and result["last_home"] == 1500
+    assert b.ctx.homes == {} and board_limits(b)[0] == 0 and put_back(b, 3)
+    assert b.doc() == before
+
+
+@pytest.mark.parametrize("args, travel, span, zero, held", [
+    ({}, 1500, 1500, 0, (0, 4095)),  # the defaults
+    ({}, 1500, 1500, 0, (30, 1480)),  # a previous home's
+    ({"stroke": True}, 1500, END, 2000, (0, 4095)),
+    ({"stroke": True}, None, END, 2000, (-9000, -8000)),
+    ({"stroke": True}, {**STAMP, "travel": 5}, END, 0, (8000, 9000)),  # a bad one on file: this is how it is replaced
+    ({}, None, None, 0, (30, 1480)),  # nothing recorded and nothing measured
+])
+def test_the_boards_limits_are_off_while_it_drives_and_on_after(knee_plant, args, travel, span, zero, held):
+    """*span*: the travel they are set from, the run's own before the one on file. *zero*: the count's
+    offset, so the home is 1545 or -455. *held*: the limits the board had."""
+    b = knee_plant(travel=travel, last=None)
+    knee = b.joints[3]
+    knee.hall_zero = zero
+    b.ctx.ram[3].update({LOWER: held[0], UPPER: held[1]})
+    driven_with = set()
+    knee.hook = lambda k: driven_with.add(b.ctx.ram[3][ENABLED]) if k.duty else None
+    assert home(b, **args) == 0
+    assert driven_with == {0}
+    count = END - zero
+    assert b.ctx.homes == {1: count}
+    if span is None:
+        assert board_limits(b)[0] == 0 and last(b)["result"]["limits"] is None
+    else:
+        assert board_limits(b) == (1, count - span + 50, count - 50)
+
+
+@pytest.mark.parametrize("counts", [1479, 1638])
+def test_the_travel_goes_into_the_knees_record_only_on_a_yes(knee_plant, capsys, counts):
+    """Both ends of the travel's band are accepted."""
+    b = knee_plant(counts_per_stroke=counts, travel=1500, last=None)
+    before = b.doc()
+    assert home(b, stroke=True) == 0
+    out = capsys.readouterr().out
+    assert b.doc() == before and "1500 counts" in out and "this run's stroke" in out
+    assert home(b, yes, stroke=True) == 0
+    after = b.doc()
+    wrote = after["joints"]["1.3"]["curl_stroke"]
+    assert wrote["travel"] == counts and wrote["run"] == last(b)["run"] and wrote["date"] != STAMP["date"]
+    after["joints"]["1.3"]["curl_stroke"] = before["joints"]["1.3"]["curl_stroke"]
+    assert after == before, "nothing else in the file changed, the commissioning's own stamp included"
+    assert home(b) == 0 and board_limits(b) == (1, 50, counts - 50), "a plain home uses it"
+
+
+def test_no_home_starts_without_a_yes(knee_plant):
+    b = knee_plant()
+    asked: list[str] = []
+    assert home(b, lambda prompt: asked.append(prompt) or "n") == 1
+    assert len(asked) == 1 and "Leg 1" in asked[0] and "belly" in asked[0] and "toe" in asked[0]
+    assert b.runs == [] and b.ctx.requests == [] and b.ctx.homes == {1: 1500}
+
+
+@pytest.mark.parametrize("key, record", [
+    ("1.2", {"curl_stroke": {"travel": 1545}}),  # a hip
+    ("1.3\n", {"curl_stroke": {"travel": 1545}}),
+    ("1.3", {"curl_stroke": {"travel": 1478}}),
+    ("1.3", {"curl_stroke": {"travel": 1639}}),
+    ("1.3", {"curl_stroke": {"travel": 1545.0}}),
+    ("1.3", {"curl_stroke": None}),
+    ("1.3", {"curl_stroke": {"travel": 1545}, "saved_vref_mv": 3000}),
+    ("1.3", {"saved_vref_mv": 3000}),
+    ("2.3", {"curl_stroke": {"travel": 1545}}),  # well formed, but leg 2's knee has no record
+])
+def test_the_link_writes_nothing_else_to_a_joint(knee_plant, key, record):
+    b = knee_plant()
+    before = b.doc()
+    ack = b.request("calibration_record", section="joints", key=key, record=record)
+    assert ack is not None and not ack["ok"] and b.doc() == before
+
+
+@contextlib.contextmanager
+def knee_hal(tmp_path: Path, **kw: Any) -> Iterator[Any]:
+    """``hal`` with leg 1's knee on M3 (its board reading the hall count, as commissioning saves)
+    and its hip's pot at 178, inside the range a home needs."""
+    with hal(tmp_path, home_doc(), models={3: replace(KNEE, vmax_stroke_s=FAST)}, **kw) as b:
+        b.rig.boards.set_pot(1, 1, 178)
+        reply = b.sdk.config_set(1, 3, ids.config_field_index(3, "feedback_source"), 1)
+        assert reply.ok, reply
+        wait_for(lambda: robot_state(b.sdk)["boards"][0]["joints"][1]["pot"] == 178, 1.0)
+        yield b
+
+
+def knee_state(b) -> dict[str, Any]:
+    return robot_state(b.sdk)["boards"][0]["joints"][2]
+
+
+def test_a_homes_limits_stop_the_sticks_at_both_ends_on_the_rig(tmp_path):
+    """On the boards' own firmware core, with a home below 0 (the board booted with the knee past
+    it), and homed again over the limits the first home left on."""
+    with knee_hal(tmp_path) as b:
+        b.rig.boards.joint(1, 2).hall_zero = 2000
+        assert home(b, yes, stroke=True) == 0
+        result = last(b)["result"]
+        assert result["home"] == pytest.approx(END - 2000, abs=2) and result["travel"] == pytest.approx(END, abs=2)
+        lower, upper = result["limits"]
+        b.owner.teleop_override(False)  # a routine's end arms it again
+        for duty, flag, limit, x in ((-0.15, "lower", lower, 0.1), (0.15, "upper", upper, 0.9)):
+            b.teleop["cmd"] = [0.0, 0.0, duty] + [0.0] * 15
+            b.rig.boards.joint(1, 2).x = x  # about 100 counts from the limit
+            wait_for(lambda: knee_state(b)[flag] and knee_state(b)["duty"] == 0.0, 5.0)
+            time.sleep(0.2)
+            stopped = knee_state(b)
+            assert stopped["duty"] == 0.0
+            assert 0 <= (stopped["hall"] - limit) * (1 if duty > 0 else -1) < 50, "at the limit, short of the end"
+        b.teleop["cmd"] = None
+        wait_for(lambda: b.confirmed() == "confirmed", 2.0)
+        assert home(b) == 0, "the limits went off for the curl"
+        state = knee_state(b)
+        assert state["homed_this_boot"] is True and state["curl_home_count"] == last(b)["result"]["home"]
+        assert last(b)["result"]["limits"] == pytest.approx([lower, upper], abs=2), "from the travel on file"
+
+
+def test_a_stop_mid_home_leaves_no_home_on_the_rig(tmp_path, capsys):
+    with knee_hal(tmp_path) as b:
+        assert home(b) == 0
+        held = last(b)["result"]["home"]
+        assert knee_state(b)["curl_home_count"] == held
+
+        def stop_mid_curl() -> None:
+            wait_for(lambda: abs(b.rig.boards.joint(1, 2).duty) > 0, 5.0)
+            ack = with_tool(b, lambda link: link.request("stop"))
+            assert ack and ack["ok"]
+
+        stopper = threading.Thread(target=stop_mid_curl, daemon=True)
+        stopper.start()
+        assert home(b) == 1
+        stopper.join(5.0)
+        end, state = last(b), knee_state(b)
+        assert b.mode() == "stopped"
+    out = capsys.readouterr()
+    assert end["latched"] and end["reason"] == "STOP" and end["result"]["last_home"] == held
+    assert state["homed_this_boot"] is False and state["curl_home_count"] is None
+    assert "confirmed off:" in out.out and "NOT homed" in out.err and "wasn't put back" in out.err
+
+
 # --- the rehearsal: sitting 1's tool commands, end to end --------------------------------------
 
 
@@ -916,6 +1346,7 @@ def test_the_two_commands_are_checked():
 
     good = msgs.cmd("calibration_record", "c1", 1.0, section="types", key="yh8", record={"counts_per_mm": 5.33})
     assert msgs.check_cmd(good) is None
+    assert msgs.check_cmd({**good, "section": "joints", "key": "2.3", "record": {"curl_stroke": {"travel": 1545}}}) is None
     for bad in ({"section": "joints"}, {"key": ""}, {"record": [1]}):
         assert "malformed" in msgs.check_cmd({**good, **bad})
     runs = msgs.cmd("routine_results", "c2", 1.0, runs=[1, 2])

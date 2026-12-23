@@ -1,9 +1,10 @@
 """P3a's routines on a fake clock: the real ``Stroke`` ticked every 20 ms against the desk rig's
 joint models (``JointModel``, A9), with no rig, bus, firmware or wall clock.
 
-- ``FakeCtx``: a ``RoutineContext`` whose VREF readiness, previous routine and file the test
-  sets, over a board whose config answers as the firmware core's does (``core/config.c``): SET
-  and GET act on the joints' fields in RAM, SAVE copies RAM to flash, LOAD copies flash to RAM
+- ``FakeCtx``: a ``RoutineContext`` whose VREF readiness, previous routine, knee homes and file the
+  test sets, over a board whose config answers as the firmware core's does (``core/config.c``): SET
+  and GET act on the joints' fields in RAM (a SET that leaves the lower limit at or above the
+  upper is refused), SAVE copies RAM to flash, LOAD copies flash to RAM
   (``NO_SAVED_CONFIG``, RAM untouched, when the flash holds none) and DEFAULTS resets its page's
   RAM, or every page's for ``CONFIG_PAGE_ALL`` (the node page isn't modelled). Only
   the fields a routine sets are modelled; the rest read 0. It records every config request.
@@ -38,12 +39,13 @@ TICK_S = 0.02  # the bus owner ticks a routine at 50 Hz
 TELEMETRY_TICKS = (2, 5)  # a reading every 2.5 ticks: a board's TELEMETRY comes every 50 ms
 SAVED_VREF_MV = 100  # the board's default, the VREF the test files' records save
 VREF_FIELD = ids.config_field_index(1, "current_vref_mv")
+LOWER_FIELD, UPPER_FIELD = (ids.config_field_index(1, f"{side}_limit") for side in ("lower", "upper"))
 
 
 def default_joint() -> dict[int, int]:
-    """A joint's fields as DEFAULTS sets them, of those a routine sets: VREF 100 mV, feedback
-    source, reversal and travel limits 0."""
-    return {VREF_FIELD: SAVED_VREF_MV}
+    """A joint's fields as DEFAULTS sets them, of those a routine sets: VREF 100 mV, the upper limit
+    4095, and the lower limit, feedback source, reversal and travel limits 0."""
+    return {VREF_FIELD: SAVED_VREF_MV, UPPER_FIELD: 4095}
 
 
 def empty_doc() -> dict[str, Any]:
@@ -71,6 +73,16 @@ class FakeCtx:
         self.ram = {j: default_joint() for j in ids.JOINT_IDS}
         self.flash: dict[int, dict[int, int]] | None = copy.deepcopy(self.ram)
         self.alter_next_save: tuple[int, int, int] | None = None
+        self.homes: dict[int, int] = {}
+
+    def knee_home(self, leg_id):
+        return self.homes.get(leg_id)
+
+    def set_knee_home(self, leg_id, count):
+        self.homes[leg_id] = count
+
+    def drop_knee_home(self, leg_id, why):
+        self.homes.pop(leg_id, None)
 
     def config(self, leg_id, op, page=0, field=0, value=0):
         self.requests.append((op, page, field, value))
@@ -79,7 +91,11 @@ class FakeCtx:
             if field == self.set_fails:
                 result = next(c for c in ids.CONFIG_RESULT_NAMES if c != ids.CONFIG_RESULT_OK)
             else:
-                self.ram[page][field] = value
+                joint = {**self.ram[page], field: value}
+                if joint.get(LOWER_FIELD, 0) >= joint.get(UPPER_FIELD, 0):
+                    result, out = ids.CONFIG_RESULT_RANGE_MODE, self.ram[page].get(field, 0)
+                else:
+                    self.ram[page] = joint
         elif op == ids.CONFIG_OP_GET:
             out = self.ram[page].get(field, 0)
         elif op == ids.CONFIG_OP_SAVE:
@@ -116,6 +132,7 @@ class PlantCtx(FakeCtx):
     def __init__(self, joints: dict[int, JointModel], **kw: Any) -> None:
         super().__init__(**kw)
         self.joints = joints
+        self.reboots = 0
 
     @property
     def vref_mv(self) -> dict[int, int]:
@@ -132,7 +149,7 @@ class PlantCtx(FakeCtx):
                 "lower": getattr(model, "lower", False), "upper": getattr(model, "upper", False),
             }
         flags = {"NO_CONFIG": self.flash is None}
-        return {"boards": [{"leg_id": 1, "reboots": 0, "node_flags": flags, "joints": joints}]}
+        return {"boards": [{"leg_id": 1, "reboots": self.reboots, "node_flags": flags, "joints": joints}]}
 
 
 def drive(routine: Any, ctx: PlantCtx, limit_s: float = 120.0) -> Any:

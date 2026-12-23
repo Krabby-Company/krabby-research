@@ -14,8 +14,10 @@ JSON object a line on the control socket (the tool):
   confirm; acked once the write is done), and P3a's record and strokes' two (A8):
   ``calibration_record`` (with ``section`` ``types`` or ``units``, ``key`` and ``record``: write that
   record, replacing any there, through the same propose and confirm; the tool sends it only after
-  the operator's yes) and ``routine_results`` (with ``runs``, a list of run numbers: its ack's
-  ``data.results`` holds how each of those routines ended, from the bus owner's last 64).
+  the operator's yes. P3b: with ``section`` ``joints``, only ``{"curl_stroke": {...}}`` for a knee
+  (``"<leg>.3"``) that has a record: it is set inside that record, the rest kept) and
+  ``routine_results`` (with ``runs``, a list of run numbers: its ack's ``data.results`` holds how
+  each of those routines ended, from the bus owner's last 64).
   ``sent_ms`` is the sender's own clock in ms; any epoch
   will do, since only differences count. ``release`` and ``routine_start`` are refused without a
   usable ``sent_ms``; when it is stale by main's freshness rule (more than 250 ms past the
@@ -50,6 +52,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from typing import Any
 
 VERSION = 1
@@ -66,6 +69,10 @@ COMMANDS = (
 RECORD_SECTIONS = ("types", "units")
 MAX_RESULT_RUNS = 4  # a seek search's result is about 5 KB: four fit one socket line  # calibration_record writes these; joints are commissioning's
 NEEDS_SEND_TIME = ("release", "routine_start")
+# A knee's travel from its curl end to its uncurl switch, in hall counts (P3b): the ``home``
+# routine takes no other, and ``calibration_record`` writes no other.
+CURL_TRAVEL_MIN, CURL_TRAVEL_MAX = 1479, 1638
+_KNEE_KEY = re.compile(r"[1-6]\.3")
 
 
 def send_time(value: Any) -> float | None:
@@ -77,6 +84,22 @@ def send_time(value: Any) -> float | None:
     except OverflowError:
         return None
     return value if math.isfinite(value) else None
+
+
+def curl_travel_ok(value: Any) -> bool:
+    """Whether *value* is an integer travel inside the knee's band, both ends allowed."""
+    return isinstance(value, int) and not isinstance(value, bool) and CURL_TRAVEL_MIN <= value <= CURL_TRAVEL_MAX
+
+
+def _is_curl_stroke(key: Any, record: Any) -> bool:
+    """Whether a ``joints`` write is the one the link takes: a knee's ``curl_stroke``, nothing beside
+    it, its ``travel`` in the band. Everything else in a joint's record is commissioning's."""
+    if not isinstance(key, str) or not _KNEE_KEY.fullmatch(key):
+        return False
+    if not isinstance(record, dict) or set(record) != {"curl_stroke"}:
+        return False
+    stroke = record["curl_stroke"]
+    return isinstance(stroke, dict) and curl_travel_ok(stroke.get("travel"))
 
 
 def check_cmd(msg: dict[str, Any]) -> str | None:
@@ -100,6 +123,13 @@ def check_cmd(msg: dict[str, Any]) -> str | None:
             if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= top:
                 return f"malformed: calibration_void's {key} must be an integer 1..{top}"
     if name == "calibration_record":
+        if msg.get("section") == "joints":
+            if _is_curl_stroke(msg.get("key"), msg.get("record")):
+                return None
+            return (
+                "malformed: calibration_record writes only a knee's curl_stroke in joints, its travel an "
+                f"integer {CURL_TRAVEL_MIN}..{CURL_TRAVEL_MAX}"
+            )
         if msg.get("section") not in RECORD_SECTIONS:
             return f"malformed: calibration_record's section must be one of {list(RECORD_SECTIONS)}"
         if not isinstance(msg.get("key"), str) or not msg["key"]:

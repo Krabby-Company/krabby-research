@@ -147,11 +147,15 @@ class JointModelParams:
 
 # Rig stand-ins for the bench's two actuator types (not measurements): an SLA08 read on its pot
 # needs about 1.8 A to move (P3a's audit: no-load 1.8 A, about 545 mV); a YH8 read on its hall
-# count, 203.2 mm at 5.33 counts/mm. Both have a limit switch at each end.
+# count, 203.2 mm at 5.33 counts/mm. Both have a limit switch at each end. ``knee`` is a YH8 on a
+# leg (P3b): it uncurls (-) to its switch and curls (+) against the leg's own stop. ``hip`` is an
+# SLA08 whose pot spans the 592 counts measured on the bench, so x 0.3 reads about 180.
 PRESETS: dict[str, JointModelParams] = {
     "default": JointModelParams(),
     "sla08": JointModelParams(no_load_ma=1800, low_end="switch", high_end="switch"),
     "yh8": JointModelParams(counts_per_stroke=1083, no_load_ma=300, low_end="switch", high_end="switch"),
+    "knee": JointModelParams(counts_per_stroke=1545, no_load_ma=300, low_end="switch", high_end="mechanical"),
+    "hip": JointModelParams(pot_low=2, pot_span=592, no_load_ma=1800, low_end="switch", high_end="switch"),
 }
 
 
