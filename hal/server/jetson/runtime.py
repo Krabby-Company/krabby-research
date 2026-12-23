@@ -132,6 +132,8 @@ def create_hal_server(
 
 
 RUN_LOG_ENV = "KRABBY_RUN_LOG_DIR"
+RECORD_ENV = "KRABBY_RECORD_DIR"
+STAND_RECORDING_CONFIG = Path(__file__).resolve().parents[3] / "data_collection" / "config" / "stand.yaml"
 
 
 def open_run_log_from_env(args: argparse.Namespace) -> Any:
@@ -184,10 +186,15 @@ def start_data_collector(
 ) -> tuple[Optional[threading.Event], Optional[threading.Thread]]:
     """Start the optional rosbag collector; returns (None, None) when not requested.
 
-    A collector that can't start is logged and left out: it must not keep the HAL from running.
+    ``$KRABBY_RECORD_DIR`` asks for the stand recordings in that folder, unless the command line
+    asks for its own. A collector that can't start is logged and left out: it must not keep the
+    HAL from running.
     """
-    if args.data_collector_output_dir is None and args.data_collector_config is None:
-        return None, None
+    output_dir, config = args.data_collector_output_dir, args.data_collector_config
+    if output_dir is None and config is None:
+        output_dir, config = os.environ.get(RECORD_ENV, "").strip(), STAND_RECORDING_CONFIG
+        if not output_dir:
+            return None, None
 
     collector = None
     try:
@@ -200,18 +207,18 @@ def start_data_collector(
 
         obs_connect = zmq_bind_to_connect_url(observation_bind)
         cmd_connect = zmq_bind_to_connect_url(command_bind)
-        if args.data_collector_config is not None:
-            dc_cfg = load_config(args.data_collector_config)
+        if config is not None:
+            dc_cfg = load_config(config)
             # Entry-point transport wiring is authoritative.
             dc_cfg.hal.observation_endpoint = obs_connect
             dc_cfg.hal.command_endpoint = cmd_connect
-            if args.data_collector_output_dir is not None:
-                dc_cfg.output_dir = Path(args.data_collector_output_dir).expanduser()
+            if output_dir is not None:
+                dc_cfg.output_dir = Path(output_dir).expanduser()
         else:
             dc_cfg = build_data_collector_config(
                 observation_endpoint=obs_connect,
                 command_endpoint=cmd_connect,
-                output_dir=args.data_collector_output_dir,
+                output_dir=output_dir,
             )
         stop_event = threading.Event()
         collector, thread = start_collector_thread(dc_cfg, transport_context, stop_event)

@@ -145,7 +145,7 @@ Under `output_dir`, each **segment** is a standard **rosbag2 v9** directory with
 
 **Frame times:** an image's `header.stamp` is the camera's own frame time where the camera gives one, on the wall clock: for the ZED, when the picture reached the computer's memory (the SDK's image time, two or three frames after it was taken); for a SEN0581, when the frame had arrived (up to 50 ms late). It stays put while a stuck camera repeats its last frame, and is 0 when there was no frame and the image is zero-filled. In simulation it is the observation's time. The bag's own row time is always the observation's.
 
-**Stands:** `config/stand.yaml` records all four cameras uncompressed with both settings on (about 12 MB a second).
+**Stands:** `config/stand.yaml` records all four cameras uncompressed with both settings on (about 12 MB a second). On an Orin, `KRABBY_RECORD_DIR=<folder>` starts the Jetson HAL's collector with it ([the runbook](../scripts/jetson/krabby-bench-hal/RUNBOOK.md), section 9). `python -m data_collection.tools.camera_times <bag>` says whether every camera was there throughout.
 
 **A collector that can't start** (bad YAML, missing library) is logged as an error, and the Jetson HAL runs on without it.
 

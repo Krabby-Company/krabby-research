@@ -14,6 +14,8 @@
 # PyPI: it is the ZED SDK's wheel, pinned by URL and sha256 (pip refuses a mismatch). Its
 # version string is 5.1 for every 5.1.x SDK; the host ZED SDK it was checked with is 5.1.2
 # (/usr/local/zed/include/sl/Camera.hpp), installed as P1's G0b did it.
+# Added for the depth recordings (P6d1): rosbags, and what it needs that wasn't here (apsw,
+# backports.zstd, lz4, ruamel.yaml). All have ready-built aarch64 wheels for this Python.
 # Not here on purpose: torch and onnxruntime (the portal HAL needs neither).
 aiohappyeyeballs==2.7.1
 aiohttp==3.14.5
@@ -57,4 +59,9 @@ typing_extensions==4.16.0
 wrapt==1.17.3
 yarl==1.25.1
 Cython==3.3.2
+apsw==3.54.0.0
+backports.zstd==1.9.0
+lz4==4.4.5
+rosbags==0.11.11
+ruamel.yaml==0.19.1
 pyzed @ https://download.stereolabs.com/zedsdk/5.1/whl/linux_aarch64/pyzed-5.1-cp310-cp310-linux_aarch64.whl#sha256=9ec30456ea2ac4c03f1e3cab3855123c658b5bc7c559a693e629e340961388e7

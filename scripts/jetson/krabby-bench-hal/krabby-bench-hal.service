@@ -10,12 +10,12 @@
 # P2 (B6) adds the local env file and a runtime directory. /etc/krabby/krabby-bench-hal.local.env
 # is optional: Nick writes it with sudo (krabby-bench-hal.local.env.example), and the unit reads
 # only named settings from it. systemd loads any key a file holds, so krabby-bench-hal-check
-# refuses a key that isn't one of the seven names below. Without the file the HAL runs as P1 left
+# refuses a key that isn't one of the eight names below. Without the file the HAL runs as P1 left
 # it: the fleet shim's address, no control core, the committed env file's CAN interfaces.
 #   KRABBY_BENCH_TELEOP_URL   --teleop-ip (default 127.0.0.1; the local portal is ws://127.0.0.1:9100/ws/robot)
 #   KRABBY_BENCH_CONTROL_CORE empty, or exactly --control-core
 #   KRABBY_RUN_LOG_DIR, KRABBY_CONTROL_SOCKET, KRABBY_ALLOWED_ROUTINES, KRABBY_CAN_INTERFACES,
-#   KRABBY_CALIBRATION_FILE:  read by the HAL itself, no command-line part
+#   KRABBY_CALIBRATION_FILE, KRABBY_RECORD_DIR:  read by the HAL itself, no command-line part
 # The fixed arguments come last, so even a smuggled --stm-max-duty or --stm-routine-max-duty would
 # lose (argparse keeps the last); the check refuses any setting that holds whitespace or starts
 # with "-" where it reaches the command line. The two duty caps live in this file only: the sticks
