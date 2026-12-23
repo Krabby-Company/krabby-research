@@ -21,7 +21,7 @@ from firmware.stm.imu_source import GRAVITY, RawSample, SensorError
 ADDRESSES = (0x6B, 0x6A)  # 0x6A when the board's address jumper is cut
 WHO_AM_I, CHIP_ID = 0x0F, 0x6C
 SETTINGS = (
-    (0x12, 0x44),  # CTRL3_C: a sample's bytes change together, register addresses count up
+    (0x12, 0x44),  # CTRL3_C: a value's two bytes change together, register addresses count up
     (0x10, 0x6C),  # CTRL1_XL: 416 Hz, +-8 g
     (0x11, 0x64),  # CTRL2_G: 416 Hz, +-500 deg/s
 )

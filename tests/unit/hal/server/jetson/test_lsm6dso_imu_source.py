@@ -22,6 +22,7 @@ class _Chip:
         self.now = 1000.0
         self.address, self.chip_id = 0x6B, 0x6C
         self.connected = True
+        self.transfer_s = 0.0
         self.sample = AT_REST
         self.writes = []
         self.power_on()
@@ -45,6 +46,7 @@ class _Chip:
         if register in self.settings:
             return bytes([self.settings[register]])
         assert (register, count) == (0x1E, 16)
+        self.now += self.transfer_s
         awake = self.settings == {0x10: 0x6C, 0x11: 0x64, 0x12: 0x44}
         return self.sample if awake else bytes(16)
 
@@ -52,7 +54,9 @@ class _Chip:
 def _awake(chip):
     sensor = Lsm6dsoSensor(chip, clock=lambda: chip.now)
     assert sensor.read() is None  # just set up: its first readings are thrown away
-    chip.now += 0.11
+    chip.now += 0.09
+    assert sensor.read() is None
+    chip.now += 0.02
     return sensor
 
 
@@ -65,8 +69,9 @@ def test_known_bytes_read_in_rad_s_and_m_s2_with_their_signs(address):
         [0xE8, 0x03, 0x18, 0xFC, 0x00, 0x80]  # gyro 1000, -1000, -32768: 17.5, -17.5, -573.44 deg/s
         + [0x01, 0x08, 0xFE, 0xEF, 0xFF, 0x7F]  # acceleration 2049, -4098, 32767: 0.5, -1.0, 7.995 g
     )
+    chip.transfer_s, before = 0.03, chip.now
     sample = sensor.read()
-    assert sample.t == chip.now
+    assert sample.t == before  # a read that pauses makes it look older, never newer
     assert sample.gyro_rad_s == pytest.approx((0.305433, -0.305433, -10.008416), abs=1e-5)
     assert sample.accel_m_s2 == pytest.approx((4.9030, -9.8060, 78.4064), abs=2e-3)
 

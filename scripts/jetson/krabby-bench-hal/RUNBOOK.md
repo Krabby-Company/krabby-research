@@ -590,6 +590,9 @@ either, and motor power stays off throughout.
   needs a restart to pick it up.
 - **The mount file is read only when the HAL starts.** After every `imu_level` command, restart the
   HAL. Until then `control_tool status` still shows the old mount, and nothing says so.
+- **Motor power and the boards:** keep the teleop page closed, so the HAL sends the boards nothing while
+  motor power is off. Don't switch motor power while the HAL is up: that latched `FAULT_LATCHED` on the
+  bench. Before the next test that drives, stop the HAL, switch motor power on, then start the HAL.
 - Commands on the Orin run in the HAL's checkout, with its venv and the calibration path:
   ```bash
   cd ~/krabby-hal/krabby-research
@@ -682,12 +685,12 @@ don't move on the day.
 
 ### 8e. The robot sitting (robot's Orin)
 
-The LSM6DSO's part can go with any visit. The ZED's waits for the mount P6d chooses, and must be done
+The LSM6DSO's part can go with any visit. The ZED's waits for its mount to be built, and must be done
 before P4's first stand. The robot stays where it stands: only the sensors are tipped.
 
 1. Record each sensor's `nominal` direction and restart the HAL. The LSM6DSO sits beside the Orin,
-   chip up, X arrow to the robot's front: `--x front --z up`. A ZED that looks down needs
-   `--nose-down <deg>` too.
+   chip up, X arrow to the robot's front: `--x front --z up`. The ZED faces outward at the FL/FR end,
+   nose 55° down (nominal, Nick 12-23): `--x right --z back --nose-down 55`.
 2. **R1, before bolting:** hold the sensor at its spot, facing as it will be mounted. Lift its front
    edge, then its left edge.
 3. Bolt it down, square to a body edge within 2°, measured and written down: **no later check can see
