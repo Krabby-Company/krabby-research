@@ -288,7 +288,7 @@ are of the 256 random robots; falls are of all 960.
 
 ### Why the height misses
 
-From the logs and traces of these runs only; no run was made to test it.
+From the logs and traces of these runs, and one offline fit; no simulation was run to test it.
 
 **What is shown:**
 - **It lifts the robots but doesn't settle them at the right height.** Only 3 stay on the table, against the
@@ -304,19 +304,31 @@ From the logs and traces of these runs only; no run was made to test it.
   (the mean square of the drawn duty caps). Part of the gap is that the training rows still include the earlier rounds'.
 - **The same network fitted the teacher's own rises to 0.009.** The labels got hard once the network drove.
 
-**What probably explains it, not tested:** the label is close to a full-power switch. At 35/s a knee's label reaches the
-cap at 1 to 2 mm of rod error and a hip's at 3 to 6 mm, from the drawn no-load speeds, and earlier under load. The hip
-readings are 5.6 mm off at the median, so the network often can't tell which way the label points. While the teacher
-drives, the rods sit on their targets and the labels are small. While the network drives they sit 10.5 mm (hips) and
-4.9 mm (knees) away at the median (735 traced robots, mostly the corner rows), so most labels should be full power one
-way or the other.
+**What the label asks for while the network drives** (checked afterwards on the scored run's trace, 735 lifted robots,
+mostly the corner rows; motor numbers are the bands' centres):
+- **It is nearly always full power.** In the hold a hip's label is at its cap 86 % of the time and a knee's 89 %. At 35/s
+  a hip gets there at 3.6 mm of rod error and a knee at 1.1 mm.
+- **It asks for about six times the height the body is off.** At the hold's end the body is 8 mm off at the median and
+  the label's height term asks for 51 mm. The teacher's height correction is a running sum, and it keeps adding up while
+  the network drives. It seldom points the wrong way: 4 % of the samples with the body over 5 mm off. So the label says
+  which way, and hardly how far.
+- **Sensor error isn't what hides the direction.** Against the true target, the readings put a hip rod on the wrong side
+  in 7 % of the samples and a knee rod in 0.3 %. What the network can't read is the target itself: the floor under each
+  foot and the body's height.
 
-**The teacher's height correction isn't the main cause in the scored runs.** In training it does wind up: at round 20 its
-median at the last powered tick is 30 mm, and 239 of 960 robots touched the +150 mm clamp at some time (429 in round 18's
-45 s hold). A wound-up correction makes the labels stronger. But in the scored run, rebuilt from the trace, it sits at a
-clamp for 13 of 735 robots at the hold's end, and for 16 it is over 50 mm and points away from the commanded height.
-(`check.json`'s `teacher_i_h_mm` can't show this: it is read after about 10 s more at duty 0, and any height miss winds it
-up there.)
+**It memorises its robots.** Scoring every stored row as each round's held-out robots were scored would give a training
+loss of 0.66 in the hold at round 20; it is 0.25.
+
+**What an offline fit says** (`scripts/label_fit.py`, `results/label_fit.json`; the memory test's four teacher-driven
+recordings, the same network, 480 robots it never saw, one seed a fit):
+- **More robots help:** 360, 720, 1,440 and 2,880 robots give the right direction on 90, 92, 94 and 95 % of the rods over
+  2 mm off, with the 35/s label.
+- **A graded label doesn't improve the direction, only the amount.** The 35/s duty, a 10/s duty and the plain error in mm
+  all give 95-96 %. Their correlation with the error in mm is 0.81, 0.83 and 0.91.
+- **It can't show how a network drives.** The errors in it are large and wander; the ones left when the network drives are
+  those it couldn't see.
+
+**Not shown:** that a label without the running sum, or a gentler one, would lift the height count.
 
 **Longer holds are worse.** In round 18 (45 s) 592 of 960 robots end within 1 in and 125 have an unloaded leg; in round 19
 (5-15 s) 726 and 33.
@@ -347,7 +359,8 @@ known, and the hunting grew over the same rounds.
 
 ### Not verified
 
-- **Why the height misses.** The explanation above fits the logs; no run tested it.
+- **Why the height misses.** The label's faults above are measured; no run tested what fixing them does.
+- **The trace's label numbers** come from scripts that aren't in the repo.
 - **Seeds 4242-4244** weren't scored with the network.
 - **Rows through the full buffer after its fix** were checked with made-up rows, not by replaying a round.
 - **The stopping rule** (two scores in a row below the position-holding controller after one above) never triggered.
@@ -365,5 +378,5 @@ known, and the hunting grew over the same rounds.
 
 ### Backing data
 
-`results/offline_fit.json` (every fit's curve), `results/pilot.json` (the scores, the references and the trace's numbers)
+`results/offline_fit.json` (every fit's curve), `results/label_fit.json`, `results/pilot.json` (the scores, the references and the trace's numbers)
 and `results/pilot_train_log.jsonl` (a line a round). The checkpoints, `check.json` and `trace.npz` aren't in the repo.
