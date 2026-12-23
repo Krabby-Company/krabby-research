@@ -139,7 +139,15 @@ Under `output_dir`, each **segment** is a standard **rosbag2 v9** directory with
 
 **Rotation:** when the current segment’s on-disk size reaches `rotation_max_bytes` **or** its age reaches `rotation_max_minutes`, the writer closes that directory and opens a new one (sequence increments).
 
-**Disk cap:** `min_free_fraction` is the share of filesystem **total** capacity that must remain free. The max allowed bag bytes is `filesystem_free + bag_bytes_in_output_dir - (min_free_fraction × total)` — existing bags count as reclaimable space. When summed bag size exceeds that limit, **oldest** bags are deleted first. Quota is checked when opening each segment (startup and rotation). Mount `output_dir` on a volume sized for the retention you want.
+**Disk cap:** `min_free_fraction` is the share of filesystem **total** capacity that must remain free. The max allowed bag bytes is `filesystem_free + bag_bytes_in_output_dir - (min_free_fraction × total)` — existing bags count as reclaimable space. When summed bag size exceeds that limit, **oldest** bags are deleted first. Quota is checked when opening each segment (startup and rotation). Mount `output_dir` on a volume sized for the retention you want. With `delete_oldest_when_full: false`, nothing is deleted: when less than `min_free_fraction` of the disk is free, the recording ends instead.
+
+**Record on demand:** with `record_only_with_flag: true`, a bag is open only while a file named `RECORD` exists in `output_dir`. Removing it closes the bag, which is what makes it readable, so remove it before power goes off. After a full disk or a failed write, recording stays off until `RECORD` is removed and, at least a second later, made again.
+
+**Frame times:** an image's `header.stamp` is the camera's own frame time where the camera gives one, on the wall clock: for the ZED, when the picture reached the computer's memory (the SDK's image time, two or three frames after it was taken); for a SEN0581, when the frame had arrived (up to 50 ms late). It stays put while a stuck camera repeats its last frame, and is 0 when there was no frame and the image is zero-filled. In simulation it is the observation's time. The bag's own row time is always the observation's.
+
+**Stands:** `config/stand.yaml` records all four cameras uncompressed with both settings on (about 12 MB a second).
+
+**A collector that can't start** (bad YAML, missing library) is logged as an error, and the Jetson HAL runs on without it.
 
 **Effective sample rate:** per-catalog `images_hz_for(id)` and `rates.joints_imu_hz` cap how often the collector samples; together with HAL’s **latest-only** subscriber behavior and the publisher’s own rate, the bag may contain fewer messages than a naive “Hz × duration” estimate. Default segment length is **5 minutes** (250 MiB size cap still applies).
 

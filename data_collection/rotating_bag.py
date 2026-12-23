@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import logging
 import shutil
 import time
@@ -85,6 +86,7 @@ class RotatingMcapWriter:
         rotation_max_minutes: float,
         min_free_fraction: float,
         topic_msgtypes: list[tuple[str, str]],
+        delete_oldest_when_full: bool = True,
     ) -> None:
         if Writer is None or get_typestore is None:
             raise ImportError(
@@ -96,6 +98,7 @@ class RotatingMcapWriter:
         self._rotation_max_minutes = float(rotation_max_minutes)
         self._min_free_fraction = float(min_free_fraction)
         self._topic_msgtypes = list(topic_msgtypes)
+        self._delete_oldest_when_full = bool(delete_oldest_when_full)
         self._typestore = get_typestore(Stores.LATEST)
         self._writer: Optional[Writer] = None
         self._connections: dict[tuple[str, str], Connection] = {}
@@ -127,6 +130,19 @@ class RotatingMcapWriter:
         )
         return max_bytes
 
+    def _make_room(self) -> None:
+        """Delete the oldest bags to respect the quota, or raise ``OSError`` if none may be deleted."""
+        if self._delete_oldest_when_full:
+            enforce_disk_quota(self._output_dir, self._max_collector_bytes())
+            return
+        usage = shutil.disk_usage(self._output_dir)
+        if usage.free < self._min_free_fraction * usage.total:
+            raise OSError(
+                errno.ENOSPC,
+                f"less than {self._min_free_fraction:.0%} of the disk is free; no bags deleted",
+                str(self._output_dir),
+            )
+
     def _current_segment_bytes(self) -> int:
         if self._writer is None:
             return 0
@@ -140,14 +156,15 @@ class RotatingMcapWriter:
         if self._writer is not None:
             self._close_segment()
         self._output_dir.mkdir(parents=True, exist_ok=True)
-        enforce_disk_quota(self._output_dir, self._max_collector_bytes())
+        self._make_room()
         seg_name = f"krabby_{self._seq:06d}_{time.strftime('%Y%m%d_%H%M%S')}"
         self._seq += 1
         path = self._output_dir / seg_name
         if path.exists():
             raise FileExistsError(path)
-        self._writer = Writer(path, version=9, storage_plugin=StoragePlugin.MCAP)
-        self._writer.open()
+        writer = Writer(path, version=9, storage_plugin=StoragePlugin.MCAP)
+        writer.open()
+        self._writer = writer
         self._connections.clear()
         for topic, msgtype in self._topic_msgtypes:
             conn = self._writer.add_connection(topic, msgtype, typestore=self._typestore)
@@ -204,7 +221,7 @@ class RotatingMcapWriter:
         if too_big or too_old:
             logger.info("Rotating bag (too_big=%s too_old=%s)", too_big, too_old)
             self._close_segment()
-            enforce_disk_quota(self._output_dir, self._max_collector_bytes())
+            self._make_room()
             self._open_segment()
 
     def close(self) -> None:

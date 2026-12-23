@@ -21,6 +21,9 @@ class RgbDepthCamera(Protocol):
     - get_camera_frames(): one capture returning (rgb, depth) in standard formats
     - is_ready(): whether the camera is initialized and can capture
     - close(): release resources
+
+    A camera that knows when its frames arrived also has ``last_frame_time_ns``, the
+    wall-clock time of the frame the last get_camera_frames() returned.
     """
 
     def get_camera_frames(self) -> tuple[Optional[np.ndarray], Optional[np.ndarray]]:

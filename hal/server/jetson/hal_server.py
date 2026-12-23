@@ -794,6 +794,7 @@ class JetsonHalServer(HalServerBase):
                     if scan_c is not None
                     else None
                 ),
+                frame_time_ns=0 if placeholder else getattr(cam, "last_frame_time_ns", None),
             )
 
         camera_rgb: Optional[np.ndarray] = None

@@ -44,10 +44,14 @@ class SensorObservation:
     perception that is **not** the primary locomotion policy scan.
     ``scan_features`` is only filled when HAL maps this row into the policy scan slots
     (primary or ``policy_scan_slot="side"``); do not assume every row has scan features.
+    ``frame_time_ns`` is when this camera's own frame arrived (wall clock). It
+    stays put while a stuck camera repeats its last frame. 0 means the channels are zero-filled
+    because there was no frame; ``None`` means the camera doesn't say (simulation).
     """
 
     channels: dict[str, np.ndarray]
     scan_features: Optional[np.ndarray] = None  # 1D float32 when HAL computed a policy scan slice
+    frame_time_ns: Optional[int] = None
 
 
 # Backward-compatible alias during migration; prefer ``SensorObservation``.
@@ -331,6 +335,7 @@ class HardwareObservations:
                         if o.scan_features is not None
                         else None
                     ),
+                    "frame_time_ns": o.frame_time_ns,
                 }
             metadata["rgbd_by_catalog_id"] = {"order": order, "entries": entries}
         else:
@@ -593,7 +598,9 @@ class HardwareObservations:
                     offset += n
                     scan_part = scan_part.astype(np.float32).reshape(-1)
                 out_rgbd[cid] = SensorObservation(
-                    channels=channels, scan_features=scan_part
+                    channels=channels,
+                    scan_features=scan_part,
+                    frame_time_ns=em.get("frame_time_ns"),
                 )
             rgbd_by_catalog_id = out_rgbd
 

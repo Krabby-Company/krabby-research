@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from hal.client.config import HalServerConfig
+from hal.client.data_structures.hardware import HardwareObservations
 from hal.server.jetson import JetsonHalServer
 from hal.server.jetson.zed_camera import ZedCamera
 from hal.server.jetson.zed_imu import ZedImuSample
@@ -244,3 +245,25 @@ def test_depth_only_catalog_emits_depth_channel_without_rgb(jetson_server):
     assert set(tof_obs.channels) == {"depth"}
     assert tof_obs.channels["depth"].shape == (100, 100)
     np.testing.assert_allclose(tof_obs.channels["depth"], depth)
+
+
+def test_each_camera_keeps_its_own_frame_time_and_a_missing_frame_shows_zero(jetson_server):
+    depth = np.ones((100, 100), dtype=np.float32)
+    live = MagicMock(last_frame_time_ns=222, **{"get_camera_frames.return_value": (None, depth)})
+    stuck = MagicMock(last_frame_time_ns=111, **{"get_camera_frames.return_value": (None, depth)})
+    lost = MagicMock(last_frame_time_ns=111, **{"get_camera_frames.return_value": (None, None)})
+    jetson_server._hal_rgbd_cameras.update(
+        {"belly_left_tof": live, "belly_right_tof": stuck, "rear_tof": lost}
+    )
+    jetson_server.initialize()
+    jetson_server._build_state_vector = lambda: _state_12dof()
+
+    with patch.object(HalServerBase, "set_observation") as pub:
+        jetson_server.set_observation()
+        live.last_frame_time_ns = 333
+        jetson_server.set_observation()
+
+    seen = [HardwareObservations.from_bytes(c.args[0].to_bytes()).rgbd_by_catalog_id for c in pub.call_args_list]
+    times = [{cid: o.frame_time_ns for cid, o in obs.items()} for obs in seen]
+    assert times[0] == {"belly_left_tof": 222, "belly_right_tof": 111, "rear_tof": 0}
+    assert times[1] == {"belly_left_tof": 333, "belly_right_tof": 111, "rear_tof": 0}

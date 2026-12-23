@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 from typing import Optional
@@ -32,6 +33,9 @@ from hal.server.rgbd_recording_catalog import (
 _STATE_TOPICS = frozenset(
     {JOINTS_STATE_TOPIC, JOINTS_COMMAND_TOPIC, IMU_TOPIC, BASE_TWIST_TOPIC}
 )
+
+RECORD_FLAG_NAME = "RECORD"
+_FLAG_POLL_S = 0.2
 
 logger = logging.getLogger(__name__)
 
@@ -90,11 +94,14 @@ class HalDataCollector:
                 rotation_max_minutes=cfg.rotation_max_minutes,
                 min_free_fraction=cfg.min_free_fraction,
                 topic_msgtypes=self._topic_specs,
+                delete_oldest_when_full=cfg.delete_oldest_when_full,
             )
         except (ImportError, RuntimeError) as e:
             logger.warning("Recording disabled (rosbags / writer unavailable): %s", e)
 
     def initialize(self) -> None:
+        if self._cfg.record_only_with_flag:  # RECORD is made in this folder
+            self._cfg.output_dir.mkdir(parents=True, exist_ok=True)
         self._client.initialize()
         logger.info(
             "HalDataCollector initialized (observation=%s camera_encode=%s)",
@@ -117,7 +124,12 @@ class HalDataCollector:
         self._client.close()
 
     def run(self, stop_event: threading.Event) -> None:
-        """Blocking loop until ``stop_event`` is set."""
+        """Blocking loop until ``stop_event`` is set.
+
+        With ``record_only_with_flag``, a bag is open only while ``output_dir/RECORD`` exists.
+        A failed write or a full disk ends that recording; the next starts when the file is
+        removed and made again.
+        """
         if self._bag is None:
             logger.error("HalDataCollector.run: no bag writer; exiting thread")
             return
@@ -131,7 +143,16 @@ class HalDataCollector:
         period_state = 1.0 / max(rates.joints_imu_hz, 1e-6)
         next_state = 0.0
         last_obs_ts: Optional[int] = None
+        flag = self._cfg.output_dir / RECORD_FLAG_NAME if self._cfg.record_only_with_flag else None
+        failed = False
         while not stop_event.is_set():
+            if flag is not None:
+                present = os.path.exists(flag)  # False, not an error, if the folder can't be read
+                if failed or not present:
+                    self._bag.close()
+                    failed = failed and present
+                    stop_event.wait(timeout=_FLAG_POLL_S)
+                    continue
             now = time.monotonic()
             # Sleep until the soonest due image or state sample.
             due_times = [next_state]
@@ -210,9 +231,11 @@ class HalDataCollector:
                     if st_rows:
                         self._bag.write_messages(st_rows, obs.timestamp_ns)
                     next_state = now + period_state
-            except OSError:
-                logger.error("HalDataCollector stopping due to write failure")
-                break
+            except OSError as e:
+                logger.error("HalDataCollector stopping due to write failure: %s", e)
+                if flag is None:
+                    break
+                failed = True
 
 
 def start_collector_thread(
