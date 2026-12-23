@@ -6,11 +6,12 @@ question: Can a network that reads only what the Orin can read, and sends duty t
 verdict: 'In progress. PR 1 made the table rise ready for a network (one loop for the teacher, the scoring and the
   training; a 40 s memory in the stand input). The teacher stays at 35/s: 20/s and 10/s hunt less on the delayed rods,
   but each fails the gain test''s second part. PR 2 built the
-  trainer. Its 20-round pilot missed its rule on height: 199 of 256 robots within 1 in, where more than 202 were needed,
-  with 1 fall and 6 unloaded legs. The full run is not started (RECORD.md).'
+  trainer. Its first 20-round pilot missed its rule on height (199 of 256 robots within 1 in, more than 202 needed).
+  Repeated on a fixed label it met it: 215, no falls, 3 unloaded legs; the bar needs 231,
+  and the duties still reverse 82 times a second. The full run is not started (RECORD.md).'
 plant: A15+B_hw1124_sla08
 aliases: []
 records: [RECORD.md]
 head:
-  none: "no checkpoint kept: the pilot missed its rule"
+  none: "no checkpoint kept: only pilots so far"
 paths_note: false

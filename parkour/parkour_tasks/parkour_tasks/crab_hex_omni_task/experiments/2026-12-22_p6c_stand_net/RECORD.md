@@ -210,9 +210,10 @@ and `trace.npz` aren't in the repo.
 
 Branch `p6c-stand-trainer` from main @ `0c1d24f4`.
 
-**The pilot missed its rule, by the height count.** After 20 rounds the network lifts 199 of 256 robots to within 1 in,
+**The first pilot missed its rule, by the height count; the repeat on a fixed label met it** (215 of 256, 0 falls, 3 unloaded
+legs), and still hunts. In the first, after 20 rounds the network lifts 199 of 256 robots to within 1 in,
 where the rule asks for more than 202. It passes the other two easily: 1 fall (fewer than 19) and 6 unloaded legs (fewer
-than 42). So the full run hasn't been started, and nothing was tuned or rerun after the score.
+than 42). Nothing was tuned or rerun until Nick chose to fix the label and repeat it. The full run hasn't been started.
 
 ### What was built
 
@@ -365,6 +366,29 @@ trace the drop is smaller: 55 % of the hip labels and 71 % of the knees' at 4 s,
 
 **Nick's call (12-23): repeat the pilot at 4 s despite the narrow miss.** Same rounds, seeds, learning settings and rule.
 
+### The repeat pilot: it meets the rule, and still hunts
+
+The same 20 rounds, seeds, learning settings and rule, at `5cf38929`, on the label above at 4 s (`results/pilot_repeat.json`,
+`results/pilot_repeat_train_log.jsonl`). Counts as in the first pilot's table, seed 4245.
+
+| | lifted and within 1 in | never lifted | falls | unloaded leg | reversals a second, mean (median) |
+|---|---|---|---|---|---|
+| round 10 (first pilot) | 207 (181) | 7 (6) | 2 (2) | 3 (10) | 71.8 (85.9) |
+| **round 20 (first pilot)** | **215** (199) | 4 (3) | **0** (1) | **3** (6) | **82.0**, median 77.5 (102.3, 106.0) |
+| the rule for round 20 | more than 202: met | | fewer than 19: met | fewer than 42: met | above 51: ask Nick before the full run |
+
+- **It isn't at Nick's bar yet:** 215 is 84 %, and the bar asks for at least 231 (90 %) on seeds 4242-4244.
+- **Against the first pilot,** 34 of the 256 robots came within 1 in and 18 fell out. One training run each, so part of the
+  difference can be chance.
+- **It stops low.** 30 of the 252 that lifted end over 1 in low and 7 over 1 in high; the mean is 0.20 in low. The label's own
+  teacher stops 0.24 in low on the true rods. Moving every robot up by the median miss (0.13 in) would put 222 within 1 in.
+- **The hunting grew with training again:** 43 reversals a second in round 7's robots, 101 in round 20's (62 and 122 in the
+  first pilot).
+- **Longer holds hurt less.** In round 18 (45 s) 757 of 960 end within 1 in with 40 unloaded; the first pilot had 592 and 125.
+- **The labels are less often at full power:** hips 41 % and knees 65 % of the hold in round 20, every robot counted. The first
+  pilot didn't log this.
+- **Held-out loss in the hold** is 0.54 at round 20 against 0.20 in training. It has been flat since round 7.
+
 ### Checks
 
 - **Nothing old moved.** The teacher on seed 4242 (`--slop --repeats 4`): all 960 rows equal PR 1's, entry by entry. Again with the label's fix in the code and off.
@@ -388,7 +412,8 @@ trace the drop is smaller: 55 % of the hip labels and 71 % of the knees' at 4 s,
 
 ### Not verified
 
-- **Why the height misses.** The label's faults above are measured; no run tested what fixing them does.
+- **Why it hunts.** The new label asks for full power less often, and the hunting is down by a fifth, not gone.
+- **How much of the repeat's gain is the label.** Each label has one training run.
 - **The trace's label numbers** come from scripts that aren't in the repo.
 - **Seeds 4242-4244** weren't scored with the network.
 - **Rows through the full buffer after its fix** were checked with made-up rows, not by replaying a round.
@@ -408,4 +433,4 @@ trace the drop is smaller: 55 % of the hip labels and 71 % of the knees' at 4 s,
 ### Backing data
 
 `results/offline_fit.json` (every fit's curve), `results/label_fit.json`, `results/pilot.json` (the scores, the references and the trace's numbers)
-and `results/pilot_train_log.jsonl` (a line a round). The checkpoints, `check.json` and `trace.npz` aren't in the repo.
+and `results/pilot_train_log.jsonl` (a line a round); the same two for the repeat, `results/pilot_repeat*`; `results/label_checks.json`. The checkpoints, `check.json` and `trace.npz` aren't in the repo.
