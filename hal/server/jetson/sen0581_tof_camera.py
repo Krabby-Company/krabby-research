@@ -3,8 +3,11 @@
 The module enumerates as FT2232 dual UART (``0403:6010``). Use the ``if00``
 serial port only. AT commands configure ISP / binning / units / display mux;
 depth frames are ``00 FF`` packets with a 16-byte meta header and a 100×100
-uint8 depth payload (``UNIT=1`` → millimeters). Invalid / out-of-range samples
-use ``0xFF`` and are mapped to ``0.0`` m.
+uint8 depth payload. ``UNIT=0`` (the module's default) sends ``5.1 * sqrt(mm)``, so
+one byte reaches about 2.5 m, in steps of about 10 mm at 0.6 m and 19 mm at 2.4 m.
+(``UNIT=1`` sends plain millimeters and stops at 254 mm, closer than anything these
+cameras look at.) Invalid / out-of-range samples use ``0xFF`` and are mapped to
+``0.0`` m.
 """
 
 from __future__ import annotations
@@ -31,6 +34,7 @@ SEN0581_META_BYTES = 16
 SEN0581_REM_LEN = SEN0581_META_BYTES + SEN0581_PIXELS  # 10016
 SEN0581_FRAME_BYTES = 2 + 2 + SEN0581_REM_LEN  # 10020
 SEN0581_INVALID_DEPTH_U8 = 255
+SEN0581_UNIT0_SCALE = 5.1  # UNIT=0: byte = 5.1 * sqrt(millimeters)
 SEN0581_DEFAULT_BAUD = 115200
 SEN0581_READY_TIMEOUT_S = 3.0
 SEN0581_REOPEN_BACKOFF_S = 0.5
@@ -39,16 +43,16 @@ SEN0581_READ_CHUNK = 16384
 _AT_SETUP = (
     b"AT+ISP=1\r",
     b"AT+BINN=1\r",
-    b"AT+UNIT=1\r",
+    b"AT+UNIT=0\r",  # must match sen0581_depth_u8_to_meters; the reply isn't checked
     b"AT+FPS=19\r",
     b"AT+DISP=3\r",  # LCD + USB stream
 )
 
 
 def sen0581_depth_u8_to_meters(depth_u8: np.ndarray) -> np.ndarray:
-    """Convert UNIT=1 uint8 depth (mm) to float32 meters; ``0xFF`` → ``0.0``."""
+    """Convert UNIT=0 uint8 depth (``5.1 * sqrt(mm)``) to float32 meters; ``0xFF`` → ``0.0``."""
     raw = np.asarray(depth_u8, dtype=np.uint8)
-    out = raw.astype(np.float32) * 0.001
+    out = (raw.astype(np.float32) / SEN0581_UNIT0_SCALE) ** 2 * 0.001
     out[raw == SEN0581_INVALID_DEPTH_U8] = 0.0
     return out
 
@@ -124,6 +128,10 @@ class Sen0581TofCamera:
     ``get_camera_frames`` returns ``(None, depth)`` with depth ``(100, 100)`` float32
     meters from the latest parsed frame. Serial faults close and reopen with backoff
     rather than raising into the HAL grab loop.
+
+    ``last_frame_time_ns`` is the wall-clock time at which the frame returned by the last
+    ``get_camera_frames`` had fully arrived (up to one read timeout, 50 ms, late). It stays
+    put while the camera sends nothing new; 0 means no frame yet.
     """
 
     def __init__(
@@ -157,6 +165,8 @@ class Sen0581TofCamera:
         self._lock = threading.Lock()
         self._latest_depth: Optional[np.ndarray] = None
         self._latest_mono_s = 0.0
+        self._latest_time_ns = 0
+        self.last_frame_time_ns = 0
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._ser = None
@@ -248,6 +258,7 @@ class Sen0581TofCamera:
                 with self._lock:
                     self._latest_depth = depth
                     self._latest_mono_s = time.monotonic()
+                    self._latest_time_ns = time.time_ns()
             except Exception as e:
                 logger.warning("SEN0581 read error (%s): %s; reopening", self._device, e)
                 self._close_serial()
@@ -261,6 +272,7 @@ class Sen0581TofCamera:
             if self._latest_depth is None:
                 return None, None
             depth = np.ascontiguousarray(self._latest_depth, dtype=np.float32)
+            self.last_frame_time_ns = self._latest_time_ns
         return None, depth
 
     def has_recent_frame(self) -> bool:

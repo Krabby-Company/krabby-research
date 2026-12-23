@@ -2,16 +2,23 @@
 
 from __future__ import annotations
 
+import re
+import struct
+import sys
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
+from hal.server.jetson.sen0581_read import read_frames, summarize
 from hal.server.jetson.sen0581_tof_camera import (
     SEN0581_FRAME_BYTES,
     SEN0581_HEIGHT,
     SEN0581_WIDTH,
     Sen0581FrameParser,
+    Sen0581TofCamera,
     parse_sen0581_frame,
     sen0581_depth_u8_to_meters,
 )
@@ -30,20 +37,18 @@ def test_fixture_frame_shape_dtype_meters(frame0: bytes) -> None:
     assert depth.shape == (SEN0581_HEIGHT, SEN0581_WIDTH)
     assert depth.dtype == np.float32
     assert float(np.nanmin(depth)) >= 0.0
-    # UNIT=1: non-invalid samples are v/1000 meters and stay under the 1.5 m band.
-    valid = depth[depth > 0.0]
-    assert valid.size > 0
-    assert float(valid.max()) <= 0.255  # uint8 mm / 1000, excluding 0xFF→0
+    assert np.any(depth > 0.0)
+    assert float(depth.max()) < 2.5  # the farthest a UNIT=0 byte can say
 
 
 def test_invalid_u8_maps_to_zero() -> None:
-    raw = np.array([[10, 255], [0, 100]], dtype=np.uint8)
+    raw = np.array([[51, 255], [0, 102]], dtype=np.uint8)
     meters = sen0581_depth_u8_to_meters(raw)
     assert meters.dtype == np.float32
-    assert meters[0, 0] == pytest.approx(0.01)
+    assert meters[0, 0] == pytest.approx(0.1)
     assert meters[0, 1] == 0.0
     assert meters[1, 0] == 0.0
-    assert meters[1, 1] == pytest.approx(0.1)
+    assert meters[1, 1] == pytest.approx(0.4)
 
 
 def test_parser_three_frames_blob() -> None:
@@ -80,3 +85,69 @@ def test_parser_resyncs_mid_stream() -> None:
 def test_parse_rejects_bad_header() -> None:
     with pytest.raises(ValueError, match="header"):
         parse_sen0581_frame(b"\x00\x00" + bytes(SEN0581_FRAME_BYTES - 2))
+
+
+class _FakeSensor:
+    """Serial port of a sensor that encodes ``mm`` in whichever unit it was last told to use."""
+
+    def __init__(self, mm: np.ndarray) -> None:
+        self.mm = mm
+        self.unit = 0
+        self.frames_left = 0
+
+    def write(self, data: bytes) -> None:
+        if (m := re.fullmatch(rb"AT\+UNIT=(\d+)\r", data)) is not None:
+            self.unit = int(m[1])
+
+    def read(self, _size: int) -> bytes:
+        if self.frames_left == 0:
+            time.sleep(0.005)
+            return b""
+        self.frames_left -= 1
+        level = self.mm / self.unit if self.unit else 5.1 * np.sqrt(self.mm)
+        pixels = np.where(self.mm > 0, np.clip(level, 0, 255), 255).astype(np.uint8)
+        head = b"\x00\xff" + struct.pack("<H", 16 + pixels.size) + bytes(16)
+        return head + pixels.tobytes()
+
+    def reset_input_buffer(self) -> None: ...
+
+    def close(self) -> None: ...
+
+
+def test_distances_survive_the_driver_and_a_silent_sensor_keeps_its_frame_time(monkeypatch) -> None:
+    mm = np.linspace(150.0, 2400.0, SEN0581_HEIGHT * SEN0581_WIDTH).reshape(SEN0581_HEIGHT, SEN0581_WIDTH)
+    mm[0, 0] = 0.0  # no reading
+    sensor = _FakeSensor(mm)
+    monkeypatch.setitem(sys.modules, "serial", SimpleNamespace(Serial=lambda *a, **k: sensor))
+    camera = Sen0581TofCamera((SEN0581_WIDTH, SEN0581_HEIGHT), "", 19, sen0581_device="fake", ready_timeout_s=0.0)
+    try:
+        assert camera.get_camera_frames() == (None, None)
+        assert camera.last_frame_time_ns == 0
+        before = time.time_ns()
+        sensor.frames_left = 1
+        depth, times = read_frames(camera, 0.2)
+        assert len(times) == 1  # the sensor went silent: one frame, not one per poll
+        assert before <= times[0] <= time.time_ns()
+        camera.get_camera_frames()
+        assert camera.last_frame_time_ns == times[0]
+    finally:
+        camera.close()
+    assert depth[0, 0, 0] == 0.0
+    # One step of the sensor's own scale: 5 mm at 0.15 m, 19 mm at 2.4 m.
+    step_m = (2.0 * 5.1 * np.sqrt(mm) + 1.0) / 5.1**2 * 0.001
+    seen = mm > 0
+    assert np.all(np.abs(depth[0] - mm * 0.001)[seen] <= step_m[seen] + 1e-6)
+
+
+def test_summary_of_a_wall() -> None:
+    depth = np.full((3, SEN0581_HEIGHT, SEN0581_WIDTH), 0.6, dtype=np.float32)
+    for rows in (slice(0, 10), slice(-10, None)):
+        for cols in (slice(0, 10), slice(-10, None)):
+            depth[:, rows, cols] = 0.8
+    depth[:, 20:40, :] = 0.0  # a fifth of the picture has no reading
+    s = summarize(depth, np.array([0, 50_000_000, 200_000_000]))
+    assert s["middle_m"] == pytest.approx(0.6)
+    assert s["corners_m"] == pytest.approx(0.8)
+    assert s["reading_share"] == pytest.approx(0.8)
+    assert s["frames_per_s"] == pytest.approx(10.0)
+    assert s["longest_gap_s"] == pytest.approx(0.15)
