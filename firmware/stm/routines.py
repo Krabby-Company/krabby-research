@@ -44,7 +44,8 @@ homed this boot (else None), ``ctx.set_knee_home(leg, count)`` keeps a new one a
 (``bus_owner``'s docstring says when), so read it when it's needed rather than keeping a copy.
 
 P2 ships zero-hold: it sends zero duty, proves the stops, and is the template for P3's and P4's
-routines. P3a adds ``commission`` (A6) and ``stroke`` (A7's strokes and A8's seek search), below.
+routines. P3a adds ``commission`` (A6) and ``stroke`` (A7's strokes and A8's seek search), and P3b
+``home`` (a knee's curl end, and the board's travel limits from it), below.
 A routine may raise ``RoutineLatch`` from ``tick`` to end itself latched (a stroke's distance
 limit).
 """
@@ -55,6 +56,7 @@ import math
 from typing import Any, ClassVar, Iterable, Iterator, Mapping, Protocol, Sequence
 
 from firmware.stm import calibration_file as calfile
+from firmware.stm import control_msgs as msgs
 from firmware.stm import ids
 
 Grid = Sequence[Sequence[float]]
@@ -740,7 +742,10 @@ class Stroke(Routine):
         self.tol = STILL_COUNTS[self.feedback]
         if self.span is None:
             self.span = type_span_counts(ctx.calibration, self.type)
-        self._program = self._stroke() if self.mode == "stroke" else self._seek()
+        self._program = self._start()
+
+    def _start(self) -> Iterator[Grid]:
+        return self._stroke() if self.mode == "stroke" else self._seek()
 
     def tick(self, now: float, elapsed: float, state: dict[str, Any]) -> Grid | None:
         self._now, self._state = now, state
@@ -755,10 +760,13 @@ class Stroke(Routine):
 
     # -- helpers --
 
-    def _joint_reading(self) -> dict[str, Any]:
-        board = next((b for b in self._state.get("boards", []) if b.get("leg_id") == self.leg), {})
-        joints = board.get("joints") or []
-        return joints[self.joint - 1] if len(joints) >= self.joint else {}
+    def _board(self) -> dict[str, Any]:
+        return next((b for b in self._state.get("boards", []) if b.get("leg_id") == self.leg), {})
+
+    def _joint_reading(self, joint: int | None = None) -> dict[str, Any]:
+        joint = self.joint if joint is None else joint
+        joints = self._board().get("joints") or []
+        return joints[joint - 1] if len(joints) >= joint else {}
 
     def _count(self) -> int:
         value = self._joint_reading().get(self.feedback)
@@ -810,18 +818,22 @@ class Stroke(Routine):
 
     def _put_back(self) -> Iterator[Grid]:
         """SET the joint's VREF back to the saved one (decision 4). Not a LOAD: that would replace
-        the whole board's config, and with it a homed knee's travel limits."""
+        the whole board's config, and with it a homed knee's travel limits. True if the board took
+        it; else the result's reason says so."""
         reply = yield from self._ask(_SET, self.joint, _field("current_vref_mv"), self.saved_vref_mv)
         self._result["put_back"] = reply.result_name
-        if not reply.ok or reply.value != self.saved_vref_mv:
-            self._result["reason"] = (
-                f"{self._result.get('reason')}; SET to put the VREF back to {self.saved_vref_mv} mV: "
-                f"{reply.result_name} (the board has {reply.value})"
-            )
+        if reply.ok and reply.value == self.saved_vref_mv:
+            return True
+        self._result["reason"] = (
+            f"{self._result.get('reason')}; SET to put the VREF back to {self.saved_vref_mv} mV: "
+            f"{reply.result_name} (the board has {reply.value})"
+        )
+        return False
 
-    def _leg(self, sign: int, threshold: float, target: int | None = None) -> Iterator[Grid]:
+    def _leg(self, sign: int, threshold: float, target: int | None = None, to_stop: bool = False) -> Iterator[Grid]:
         """Drive one way until an end, a not-an-end at the dwell limit, or *target*; the leg's
-        summary. Raises ``RoutineLatch`` past the distance limit."""
+        summary. Raises ``RoutineLatch`` past the distance limit. *to_stop*: a + leg whose end can be
+        anywhere (a knee's curl, to the leg's own stop), so a + stall is judged as a - leg's is."""
         t0 = self._now
         start = self._count()
         samples: list[tuple[float, int, float]] = []
@@ -841,7 +853,7 @@ class Stroke(Routine):
                     f"distance limit: joint {self.key} went {moved} counts {'+' if sign > 0 else '-'}, past "
                     f"{DISTANCE_LIMIT:.0%} of its expected {self.span}"
                 )
-            if target is not None and count >= target:
+            if target is not None and (count - target) * sign >= 0:
                 outcome = "to count"
                 break
             if abs(count - anchor_count) > self.tol:
@@ -858,12 +870,12 @@ class Stroke(Routine):
                     # Never left its start. On the - leg that may be the joint already at its -
                     # end (at once at a switch's current, after the dwell at a stop's): a
                     # provisional end, which the stroke accepts only if the + leg then moves. A
-                    # + leg starts at the - end, so there it is "did not move".
-                    if sign < 0 and (end_class == "switch" or still >= DWELL_S):
+                    # + leg starts at the - end, so there it is "did not move", but for *to_stop*.
+                    if (sign < 0 or to_stop) and (end_class == "switch" or still >= DWELL_S):
                         outcome, at_start = "end", True
                     elif still >= DWELL_S:
                         outcome = "did not move"
-                elif sign > 0 and self.span is not None and moved < STUCK_FRACTION * self.span:
+                elif sign > 0 and not to_stop and self.span is not None and moved < STUCK_FRACTION * self.span:
                     if still >= DWELL_S:
                         outcome = "stuck"
                 else:
@@ -1043,6 +1055,284 @@ class Stroke(Routine):
         return None
 
 
+# --- a knee's home (P3b) ---------------------------------------------------------------------
+
+HOME_TYPE = "yh8"  # the knees' actuator, read on its hall count
+HIP_POT_MIN, HIP_POT_MAX = 10, 250  # the hip pots where the knee's whole stroke is clear
+HIP_MOVED_COUNTS = 15  # a hip this far from where it started has moved
+HOME_MOVED_COUNTS = 150  # a curl shorter than this backs off this far and curls again
+HOME_SHORT_COUNTS = 80  # a curl over this short of an earlier one met something
+LIMIT_INSET_COUNTS = 50  # the board's travel limits sit this far inside each end
+
+
+class _Refused(Exception):
+    """A home's refusal, raised wherever it is found: ``Home._home`` catches it in the same tick, so
+    that tick already sends zero."""
+
+
+class Home(Stroke):
+    """A knee's home (P3b): its raw hall count at the curl end, where + duty curls it (the count
+    rises) against the leg's own stop, which holds the current up; its uncurl end is the actuator's
+    switch. ``leg``; ``stroke`` (default false) also measures the travel between the two ends;
+    ``vref_mv`` (1..1000) makes it a speed run, below. The joint must be commissioned as a YH8,
+    whose recorded seek pair gives the VREF and the duty.
+
+    - **Start.** The hip's pot must read 10..250, and any travel on file must be usable. A refusal
+      here changes nothing (``changed`` false), so a home held stays held. Then the home is dropped,
+      and only then the board's travel limits go off, so any end from here on leaves the knee not
+      homed.
+    - **Curl** at the seek pair to a mechanical end. A switch end is refused: the actuator ran out
+      before the leg's stop, or it isn't driving. A curl that moved under 150 counts backs off 150
+      and curls again, so every home follows real movement.
+    - **With ``stroke``,** uncurl to the switch and curl again: the second curl's end is the home,
+      and the travel, 1479..1638 counts both ways, is this run's.
+    - **Refused as short:** a curl over 80 counts short of the run's curl before it, or of the last
+      home accepted since the board booted. A deeper one is fine. The last home outlives the drop:
+      it is ``ctx.knee_home`` at the start, else the ``last_home`` in the previous routine's result
+      when that was a home of this leg on the same ``reboots`` count, and every result carries it.
+    - **The hip** must stay in range and within 15 counts of its start on every tick that drives,
+      and once more before the home is accepted. The tick that sees otherwise sends zero.
+    - **At the end** the VREF goes back, then with a travel (this run's, else the one on file) the
+      board's limits go on, 50 counts inside each end. With none they stay off (``limits`` null).
+      Setting the home is the last thing it does, so a homed knee with a travel has its limits on.
+    - **A speed run** (``vref_mv``) curls, and strokes if asked, at that VREF. A harder curl ends
+      deeper, so it checks no last home and no travel band, sets no home, reports no travel and
+      leaves the limits off.
+
+    A refusal is the routine's planned end with ``ok`` false. Past the start it sends zero for the
+    settle time, puts the VREF back and leaves the limits off.
+    """
+
+    name = "home"
+    max_limit_s = 300.0
+
+    def __init__(self, args: Mapping[str, Any]) -> None:
+        unknown = set(args) - {"leg", "stroke", "vref_mv"}
+        if unknown:
+            raise ValueError(f"unknown argument(s) {sorted(unknown)}")
+        Routine.__init__(self, args)  # not Stroke's: that checks a stroke's arguments
+        self.leg = _int_arg(args, "leg", ids.LEG_IDS)
+        self.joint = ids.JOINT_K
+        self.key = calfile.joint_key(self.leg, self.joint)
+        self.stroke = args.get("stroke", False)
+        if not isinstance(self.stroke, bool):
+            raise ValueError(f"stroke must be true or false, got {self.stroke!r}")
+        self.speed_only = "vref_mv" in args
+        if self.speed_only:
+            self.vref_mv = _int_arg(args, "vref_mv", range(1, STROKE_VREF_MAX_MV + 1))
+        self.span = msgs.CURL_TRAVEL_MAX  # a leg past 110% of it latches
+        self._result: dict[str, Any] = {
+            "ok": False, "reason": "not run", "joint": self.key, "stroke": self.stroke, "speed_only": self.speed_only,
+            "changed": False, "legs": [], "home": None, "travel": None, "limits": None, "limits_reason": "not turned off",
+        }
+        self._now = 0.0
+        self._state: dict[str, Any] = {}
+        self._hip_start = 0
+
+    def bind(self, ctx: RoutineContext) -> None:
+        super().bind(ctx)
+        if self.type != HOME_TYPE:
+            raise ValueError(f"joint {self.key}'s record has type {self.type!r}: only a {HOME_TYPE} knee is homed")
+        pair = ctx.calibration.doc.get("types", {}).get(HOME_TYPE) or {}
+        vref, duty = pair.get("seek_vref_mv"), pair.get("seek_duty")
+        if isinstance(vref, bool) or not isinstance(vref, int) or not 1 <= vref <= STROKE_VREF_MAX_MV:
+            raise ValueError(f"types[{HOME_TYPE!r}].seek_vref_mv must be an integer 1..{STROKE_VREF_MAX_MV}, got {vref!r}")
+        if isinstance(duty, bool) or not isinstance(duty, (int, float)) or not 0.0 < duty <= 1.0:
+            raise ValueError(f"types[{HOME_TYPE!r}].seek_duty must be a number above 0 and at most 1.0, got {duty!r}")
+        if not self.speed_only:
+            self.vref_mv = vref
+        self.duty = float(duty)
+        previous = ctx.previous or {}
+        before = (previous.get("result") or {}) if previous.get("name") == self.name else {}
+        if (previous.get("args") or {}).get("leg") != self.leg:
+            before = {}
+        # Carried from here, so a run that is stopped before its first tick doesn't lose it.
+        self._result.update(
+            vref_mv=self.vref_mv, duty=self.duty, last_home=before.get("last_home"), reboots=before.get("reboots")
+        )
+
+    def _start(self) -> Iterator[Grid]:
+        return self._home()
+
+    def _grid(self, duty: float) -> Grid:
+        self._check_hip()
+        return super()._grid(duty)
+
+    # The same SETs, each reply checked, as a commissioning's.
+    _set_fields = Commission._set_fields
+
+    # -- the checks (each raises _Refused) --
+
+    def _check_hip(self) -> None:
+        pot = self._joint_reading(ids.JOINT_H).get("pot")
+        hip = calfile.joint_key(self.leg, ids.JOINT_H)
+        if pot is None or not HIP_POT_MIN <= pot <= HIP_POT_MAX:
+            raise _Refused(f"the hip's pot ({hip}) reads {pot}, not {HIP_POT_MIN}..{HIP_POT_MAX}, where the knee's stroke is clear")
+        if abs(pot - self._hip_start) >= HIP_MOVED_COUNTS:
+            raise _Refused(f"the hip ({hip}) moved: its pot reads {pot}, and read {self._hip_start} at the start")
+
+    def _check_last_home(self, end: int) -> None:
+        last = self._result["last_home"]
+        if self.speed_only or last is None or end >= last - HOME_SHORT_COUNTS:
+            return
+        raise _Refused(
+            f"the curl ended at {end}, {last - end} counts short of the last home ({last}): look at what is in the "
+            "leg's way first. If the earlier home was the wrong one, reset the board (or restart the HAL) and run "
+            "home --stroke to start over"
+        )
+
+    def _travel(self, curl: Mapping[str, Any], uncurl: Mapping[str, Any]) -> int | None:
+        """The counts between a curl's end and an uncurl's, inside the band; None on a speed run."""
+        if self.speed_only:
+            return None
+        travel = curl["end"] - uncurl["end"]
+        if not msgs.curl_travel_ok(travel):
+            raise _Refused(
+                f"the travel is {travel} counts ({uncurl['end']} to {curl['end']}), not {msgs.CURL_TRAVEL_MIN}.."
+                f"{msgs.CURL_TRAVEL_MAX}: something is in the way, or this actuator's stroke isn't what was measured"
+            )
+        return travel
+
+    def _recorded_travel(self) -> int | None:
+        """The travel in the knee's calibration record, or None if it has none."""
+        record = self.ctx.calibration.joints[(self.leg, self.joint)].record
+        if "curl_stroke" not in record:
+            return None
+        stroke = record["curl_stroke"]
+        travel = stroke.get("travel") if isinstance(stroke, Mapping) else None
+        if not msgs.curl_travel_ok(travel):
+            raise _Refused(
+                f"joint {self.key}'s curl_stroke in the calibration file has travel {travel!r}, not an integer "
+                f"{msgs.CURL_TRAVEL_MIN}..{msgs.CURL_TRAVEL_MAX}: run home --stroke and record it again"
+            )
+        return travel
+
+    # -- the legs --
+
+    def _drive(self, sign: int, threshold: float, **how: Any) -> Iterator[Grid]:
+        """One leg, kept in the result, then zero for the settle time."""
+        self._result["reason"] = "curling" if sign > 0 else "uncurling"
+        leg = yield from self._leg(sign, threshold, **how)
+        self._result["legs"].append(leg)
+        yield from self._zero_for(SETTLE_S)
+        return leg
+
+    def _curl(self, threshold: float, before: int | None = None) -> Iterator[Grid]:
+        """Curl to the leg's stop; *before* is where this run's curl before it ended."""
+        curl = yield from self._drive(1, threshold, to_stop=True)
+        if curl["outcome"] != "end":
+            raise _Refused(f"the curl stalled at {curl['end']}: {curl['outcome']}")
+        if curl["end_class"] != "mechanical":
+            raise _Refused(
+                f"the curl ended at {curl['end']} with the current gone ({curl['end_ma']} mA), as at a switch: the "
+                "actuator ran out before the leg's stop, or it isn't driving (a fuse, a plug, its VREF)"
+            )
+        if before is not None and curl["end"] < before - HOME_SHORT_COUNTS:
+            raise _Refused(
+                f"the second curl ended at {curl['end']}, {before - curl['end']} counts short of the first ({before}): "
+                "look at what is in the leg's way"
+            )
+        return curl
+
+    # -- the run --
+
+    def _curl_end(self) -> Iterator[Grid]:
+        """From the limits going off to the last check: the home's count and this run's travel."""
+        why = yield from self._set_fields({"travel_limits_enabled": 0})
+        if why:
+            raise _Refused(why)
+        self._result["limits_reason"] = "off"
+        why = yield from self._set_vref(self.vref_mv)
+        if why:
+            raise _Refused(why)
+        self._result["reason"] = "reading the floor"
+        floor = yield from self._floor()
+        threshold = floor + SWITCH_MARGIN_MA
+        self._result.update(floor_ma=round(floor, 1), threshold_ma=round(threshold, 1))
+        curl = yield from self._curl(threshold)
+        if curl["travel"] < HOME_MOVED_COUNTS:
+            target = curl["end"] - HOME_MOVED_COUNTS
+            back = yield from self._drive(-1, threshold, target=target)
+            if back["outcome"] != "to count":
+                raise _Refused(f"the back-off from {curl['end']} stalled at {back['end']}, short of {target}")
+            curl = yield from self._curl(threshold, curl["end"])
+        self._check_last_home(curl["end"])
+        travel = None
+        if self.stroke:
+            uncurl = yield from self._drive(-1, threshold)
+            if uncurl["outcome"] != "end" or uncurl["end_class"] != "switch" or uncurl.get("at_start"):
+                raise _Refused(
+                    f"the uncurl stalled at {uncurl['end']} ({uncurl['end_ma']} mA) without reaching the actuator's switch"
+                )
+            self._travel(curl, uncurl)
+            curl = yield from self._curl(threshold, curl["end"])
+            travel = self._travel(curl, uncurl)
+            self._check_last_home(curl["end"])
+        self._check_hip()
+        return curl["end"], travel
+
+    def _home(self) -> Iterator[Grid]:
+        result = self._result
+        reboots = int(self._board().get("reboots") or 0)
+        last = self.ctx.knee_home(self.leg)
+        if last is None and result["reboots"] == reboots:
+            last = result["last_home"]
+        self._hip_start = self._joint_reading(ids.JOINT_H).get("pot")
+        result.update(last_home=last, reboots=reboots, hip_pot=self._hip_start)
+        try:
+            self._check_hip()
+            on_file = None if self.stroke or self.speed_only else self._recorded_travel()
+        except _Refused as exc:
+            result["reason"] = str(exc)
+            return
+        result["changed"] = True
+        self.ctx.drop_knee_home(self.leg, "homing again")
+        refused = False
+        try:
+            home, travel = yield from self._curl_end()
+            result["reason"] = "putting the VREF back"
+        except _Refused as exc:
+            refused = True
+            result["reason"] = str(exc)
+            yield from self._zero_for(SETTLE_S)
+        put_back = yield from self._put_back()
+        if refused or not put_back:
+            return
+        if self.speed_only:
+            result.update(ok=True, reason="a speed run: no home set", limits_reason="a speed run leaves them off")
+            return
+        limits, span = None, travel if travel is not None else on_file
+        if span is None:
+            result["limits_reason"] = "no travel is recorded for this knee (home --stroke measures it)"
+        else:
+            limits = [home - span + LIMIT_INSET_COUNTS, home - LIMIT_INSET_COUNTS]
+            result["reason"] = "setting the board's limits"
+            why = yield from self._set_limits(*limits)
+            if why:
+                result["reason"] = why
+                return
+            result["limits_reason"] = None
+        self.ctx.set_knee_home(self.leg, home)
+        result.update(ok=True, reason=f"homed at {home}", home=home, last_home=home, travel=travel, limits=limits)
+
+    def _set_limits(self, lower: int, upper: int) -> Iterator[Grid]:
+        """SET the board's limits and turn them on; why not, or None. The board refuses a SET that
+        leaves lower at or above upper, so the first of the two is the one that can't."""
+        reply = yield from self._ask(_GET, self.joint, _field("upper_limit"))
+        if not reply.ok:
+            return f"GET upper_limit on joint {self.key}: {reply.result_name}"
+        pair = [("lower_limit", lower), ("upper_limit", upper)]
+        if reply.value <= lower:  # the old pair is wholly under the new one: upper first
+            pair.reverse()
+        why = yield from self._set_fields(dict([*pair, ("travel_limits_enabled", 1)]))
+        if why and (yield from self._set_fields({"travel_limits_enabled": 0})):
+            # A SET can take and still answer an error, so they are turned off again.
+            self._result["limits_reason"] = "not known: the board refused the SETs"
+        return why
+
+
 # Every routine the bus owner knows, by name. Starting one also needs its name on the
 # allow-list (``KRABBY_ALLOWED_ROUTINES``), which is empty by default.
-REGISTRY: dict[str, type[Routine]] = {ZeroHold.name: ZeroHold, Commission.name: Commission, Stroke.name: Stroke}
+REGISTRY: dict[str, type[Routine]] = {
+    ZeroHold.name: ZeroHold, Commission.name: Commission, Stroke.name: Stroke, Home.name: Home,
+}

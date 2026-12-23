@@ -12,6 +12,7 @@
     python -m firmware.stm.control_tool [--host ALIAS | --local] stroke LEG JOINT --vref MV --duty D
         [--to-count C | --minus-only] [--expect-counts N] [--limit S]
     python -m firmware.stm.control_tool [--host ALIAS | --local] stroke LEG JOINT --seek --ref-run N [--limit S]
+    python -m firmware.stm.control_tool [--host ALIAS | --local] home LEG [--stroke] [--vref MV] [--limit S]
     python -m firmware.stm.control_tool [--host ALIAS] record type sla08|yh8 [--run N --mid-run M
         --stroke-mm MM --rod-minus MM --rod-plus MM --rod-mid MM] [--seek-run K]
     python -m firmware.stm.control_tool [--host ALIAS] record unit LABEL --run N --rod-minus MM --rod-plus MM
@@ -70,6 +71,12 @@ check. ``stroke --seek --ref-run N`` runs A8's seek search against the scale str
 seek pair; ``record unit`` an SLA08's pot ends under its label (refused if it fails sitting 2's
 check). Both read the strokes by run number from the HAL (``routine_results``: its last 64
 routine ends) and write nothing without the operator's yes.
+
+``home`` (P3b) runs the ``home`` routine on one leg's knee, after asking that the belly is high
+enough and the toe clear, every time. It says whether the knee is homed and whether its board
+limits are on, and at which counts. ``--stroke`` also measures the knee's travel, which goes into
+its calibration record on a second yes; ``--vref`` is for speed only and sets no home. ``status``
+and ``watch`` show each knee's count and home.
 
 Exit codes: 0 success; 1 a refusal, a lost link, or a routine that ended other than by its
 planned end; 2 a usage error.
@@ -405,7 +412,8 @@ def _num(value: Any, spec: str) -> str:
 
 def board_line(board: Mapping[str, Any]) -> str:
     """One board: its bus, its health (a board not heard, or not heard from lately, says so with
-    its age), a reboot, any fault, and each joint's position, applied duty and current."""
+    its age), a reboot, any fault, and each joint's position, applied duty and current; for a knee
+    whose home the control core tracks, its raw count, its home and a board limit it is at."""
     present = board.get("present")
     age = board.get("telemetry_age_s")
     if not present:
@@ -430,6 +438,11 @@ def board_line(board: Mapping[str, Any]) -> str:
             f"{joint.get('name')} {_num(joint.get('position'), '.2f')} "
             f"{_num(joint.get('duty'), '+.2f')} {_num(joint.get('current_ma'), 'd')}mA"
         )
+        homed = joint.get("homed_this_boot")
+        if isinstance(homed, bool):  # "unknown" for the other joints, and with the control core off
+            home = f"home {joint.get('curl_home_count')}" if homed else "not homed"
+            at = [name.upper() for name in ("lower", "upper") if joint.get(name)]
+            parts.append(" ".join([f"count {_num(joint.get('hall'), 'd')}", home, *at]))
     if board.get("rebooted"):
         parts.append(f"REBOOTED x{board.get('reboots')}")
     if faults:
@@ -1067,7 +1080,7 @@ def leg_line(leg: Mapping[str, Any]) -> str:
     if outcome == "end":
         what = f"end {leg.get('end_class')} at {_fmt(leg.get('end_ma'))} mA"
         if leg.get("at_start"):
-            what += " (it never left its start: an end only if the + leg then moved)"
+            what += " (it never left its start: an end only if the next leg then moved)"
     elif leg.get("stall_class"):
         what = f"{outcome.upper()} (stalled at {_fmt(leg.get('end_ma'))} mA, {leg.get('stall_class')} current)"
     else:
@@ -1339,6 +1352,106 @@ def cmd_seek(link: Link, leg: int, joint: int, ref_run: int, limit_s: float = SE
         _say(f"seek {key}: stop and ask Nick ({result.get('reason')})", err=True)
         return 1
     return 0
+
+
+# --- a knee's home (P3b) ----------------------------------------------------------------------
+
+HOME_LIMIT_S = 120.0  # a home's default time limit (--limit)
+HOME_MAX_LIMIT_S = 300.0  # routines.Home.max_limit_s
+
+
+def home_lines(last: Mapping[str, Any], log_dir: Any = None) -> list[str]:
+    """What a home run did, from its ``last_routine``: the VREF, the hip, each leg and the log's span."""
+    result = last.get("result") or {}
+    lines = [
+        f"home {result.get('joint')} at {_fmt(result.get('vref_mv'))} mV, duty {_fmt(result.get('duty'))}: run {last.get('run')}; "
+        f"hip pot {_fmt(result.get('hip_pot'))} at the start",
+    ]
+    legs = result.get("legs") or []
+    if result.get("floor_ma") is not None:
+        lines.append(f"floor {result['floor_ma']} mA, switch threshold {_fmt(result.get('threshold_ma'))} mA (+ curls, - uncurls)")
+    lines += [leg_line(leg) for leg in legs]
+    if legs:
+        lines.append(f"run log: {log_dir or '<run log dir>'}, t {legs[0].get('t0')} to {legs[-1].get('t1')}")
+    return lines
+
+
+def cmd_home(
+    link: Link, leg: int, stroke: bool = False, vref_mv: int | None = None, limit_s: float = HOME_LIMIT_S, ask: Ask = input
+) -> int:
+    """P3b: home one knee, on the operator's yes that its leg is clear; after a good ``--stroke``,
+    write the travel to its record on another."""
+    key = f"{leg}.3"
+    if not _ask_choice(
+        ask, f"Leg {leg}: is the belly at least 34 in above the floor, and the toe clear through the whole stroke? [y/n] ", _YES
+    ):
+        _say(f"home {key}: not started")
+        return 1
+    args: dict[str, Any] = {"leg": leg}
+    if stroke:
+        args["stroke"] = True
+    if vref_mv is not None:
+        args["vref_mv"] = vref_mv
+    _say(f"home {key}{' with a stroke' if stroke else ''} (time limit {limit_s:g} s; Ctrl-C stops it, latched)")
+    watch = CommissionWatch()
+    code, last = run_routine(link, "home", args, limit_s, f"home {key}", watch)
+    result = (last or {}).get("result") or {}
+    if last is not None:
+        _say("\n".join(home_lines(last, _log_dir(watch))))
+    if code is not None:
+        _say_confirmed(link)
+        if last is not None and not last.get("planned"):
+            if not result.get("changed"):
+                _say(f"home {key}: ended latched before it changed anything", err=True)
+                return code
+            _say(f"home {key}: ended latched; the knee is NOT homed", err=True)
+            if result.get("put_back") != "OK":
+                _say(
+                    f"home {key}: its VREF ({_fmt(result.get('vref_mv'))} mV) wasn't put back, so the joint stays masked to "
+                    "the sticks until a home or a stroke of it ends normally or the board reboots", err=True,
+                )
+        return code
+    if not result.get("ok"):
+        limits = result.get("limits_reason")
+        after = f"The knee is NOT homed; its board limits: {limits}" if result.get("changed") else "Nothing changed"
+        _say(f"home {key}: refused: {result.get('reason')}. {after}", err=True)
+        return 1
+    if result.get("home") is None:
+        _say(f"home {key}: a speed run, so the knee is NOT homed and its board limits are off: run home {leg} next")
+        return 0
+    limits = result.get("limits")
+    _say(f"home {key}: the knee is homed at count {result['home']}")
+    if limits:
+        _say(f"its board limits are ON, at counts {limits[0]} and {limits[1]}")
+    else:
+        _say(f"its board limits are OFF: {result.get('limits_reason')}")
+    if result.get("travel") is None:
+        return 0
+    return _record_travel(link, ask, key, last)
+
+
+def _record_travel(link: Link, ask: Ask, key: str, last: Mapping[str, Any]) -> int:
+    """Show the travel a home measured beside the one on file, and write it on the operator's yes."""
+    result = last.get("result") or {}
+    doc = _calibration_doc(link)
+    if isinstance(doc, str):
+        _say(f"home {key}: the travel ({result['travel']} counts) wasn't recorded: {doc}", err=True)
+        return 1
+    scale = ((doc.get("types") or {}).get("yh8") or {}).get("counts_per_mm")
+
+    def shown(travel: Any) -> str:
+        return f"{travel} counts" + (f" ({travel / scale:.1f} mm)" if scale and isinstance(travel, (int, float)) else "")
+
+    old = ((doc.get("joints") or {}).get(key) or {}).get("curl_stroke")
+    old = old.get("travel") if isinstance(old, dict) else old  # whatever a hand edit left there
+    _say(f"travel, curl end to uncurl switch: {shown(result['travel'])}; on file: {'none' if old is None else shown(old)}")
+    if not _ask_choice(ask, f"Write this travel to joint {key}'s record in the calibration file? [y/n] ", _YES):
+        _say("not written. The limits now on came from this run's stroke; the next plain home uses what is on file"
+             + (" (none, so it leaves them off)" if old is None else ""))
+        return 0
+    record = {k: result.get(k) for k in ("travel", "vref_mv", "duty")} | {"run": last.get("run")}
+    ack = link.request("calibration_record", timeout=CAL_WRITE_ACK_S, section="joints", key=key, record={"curl_stroke": record})
+    return report_ack(f"record the travel of {key}", ack)
 
 
 def _positive(name: str, value: Any) -> float:
@@ -1690,6 +1803,14 @@ def build_parser() -> argparse.ArgumentParser:
     stroke.add_argument("--ref-run", type=int, metavar="N", help="--seek: the scale stroke's run number")
     stroke.add_argument("--limit", type=float, metavar="S", default=None,
                         help=f"the time limit, s (default {STROKE_LIMIT_S:g}, --seek {SEEK_LIMIT_S:g}; at most {STROKE_MAX_LIMIT_S:g})")
+    home = commands.add_parser("home", help="home one knee: curl it to its stop and set its board limits (P3b)")
+    _add_common(home, sub=True)
+    home.add_argument("leg", type=int, choices=range(1, 7), metavar="LEG")
+    home.add_argument("--stroke", action="store_true", help="also measure the travel to the uncurl switch, and offer to record it")
+    home.add_argument("--vref", type=int, metavar="MV",
+                      help=f"for speed only, at this VREF, mV (at most {STROKE_VREF_MAX_MV}): sets no home, records no travel")
+    home.add_argument("--limit", type=float, metavar="S", default=HOME_LIMIT_S,
+                      help=f"the time limit, s (default {HOME_LIMIT_S:g}, at most {HOME_MAX_LIMIT_S:g})")
     record = commands.add_parser("record", help="write a type's scale and seek pair, or an SLA08's ends, after your yes")
     _add_common(record, sub=True)
     record_commands = record.add_subparsers(dest="record_command", required=True, metavar="WHAT")
@@ -1751,6 +1872,13 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
             parser.error(str(exc))
         if not args.host and not args.local:
             parser.error("stroke needs --host ALIAS (through ssh, whose link the HAL watches) or --local")
+    if args.command == "home":
+        if args.vref is not None and not 1 <= args.vref <= STROKE_VREF_MAX_MV:
+            parser.error(f"--vref must be 1..{STROKE_VREF_MAX_MV} mV, got {args.vref}")
+        if not (math.isfinite(args.limit) and 0 < args.limit <= HOME_MAX_LIMIT_S):
+            parser.error(f"--limit must be in (0, {HOME_MAX_LIMIT_S:g}] s, got {args.limit!r}")
+        if not args.host and not args.local:
+            parser.error("home needs --host ALIAS (through ssh, whose link the HAL watches) or --local")
     if args.command == "run":
         if not (math.isfinite(args.duration) and args.duration > 0):
             parser.error(f"--duration must be a finite number of seconds above 0, got {args.duration!r}")
@@ -1790,7 +1918,7 @@ def main(argv: Sequence[str] | None = None, ask: Ask = input) -> int:
     args = parse_args(argv)
     if args.command == "relay":
         return relay(socket_path_for(args))
-    if args.command in ("run", "commission", "stroke") and args.local:
+    if args.command in ("run", "commission", "stroke", "home") and args.local:
         _say("local: no link watch, ends at its time limit")
     link = connect(args)
     if link is None:
@@ -1815,6 +1943,8 @@ def main(argv: Sequence[str] | None = None, ask: Ask = input) -> int:
                 link, args.leg, args.joint, args.vref, args.duty, to_count=args.to_count,
                 minus_only=args.minus_only, expect_counts=args.expect_counts, limit_s=args.limit,
             )
+        if args.command == "home":
+            return cmd_home(link, args.leg, args.stroke, args.vref, args.limit, ask)
         if args.command == "record":
             if args.record_command == "unit":
                 return cmd_record_unit(link, args.label, args.run, args.rod_minus, args.rod_plus, ask)

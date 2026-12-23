@@ -245,6 +245,29 @@ def test_a_record_can_be_removed(tmp_path):
     assert result.ok and set(calfile.load(path).calibration.joints) == {(1, 1)}
 
 
+def test_a_change_into_a_record_keeps_the_rest_of_it(tmp_path):
+    path = tmp_path / "calibration.json"
+    before = doc(j2_3=400)
+    before["joints"]["2.3"]["fields"] = {"feedback_source": 1}
+    write(path, before)
+    s = store(path)
+    change = calfile.Change("joints", "2.3", {"travel": 1545}, into="curl_stroke")
+    assert s.confirm(s.propose([change], what="w", source="t")).result(timeout=5).ok
+    record = json.loads(path.read_text())["joints"]["2.3"]
+    assert record.pop("curl_stroke") == {
+        "travel": 1545, "date": "2026-12-17T15:04:05Z", "commit": "f00dfeed", "run_log": "/var/log/krabby/run-1",
+    }
+    assert record == before["joints"]["2.3"], "commissioning's own stamp included"
+    # It never makes a record, and never removes one.
+    raw = path.read_bytes()
+    missing = calfile.Change("joints", "1.3", {"travel": 1545}, into="curl_stroke")
+    assert not s.confirm(s.propose([missing], what="w", source="t")).result(timeout=5).ok
+    with pytest.raises(ValueError):
+        s.propose([calfile.Change("joints", "2.3", None, into="curl_stroke")], what="w", source="t")
+    s.close()
+    assert path.read_bytes() == raw
+
+
 def test_a_bad_file_on_disk_is_never_overwritten(tmp_path):
     path = tmp_path / "calibration.json"
     raw = write(path, "{broken")

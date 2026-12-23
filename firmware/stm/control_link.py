@@ -467,12 +467,15 @@ class Commanders:
     def _calibration_record(
         self, owner_api: Any, owner: str, msg: dict[str, Any], arrival: float, refuse: Callable[[str], None], reply: Reply
     ) -> None:
-        """P3a A8's ``record``: one ``types`` or ``units`` record, sent after the operator's yes."""
-        section, key = msg["section"], msg["key"]
-        record = {k: v for k, v in msg["record"].items() if k not in calibration_file.PROVENANCE}
-        about = f"record {section}.{key}"
+        """P3a A8's ``record``: one ``types`` or ``units`` record, sent after the operator's yes; or
+        (P3b) a knee's ``curl_stroke``, set inside the record commissioning wrote."""
+        section, key, record, into = msg["section"], msg["key"], msg["record"], None
+        if section == "joints":  # check_cmd took only {"curl_stroke": {...}}
+            into, record = "curl_stroke", record["curl_stroke"]
+        record = {k: v for k, v in record.items() if k not in calibration_file.PROVENANCE}
+        about = f"record {section}.{key}{f' {into}' if into else ''}"
         self._calibration_write(
-            owner_api, owner, msg, arrival, refuse, reply, calibration_file.Change(section, key, record), about
+            owner_api, owner, msg, arrival, refuse, reply, calibration_file.Change(section, key, record, into), about
         )
 
     def _calibration_write(

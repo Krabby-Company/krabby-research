@@ -8,7 +8,9 @@ log's folder, or null when the log was down):
 - ``joints``, keyed ``"<leg>.<joint>"`` (``"1.2"``): each commissioned joint's record. The control
   core reads only ``saved_vref_mv`` here, the VREF commissioning saved as the boot default
   (P3a decision 2), for the commissioned-joint mask (A4). P3a's commissioning (PR 2) writes
-  the rest.
+  the rest. A knee's record may also hold ``curl_stroke`` (P3b): its ``travel`` in hall counts
+  from the curl end to the uncurl switch, with its own ``date``, ``commit`` and ``run_log``. It
+  sits inside the record, so a void or a new commissioning removes it.
 - ``types``, keyed by actuator type (``"sla08"``, ``"yh8"``): the scale and the seek pair.
 - ``units``, keyed by the label written on each SLA08 (``"H1"``): its pot ends, in counts and mm.
 
@@ -214,11 +216,14 @@ def path_from_env(environ: Mapping[str, str] | None = None) -> str | None:
 
 @dataclass(frozen=True)
 class Change:
-    """Set (or, with ``record`` None, remove) one record: ``section`` is joints, types or units."""
+    """Set (or, with ``record`` None, remove) one record: ``section`` is joints, types or units.
+    With ``into``, set only that key inside the record already there, stamped with its own
+    provenance, and leave the rest of it as it was (refused if there is no such record)."""
 
     section: str
     key: str
     record: Mapping[str, Any] | None
+    into: str | None = None
 
 
 @dataclass(frozen=True)
@@ -306,6 +311,8 @@ class CalibrationStore:
         for change in changes:
             if change.section not in SECTIONS:
                 raise ValueError(f"unknown section {change.section!r}")
+            if change.into is not None and change.record is None:
+                raise ValueError("a change into a record sets something: it can't remove")
             if change.record is not None and not isinstance(change.record, Mapping):
                 raise ValueError("a record must be a mapping (or None to remove)")
             if change.record is not None and nested_over(change.record, MAX_DEPTH - 2):
@@ -405,8 +412,13 @@ class CalibrationStore:
             section = doc[change.section]
             if change.record is None:
                 section.pop(change.key, None)
-            else:
-                section[change.key] = {**copy.deepcopy(dict(change.record)), **stamp}
+                continue
+            target, key = section, change.key
+            if change.into is not None:
+                if change.key not in section:
+                    return WriteResult(False, f"{change.section}[{change.key!r}] has no record to set {change.into!r} in", path=path)
+                target, key = section[change.key], change.into
+            target[key] = {**copy.deepcopy(dict(change.record)), **stamp}
         try:
             checked = check(doc)
         except ValueError as exc:

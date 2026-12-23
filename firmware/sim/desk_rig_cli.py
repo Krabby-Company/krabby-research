@@ -292,7 +292,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = what.add_parser("joint", help="put a joint model on one motor (P3a A9)")
     p.add_argument("--node", type=int, required=True)
     p.add_argument("--joint", type=int, choices=(1, 2, 3), required=True)
-    p.add_argument("--preset", choices=("default", "sla08", "yh8"), default="default")
+    p.add_argument("--preset", choices=("default", "sla08", "yh8", "knee", "hip"), default="default")
     p.add_argument("--x", type=float, default=None, help="where on the stroke, 0..1 (default: where it is)")
     for sign in ("drive-sign", "pot-sign", "hall-sign"):
         p.add_argument(f"--{sign}", type=int, choices=(1, -1), default=None)
