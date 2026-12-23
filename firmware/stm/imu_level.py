@@ -1,6 +1,6 @@
 """Record how an IMU sits on the body (P2b), into the mount file the HAL reads at start.
 
-    python -m firmware.stm.imu_level nominal zed --x front --z up [--nose-down 20]
+    python -m firmware.stm.imu_level nominal zed --x right --z back [--nose-down 20]
     python -m firmware.stm.imu_level level zed
 
 ``nominal`` says which way the sensor's X and Z arrows point on the body. It clears that sensor's

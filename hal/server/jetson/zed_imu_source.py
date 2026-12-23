@@ -45,6 +45,7 @@ class ZedImuSensor:
         if stamp_ns == self._last_ns:
             return None
         self._last_ns = stamp_ns
-        gx, gy, gz = (math.radians(float(v)) for v in imu.get_angular_velocity())
-        ax, ay, az = (float(v) for v in imu.get_linear_acceleration())
+        # Lists of our own: pyzed's default one is shared with the grab path's thread.
+        gx, gy, gz = (math.radians(float(v)) for v in imu.get_angular_velocity([0.0, 0.0, 0.0]))
+        ax, ay, az = (float(v) for v in imu.get_linear_acceleration([0.0, 0.0, 0.0]))
         return RawSample(mono - (wall_ns - stamp_ns) * 1e-9, (gx, gy, gz), (ax, ay, az))

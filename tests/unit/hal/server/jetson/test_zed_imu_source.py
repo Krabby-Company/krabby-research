@@ -28,10 +28,10 @@ class _Zed:
         assert reference == "CURRENT"
         return self.status
 
-    def get_angular_velocity(self):
+    def get_angular_velocity(self, _out):  # required: pyzed's default list is shared between threads
         return [90.0, 0.0, -180.0]
 
-    def get_linear_acceleration(self):
+    def get_linear_acceleration(self, _out):
         return [0.0, 9.8, 0.0]
 
 

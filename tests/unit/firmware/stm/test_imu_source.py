@@ -15,8 +15,10 @@ np = pytest.importorskip("numpy")
 from firmware.stm import imu_level, imu_slots, imu_source, run_log, run_log_reader  # noqa: E402
 from firmware.stm.imu_source import RawSample, SensorError, nominal_rotation  # noqa: E402
 
-FLAT = nominal_rotation("front", "up")  # the LSM6DSO beside the Orin
-CAMERA = nominal_rotation("right", "back", nose_down_deg=25.0)  # Y up, looking at the floor ahead
+# Sensor to body, written out: each column is where that sensor arrow points (front, left, up).
+FLAT = np.eye(3)  # the LSM6DSO beside the Orin
+_S, _C = math.sin(math.radians(25.0)), math.cos(math.radians(25.0))
+CAMERA = np.array([[0.0, _S, -_C], [-1.0, 0.0, 0.0], [0.0, _C, _S]])  # X right, Y up, Z back, nose 25 deg down
 
 
 class Rig:
@@ -72,6 +74,11 @@ def test_a_moving_body_reads_right_in_the_body_frame(sensor_to_body, roll_rate, 
     assert values["gyro_rad_s"] == pytest.approx([roll_rate, pitch_rate, 0.0], abs=1e-9)
 
 
+def test_the_mounts_direction_words_mean_what_they_say():
+    assert nominal_rotation("front", "up") == pytest.approx(FLAT)
+    assert nominal_rotation("right", "back", nose_down_deg=25.0) == pytest.approx(CAMERA)
+
+
 def test_it_publishes_at_50_hz():
     rig = Rig(levelled(FLAT))
     stamps = set()
@@ -123,6 +130,12 @@ def _blocked(rig):  # a read that never returns: nothing polls
     rig.now += 0.151
 
 
+def _zeroed(rig):  # an answer with no data in it: as roll and pitch it would be a level body
+    rig.now += 0.005
+    rig.next = RawSample(rig.now, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+    rig.reader.poll()
+
+
 def _failed(rig):
     rig.next = SensorError("no answer")
     rig.reader.poll()
@@ -134,10 +147,11 @@ def _failed(rig):
         (_repeat, "stale"),
         (_blocked, "stale"),
         (_failed, "no answer"),
+        (_zeroed, "reads zero"),
         (lambda rig: rig.feed(age=-0.006), "stamped"),
         (lambda rig: rig.feed(age=3600.0), "stamped"),
     ],
-    ids=["repeating", "blocked", "failed", "ahead", "another-clock"],
+    ids=["repeating", "blocked", "failed", "zeroed", "ahead", "another-clock"],
 )
 def test_a_missing_or_frozen_reading_is_invalid_and_a_good_one_brings_it_back(case, reason):
     rig = Rig(levelled(FLAT))
@@ -210,7 +224,9 @@ def test_the_run_log_keeps_every_sample_and_each_failure(tmp_path):
     feed(20)
     _repeat(rig)  # frozen
     rig.now += 1.0
-    feed(20)  # back
+    feed(300)  # back
+    rig.now += 1.3  # a read that blocked, then returned
+    feed(220)
     for _ in range(300):  # fails for good within a second of that: logged once the second is up
         rig.now += 0.005
         _failed(rig)
@@ -225,4 +241,10 @@ def test_the_run_log_keeps_every_sample_and_each_failure(tmp_path):
     assert rows[-1].fields["values"]["accel_m_s2"] == pytest.approx(values["accel_m_s2"], abs=1e-5)
     events = [json.loads(line) for line in (log.dir / "events.jsonl").read_text().splitlines()]
     imu = [(e["slot"], e["what"], e["reason"]) for e in events if e["kind"] == "imu"]
-    assert imu == [("zed", "failed", "stale"), ("zed", "recovered", None), ("zed", "failed", "no answer")]
+    assert imu == [
+        ("zed", "failed", "stale"),
+        ("zed", "recovered", None),
+        ("zed", "failed", "stale"),
+        ("zed", "recovered", None),
+        ("zed", "failed", "no answer"),
+    ]

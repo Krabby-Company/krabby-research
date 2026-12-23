@@ -93,7 +93,7 @@ def nominal_rotation(x: str, z: str, nose_down_deg: float = 0.0) -> np.ndarray:
     the whole sensor pitched nose down by *nose_down_deg* (a camera that looks at the floor)."""
     ex, ez = np.array(DIRECTIONS[x]), np.array(DIRECTIONS[z])
     if abs(float(ex @ ez)) > 1e-9:
-        raise ValueError(f"the X and Z arrows can't point {x} and {z}: they are at right angles")
+        raise ValueError(f"the X and Z arrows can't point {x} and {z}: they must be at right angles")
     axes = np.column_stack([ex, np.cross(ez, ex), ez])
     c, s = math.cos(math.radians(nose_down_deg)), math.sin(math.radians(nose_down_deg))
     return np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]]) @ axes
@@ -298,10 +298,13 @@ class ImuReader:
         if not all(math.isfinite(v) for v in (*sample.gyro_rad_s, *sample.accel_m_s2)):
             self._fail("reading not finite")
             return
+        if not any(sample.accel_m_s2):
+            self._fail("acceleration reads zero")  # no data: it would compute as a level body
+            return
         if self._last_t is not None and sample.t < self._last_t:
             return
         if self._last_t is not None and sample.t - self._last_t > imu_slots.STALE_AFTER_S:
-            self._accel.clear()  # from before the gap: the body may have moved since
+            self._fail(imu_slots.STALE)  # a read that blocked: start afresh, and log it
         self._last_t = sample.t
         self._accel.append(sample.accel_m_s2)
         if self._due is None:
