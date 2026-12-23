@@ -335,6 +335,8 @@ def observation_to_writes(
     for cid in sorted(rgbd.keys()):
         entry = rgbd[cid]
         hz = float(images_hz_for(cid)) if images_hz_for is not None else 10.0
+        # The camera's own frame time where it gives one (0: no frame), else the observation's.
+        stamp_ns = t if entry.frame_time_ns is None else entry.frame_time_ns
         # Use the ROS topic as frame_id so MCAP/Foxglove stream names match playback topics.
         for channel in sorted(entry.channels.keys()):
             stream = recording_stream_name(channel, camera_encode)
@@ -343,12 +345,12 @@ def observation_to_writes(
                 if h265_encoder is None:
                     raise ValueError("h265_encoder is required when camera_encode='h265'")
                 payload = _serialize_channel_h265(
-                    ts, t, topic, cid, channel, entry.channels[channel], h265_encoder, hz
+                    ts, stamp_ns, topic, cid, channel, entry.channels[channel], h265_encoder, hz
                 )
                 out.append((topic, COMPRESSED_IMAGE_MSGTYPE, payload))
             else:
                 payload = _serialize_channel_image(
-                    ts, t, topic, channel, entry.channels[channel]
+                    ts, stamp_ns, topic, channel, entry.channels[channel]
                 )
                 out.append((topic, IMAGE_MSGTYPE, payload))
 

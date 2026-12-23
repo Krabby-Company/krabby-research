@@ -76,6 +76,10 @@ class DataCollectorConfig:
     joints_command_source: JointsCommandSource = "previous_action"
     polling_timeout_ms: int = 10
     camera_encode: CameraEncodeMode = "h265"
+    record_only_with_flag: bool = False
+    """Record only while a file named ``RECORD`` exists in ``output_dir``; removing it closes the bag."""
+    delete_oldest_when_full: bool = True
+    """False: a full disk (less than ``min_free_fraction`` free) ends the recording and deletes nothing."""
 
     @staticmethod
     def from_dict(raw: dict[str, Any]) -> DataCollectorConfig:
@@ -125,6 +129,8 @@ class DataCollectorConfig:
             joints_command_source="previous_action",
             polling_timeout_ms=int(raw.get("polling_timeout_ms", 10)),
             camera_encode=enc,  # type: ignore[arg-type]
+            record_only_with_flag=bool(raw.get("record_only_with_flag", False)),
+            delete_oldest_when_full=bool(raw.get("delete_oldest_when_full", True)),
         )
 
 

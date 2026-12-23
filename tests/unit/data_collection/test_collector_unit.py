@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import errno
+import shutil
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import numpy as np
 import pytest
 import zmq
 
@@ -17,10 +21,17 @@ from data_collection.serialization import (
     JOINTS_STATE_TOPIC,
     catalog_camera_topic,
 )
-from data_collection.config import DataCollectorConfig, HalEndpoints, TopicEnable
+from data_collection.config import (
+    DataCollectorConfig,
+    HalEndpoints,
+    TopicEnable,
+    load_config,
+)
+from hal.client.data_structures.hardware import HardwareObservations, SensorObservation
 from tests.helpers import create_dummy_hw_obs
 
 pytest.importorskip("rosbags.rosbag2")
+from rosbags.rosbag2 import Reader
 from rosbags.typesys import get_typestore
 from rosbags.typesys.stores import Stores
 
@@ -172,3 +183,141 @@ def test_start_collector_thread_stops_and_closes(tmp_path: Path) -> None:
     th.join(timeout=2.0)
     assert not th.is_alive()
     ctx.term()
+
+
+STAND_YAML = Path(__file__).resolve().parents[3] / "data_collection" / "config" / "stand.yaml"
+DEPTH_TOPIC = catalog_camera_topic("belly_left_tof", "depth")
+
+
+class _StandRun:
+    """Runs the collector on the stand settings; each step is one observation or one wait."""
+
+    def __init__(self, out: Path, **settings) -> None:
+        self.out = out
+        self.polls = 0
+        self.flag = out / "RECORD"
+        self.cfg = load_config(STAND_YAML)
+        self.cfg.output_dir = out
+        self.cfg.rates.default_images_hz = 1e9  # every observation, however fast the test polls
+        for name, value in settings.items():
+            setattr(self.cfg, name, value)
+        self.ctx = zmq.Context()
+        self.collector = HalDataCollector(self.cfg, self.ctx)
+        self.collector._client = MagicMock()
+
+    def play(self, *steps) -> None:
+        """An observation step is polled while recording; a callable runs during a paused wait."""
+        todo = list(steps)
+        stop = MagicMock()
+        stop.is_set.side_effect = lambda: not todo
+
+        def poll(timeout_ms: int):
+            self.polls += 1
+            if callable(todo[0]):  # done with this recording: the step changes the files
+                todo.pop(0)()
+                return None
+            return HardwareObservations.from_bytes(todo.pop(0).to_bytes())
+
+        def wait(timeout: float) -> None:
+            if todo:
+                assert callable(todo[0]), "the collector paused while it should record"
+                todo.pop(0)()
+
+        self.collector._client.poll.side_effect = poll
+        stop.wait.side_effect = wait
+        self.collector.run(stop)
+        self.collector.close()
+        self.ctx.term()
+
+    def bags(self) -> list[list[tuple[int, int, np.ndarray]]]:
+        """Per closed bag: (row time, frame time, depth) of every small-camera row."""
+        ts = get_typestore(Stores.LATEST)
+        out = []
+        for bag in sorted(p for p in self.out.iterdir() if p.is_dir()):
+            rows = []
+            with Reader(bag) as reader:
+                for conn, row_ns, raw in reader.messages():
+                    if conn.topic == DEPTH_TOPIC:
+                        msg = ts.deserialize_cdr(raw, conn.msgtype)
+                        depth = np.frombuffer(msg.data, dtype=np.float32).reshape(msg.height, msg.width)
+                        stamp = msg.header.stamp
+                        rows.append((row_ns, stamp.sec * 10**9 + stamp.nanosec, depth))
+            out.append(rows)
+        return out
+
+
+def _depth_obs(row_ns: int, depth: np.ndarray, frame_time_ns: int) -> HardwareObservations:
+    obs = create_dummy_hw_obs(camera_height=8, camera_width=8)
+    obs.timestamp_ns = row_ns
+    obs.rgbd_by_catalog_id = {
+        "belly_left_tof": SensorObservation(channels={"depth": depth}, frame_time_ns=frame_time_ns)
+    }
+    return obs
+
+
+def test_stand_recording_keeps_depth_and_frame_times_and_follows_the_record_file(tmp_path: Path) -> None:
+    run = _StandRun(tmp_path, min_free_fraction=0.0)  # however full this machine's disk is
+    depth = np.random.default_rng(0).uniform(0.15, 2.5, (3, 100, 100)).astype(np.float32)
+    t = 1_700_000_000_000_000_000
+    closed = []
+    run.play(
+        run.flag.touch,
+        _depth_obs(t, depth[0], t - 60),
+        _depth_obs(t + 40, depth[0], t - 60),  # stuck: the same frame again
+        _depth_obs(t + 80, np.zeros_like(depth[0]), 0),  # no frame
+        run.flag.unlink,
+        lambda: closed.extend(run.bags()),  # readable now, with the recorder still running
+        run.flag.touch,
+        _depth_obs(t + 120, depth[1], t + 100),
+        run.flag.unlink,
+    )
+    assert len(closed) == 1
+    first, second = run.bags()
+    assert [(row, frame) for row, frame, _ in first] == [(t, t - 60), (t + 40, t - 60), (t + 80, 0)]
+    np.testing.assert_array_equal(first[0][2], depth[0])
+    assert not first[2][2].any()
+    assert [(row, frame) for row, frame, _ in second] == [(t + 120, t + 100)]
+    np.testing.assert_array_equal(second[0][2], depth[1])
+
+
+@pytest.mark.parametrize("cause", ["full disk", "failed write"])
+def test_stand_recording_ends_on_a_full_disk_or_failed_write_and_deletes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cause: str
+) -> None:
+    run = _StandRun(tmp_path, rotation_max_minutes=0.0)  # a new bag, and a disk check, after every row
+    depth = np.ones((100, 100), dtype=np.float32)
+    disk = {"free": 500}
+    monkeypatch.setattr(
+        shutil, "disk_usage", lambda _p: SimpleNamespace(total=1000, used=0, free=disk["free"])
+    )
+    write_messages = run.collector._bag.write_messages
+
+    def fail() -> None:
+        if cause == "full disk":
+            disk["free"] = 99
+        else:
+            run.collector._bag.write_messages = MagicMock(side_effect=OSError(errno.EIO, "I/O error"))
+
+    polls_when_off = []
+
+    def recover() -> None:
+        run.bags()  # raises if a bag is still open
+        polls_when_off.append(run.polls)
+        disk["free"] = 500
+        run.collector._bag.write_messages = write_messages
+
+    run.play(
+        run.flag.touch,
+        _depth_obs(1, depth, 1),
+        fail,
+        _depth_obs(2, depth, 2),
+        recover,
+        lambda: polls_when_off.append(run.polls),
+        run.flag.unlink,
+        run.flag.touch,
+        _depth_obs(3, depth, 3),
+        run.flag.unlink,
+    )
+    assert polls_when_off[0] == polls_when_off[1]  # off until RECORD is made again, not until it could
+    rows = [row for bag in run.bags() for row, _, _ in bag]
+    assert rows == ([1, 2, 3] if cause == "full disk" else [1, 3])

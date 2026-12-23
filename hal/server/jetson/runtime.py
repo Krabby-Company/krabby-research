@@ -182,38 +182,48 @@ def start_data_collector(
     command_bind: str,
     transport_context,
 ) -> tuple[Optional[threading.Event], Optional[threading.Thread]]:
-    """Start the optional rosbag collector; returns (None, None) when not requested."""
+    """Start the optional rosbag collector; returns (None, None) when not requested.
+
+    A collector that can't start is logged and left out: it must not keep the HAL from running.
+    """
     if args.data_collector_output_dir is None and args.data_collector_config is None:
         return None, None
 
-    # data_collection is not installed in the production locomotion image, so import lazily.
-    from data_collection.collector import start_collector_thread
-    from data_collection.collector_settings import build_data_collector_config
-    from data_collection.config import load_config
+    collector = None
+    try:
+        # data_collection is not installed in the production locomotion image, so import lazily.
+        from data_collection.collector import start_collector_thread
+        from data_collection.collector_settings import build_data_collector_config
+        from data_collection.config import load_config
 
-    from hal.server.zmq_endpoints import zmq_bind_to_connect_url
+        from hal.server.zmq_endpoints import zmq_bind_to_connect_url
 
-    obs_connect = zmq_bind_to_connect_url(observation_bind)
-    cmd_connect = zmq_bind_to_connect_url(command_bind)
-    if args.data_collector_config is not None:
-        dc_cfg = load_config(args.data_collector_config)
-        # Entry-point transport wiring is authoritative.
-        dc_cfg.hal.observation_endpoint = obs_connect
-        dc_cfg.hal.command_endpoint = cmd_connect
-        if args.data_collector_output_dir is not None:
-            dc_cfg.output_dir = Path(args.data_collector_output_dir).expanduser()
-    else:
-        dc_cfg = build_data_collector_config(
-            observation_endpoint=obs_connect,
-            command_endpoint=cmd_connect,
-            output_dir=args.data_collector_output_dir,
-        )
-    stop_event = threading.Event()
-    collector, thread = start_collector_thread(dc_cfg, transport_context, stop_event)
-    collector.initialize()
-    thread.start()
-    logger.info("HalDataCollector thread started (output_dir=%s)", dc_cfg.output_dir)
-    return stop_event, thread
+        obs_connect = zmq_bind_to_connect_url(observation_bind)
+        cmd_connect = zmq_bind_to_connect_url(command_bind)
+        if args.data_collector_config is not None:
+            dc_cfg = load_config(args.data_collector_config)
+            # Entry-point transport wiring is authoritative.
+            dc_cfg.hal.observation_endpoint = obs_connect
+            dc_cfg.hal.command_endpoint = cmd_connect
+            if args.data_collector_output_dir is not None:
+                dc_cfg.output_dir = Path(args.data_collector_output_dir).expanduser()
+        else:
+            dc_cfg = build_data_collector_config(
+                observation_endpoint=obs_connect,
+                command_endpoint=cmd_connect,
+                output_dir=args.data_collector_output_dir,
+            )
+        stop_event = threading.Event()
+        collector, thread = start_collector_thread(dc_cfg, transport_context, stop_event)
+        collector.initialize()
+        thread.start()
+        logger.info("HalDataCollector thread started (output_dir=%s)", dc_cfg.output_dir)
+        return stop_event, thread
+    except Exception:
+        logger.exception("The data collector could not start; the HAL runs on without it")
+        if collector is not None:
+            collector.close()
+        return None, None
 
 
 def run_control_loop(

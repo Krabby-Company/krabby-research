@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 import time
+from argparse import Namespace
 from pathlib import Path
 
 import pytest
@@ -87,3 +88,11 @@ def test_idle_zero_constant_is_below_the_board_timeout() -> None:
     # The HAL zero has to land before the board's 250 ms command timeout would.
     assert 0.0 < runtime.IDLE_ZERO_S < 0.25
     assert runtime.DEFAULT_STM_MAX_DUTY == pytest.approx(0.3)
+
+
+def test_a_recorder_that_cannot_start_does_not_stop_the_hal(tmp_path: Path, caplog) -> None:
+    bad = tmp_path / "bad.yaml"
+    bad.write_text("camera_encode: nonsense\n", encoding="utf-8")
+    args = Namespace(data_collector_output_dir=str(tmp_path), data_collector_config=str(bad))
+    assert runtime.start_data_collector(args, "inproc://obs", "inproc://cmd", None) == (None, None)
+    assert "could not start" in caplog.text

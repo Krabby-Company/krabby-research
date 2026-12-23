@@ -9,7 +9,6 @@ Fails fast if dependencies are missing.
 """
 
 import logging
-import time
 import ctypes
 from pathlib import Path
 from typing import Optional
@@ -264,7 +263,10 @@ class ZedCamera(RgbDepthCamera):
         elif rgb_np.shape[-1] != 3:
             rgb_np = rgb_np[:, :, :3]
         self._last_rgb = np.ascontiguousarray(rgb_np.astype(np.uint8))
-        self.last_frame_time_ns = time.time_ns()
+        # When the picture reached memory (ns since the epoch), not when it was read out.
+        self.last_frame_time_ns = self.camera.get_timestamp(
+            self._zed_module.TIME_REFERENCE.IMAGE
+        ).get_nanoseconds()
         self._update_imu()
         self._update_tracking()
         return True

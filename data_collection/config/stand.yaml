@@ -1,0 +1,33 @@
+# Depth recordings from real stands (P6d1): uncompressed, every frame the HAL publishes, and
+# no recording is ever deleted. About 12 MB a second.
+#
+# Records only while a file named RECORD exists in output_dir:
+#   touch <output_dir>/RECORD      starts
+#   rm <output_dir>/RECORD         closes the recording; do this before power goes off
+#
+# Endpoints are replaced at runtime by the entrypoint.
+
+hal:
+  observation_endpoint: "inproc://hal_observation"
+  command_endpoint: "inproc://hal_commands"
+
+output_dir: "/data/krabby_bags"
+
+camera_encode: "raw"
+record_only_with_flag: true
+delete_oldest_when_full: false
+min_free_fraction: 0.10
+rotation_max_bytes: 262144000
+rotation_max_minutes: 5.0
+
+rates:
+  default_images_hz: 100.0    # faster than the HAL publishes (about 25 a second): every frame
+  images_hz_by_catalog_id:
+    front_rgbd: 5.0
+
+# Joints, duty, current and IMUs are in the HAL's run log.
+topics:
+  joints_state: false
+  joints_command: false
+  imu: false
+  base_twist: false
