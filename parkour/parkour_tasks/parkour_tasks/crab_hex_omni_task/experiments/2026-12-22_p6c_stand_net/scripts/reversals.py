@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """P6c PR 3: how much of the motors' reversing over the powered hold is real rod movement. One ``check_rise.py`` round.
 
-  reversals.py --out DIR --seed N [--ckpt PATH]      (under Isaac's python)
+  reversals.py --out DIR --seed N [--ckpt PATH] [--still-memory] [--reverse-from D]      (under Isaac's python)
 
 Without ``--ckpt`` the teacher drives at the label's settings (20/s, 4 s unwinding) from the contract's delayed rods.
 Counted per robot over the powered hold, the six hips and the six knees apart; ``DIR/reversals.json`` has a second's worth:
@@ -12,11 +12,18 @@ Counted per robot over the powered hold, the six hips and the six knees apart; `
 - **rod_0.1mm**, **rod_0.25mm**, **rod_0.5mm**: turning points of the true rod length, read every physics step: the rod
   comes back by at least that much from its furthest point, after having moved at least that much towards it.
 - **label_command**, **label_past_dead_band**: the first two for the teacher's label on the same ticks (it isn't driving).
+
+Two quick tests of a calmer network, no training (Nick 12-24), counted on what is sent to the motors:
+
+- ``--still-memory``: the 40 s memory the network reads is refreshed only every ``every_ticks`` (0.8 s), and on each tick
+  after a stop bit, when the builder starts it afresh. The contract's own slides every tick.
+- ``--reverse-from D``: a duty against the motor's last direction is sent as 0 unless it is at least ``D``.
 """
 import argparse
 import importlib.util
 import json
 import os
+import statistics
 import sys
 from pathlib import Path
 
@@ -29,6 +36,8 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--out", type=Path, required=True)
 ap.add_argument("--seed", type=int, required=True)
 ap.add_argument("--ckpt", type=Path, default=None)
+ap.add_argument("--still-memory", action="store_true")
+ap.add_argument("--reverse-from", type=float, default=0.0)
 ap.add_argument("--headless", action="store_true")
 args = ap.parse_args()
 
@@ -93,6 +102,34 @@ def counted(drive):
     return step
 
 
+def still_memory(drive):
+    mem, entry = CR.CONTRACT["layout"]["memory"]["stand"], {}
+    for f in CR.CONTRACT["layout"]["frame"] + CR.CONTRACT["layout"]["command"]["stand"]:
+        entry[f["name"]] = int(f["n"])
+    size, st = int(mem["snapshots"]) * sum(entry[n] for n in mem["fields"]), {"k": 0}
+
+    def step(obs, s):
+        new = obs[:, -size:]                                     # the memory is the observation's last part
+        if st["k"] % int(mem["every_ticks"]) == 0:
+            st["held"] = new.clone()
+        else:
+            st["held"] = torch.where(st["stopped"][:, None], new, st["held"])
+        st["k"], st["stopped"] = st["k"] + 1, s["bits"] != 0
+        return drive(torch.cat([obs[:, :-size], st["held"]], dim=1), s)
+    return step
+
+
+def reverse_from(drive, least):
+    way = torch.zeros((N, 12), device=dev)                       # each motor's last direction sent
+
+    def step(obs, s):
+        val = torch.cat(drive(obs, s), dim=1)
+        val = torch.where((val * way < 0) & (val.abs() < least), torch.zeros_like(val), val)
+        way[:] = torch.where(val != 0, torch.sign(val).float(), way)
+        return val[:, :6], val[:, 6:]
+    return step
+
+
 _begin_substep = CR.duty.begin_substep
 
 
@@ -107,6 +144,10 @@ def begin_substep(term):                                          # the rods as 
 
 CR.duty.begin_substep = begin_substep
 drive, servo_cfg = CR.scoring_driver()
+if args.still_memory:
+    drive = still_memory(drive)
+if args.reverse_from:
+    drive = reverse_from(drive, args.reverse_from)
 rnd = CR.rise(args.seed, counted(drive))
 
 rows = rnd["rows"]
@@ -116,7 +157,7 @@ off = max(abs(float(rate["command"][i].sum()) - r["hold_reversals_per_s"]) for i
 
 def summary(kind):
     sel = [i for i, r in enumerate(rows) if r["kind"] == kind and r["lift_off_s"] is not None]
-    out = {"lifted_robots": len(sel)}
+    out = {"lifted_robots": len(sel), "rise_err_in_median": statistics.median(rows[i]["rise_err_in"] for i in sel) if sel else None}
     for k, v in rate.items() if sel else ():
         v = v[sel]
         out[k] = {"all": float(v.sum(dim=1).mean()), "hips": float(v[:, 0].mean()), "knees": float(v[:, 1].mean()),
@@ -124,11 +165,13 @@ def summary(kind):
     return out
 
 
-res = {"driver": "teacher" if args.ckpt is None else "net", "servo_cfg": servo_cfg, "seed": args.seed, "nan_seen": rnd["nan_seen"],
+res = {"driver": "teacher" if args.ckpt is None else "net", "servo_cfg": servo_cfg, "seed": args.seed, "still_memory": args.still_memory,
+       "reverse_from": args.reverse_from, "nan_seen": rnd["nan_seen"],
        "per_second_of_powered_hold": {k: summary(k) for k in ("random", "corner")},
        "largest_difference_from_check_rise": off, "rod_samples_per_tick": float((samples / hold_ticks).mean()),
        "bar": CR.GATES.bar({args.seed: rows}),
        "robots": [{"env": i, "kind": r["kind"], "band": r["band"], "end": r["end"], "lift_off_s": r["lift_off_s"],
+                   "rise_err_in": r["rise_err_in"], "worst_abs_roll_pitch_deg": r["worst_abs_roll_pitch_deg"], "fell": r["G4_fell"],
                    **{k: [round(float(x), 3) for x in v[i]] for k, v in rate.items()}} for i, r in enumerate(rows)]}
 (args.out / "reversals.json").write_text(json.dumps(res) + "\n")
 print("REVERSALS", json.dumps({k: v for k, v in res.items() if k != "robots"}, indent=1), flush=True)
