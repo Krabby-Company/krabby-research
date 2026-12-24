@@ -4,9 +4,10 @@ dates: "2026-12-22..2026-12-24"
 question: Can a network that reads only what the Orin can read, and sends duty to the 12 hips and knees itself, lift the
   simulated robot off the table as well as the privileged teacher (P6c)?
 verdict: 'Passes Nick''s bar in sim (2026-12-24): on seeds 4242-4244, 4 falls in 2,880 rises (at most 9), none past 15 deg,
-  247 / 240 / 242 of 256 robots lifted and within 1 in (at least 231), 4 / 0 / 3 with an unloaded leg (at most 9). Worse than
-  the teacher in the hold: its duties reverse 117 times a second (the label 2), 12 of 256 robots sway over 5 deg in 60 s, and on
-  the softest legs it stops 1.5 to 2.5 in low. Not run on the robot (RECORD.md, PR 3).'
+  247 / 240 / 242 of 256 robots lifted and within 1 in (at least 231), 4 / 0 / 3 with an unloaded leg (at most 9). The bar
+  scores a 5 s hold. Worse than the teacher in the hold, and more so over time: its duties reverse 117 times a second (the label
+  2), and in a 60 s hold 12 of 256 robots sway over 5 deg, 12 have an unloaded leg, and 154 of the 704 robots at the bands''
+  centre and ends finish over 1 in low. Not run on the robot (RECORD.md, PR 3).'
 plant: A15+B_hw1124_sla08
 aliases: []
 records: [RECORD.md]

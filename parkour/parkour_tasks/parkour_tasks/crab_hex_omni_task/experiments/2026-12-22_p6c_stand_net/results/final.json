@@ -1893,5 +1893,119 @@
     }
    }
   }
+ },
+ "longer_hold_s4242": {
+  "network_5s": {
+   "random_within_1in": 247,
+   "other_704_within_1in": 693,
+   "other_704_over_1in_low": 11,
+   "other_704_median_err_in": -0.471,
+   "centre_err_in": [
+    -0.31,
+    -0.43,
+    -0.52,
+    -0.4
+   ],
+   "unloaded": 4,
+   "swing_over_5deg": 3,
+   "largest_swing_deg": 11.6,
+   "six_loaded_top": 250,
+   "reversals_per_s": 117.3,
+   "worst_tilt_deg_960": 8.6
+  },
+  "network_15s": {
+   "random_within_1in": 241,
+   "other_704_within_1in": 667,
+   "other_704_over_1in_low": 37,
+   "other_704_median_err_in": -0.597,
+   "centre_err_in": [
+    -0.97,
+    -0.61,
+    -0.8,
+    -0.57
+   ],
+   "unloaded": 5,
+   "swing_over_5deg": 5,
+   "largest_swing_deg": 12.6,
+   "six_loaded_top": 247,
+   "reversals_per_s": 129.5,
+   "worst_tilt_deg_960": 8.6
+  },
+  "network_60s": {
+   "random_within_1in": 240,
+   "other_704_within_1in": 550,
+   "other_704_over_1in_low": 154,
+   "other_704_median_err_in": -0.85,
+   "centre_err_in": [
+    -0.96,
+    -0.97,
+    -0.8,
+    -0.84
+   ],
+   "unloaded": 12,
+   "swing_over_5deg": 12,
+   "largest_swing_deg": 23.7,
+   "six_loaded_top": 234,
+   "reversals_per_s": 155.2,
+   "worst_tilt_deg_960": 14.2,
+   "other_704_1s_means": {
+    "5": {
+     "within_1in": 693,
+     "median_err_in": -0.46
+    },
+    "10": {
+     "within_1in": 690,
+     "median_err_in": -0.5
+    },
+    "15": {
+     "within_1in": 687,
+     "median_err_in": -0.6
+    },
+    "20": {
+     "within_1in": 675,
+     "median_err_in": -0.63
+    },
+    "30": {
+     "within_1in": 616,
+     "median_err_in": -0.79
+    },
+    "40": {
+     "within_1in": 565,
+     "median_err_in": -0.85
+    },
+    "50": {
+     "within_1in": 574,
+     "median_err_in": -0.84
+    },
+    "60": {
+     "within_1in": 552,
+     "median_err_in": -0.85
+    }
+   }
+  },
+  "teacher_60s": {
+   "random_within_1in": 249,
+   "other_704_within_1in": 704,
+   "other_704_over_1in_low": 0,
+   "other_704_median_err_in": 0.001,
+   "centre_err_in": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "unloaded": 0,
+   "swing_over_5deg": 0,
+   "largest_swing_deg": 2.4,
+   "six_loaded_top": 256,
+   "reversals_per_s": 11.7,
+   "worst_tilt_deg_960": 8.4
+  },
+  "faults_other_704_within_1in": {
+   "current_0": 680,
+   "current_half": 693,
+   "current_double": 669,
+   "missed_ticks": 690
+  }
  }
 }

@@ -443,8 +443,8 @@ and `results/pilot_train_log.jsonl` (a line a round); the same two for the repea
 
 Branch `p6c-stand-net` from main @ `42ef51d5`. Trained at `945b5083` (12-23), scored at `5b07ddd5` (12-24).
 
-**The network passes Nick's bar on all three seeds.** It is worse than the teacher in the hold: it hunts, some robots sway,
-and on the softest legs it stops low. Everything here is simulated.
+**The network passes Nick's bar on all three seeds, which scores a 5 s hold.** It is worse than the teacher in the hold, and it
+gets worse the longer it stands: it hunts, some robots sway, and many sink towards 1 in low. Everything here is simulated.
 
 ### The bar
 
@@ -460,14 +460,14 @@ settings was picked on them.
 | unloaded leg, of 256 a seed | at most 9 | **4 / 0 / 3** | 0 / 0 / 0 | 51 / 56 / 52 |
 | never lifted (counted as height misses) | | 0 / 1 / 3 | 7 / 8 / 5 | |
 
-- **Falls:** all four are random robots, a belly corner dropping back. Three of them (seed 4242, robots 44, 129 and 226) fall
-  under the teacher too.
+- **Falls:** all four are random robots, a belly corner dropping back. Three (seed 4242, robots 44, 129 and 226) drop after the
+  power is cut, as they do under the teacher. Seed 4244's robot 170 drops with the network driving, 0.5 s into the rise.
 - **Height misses are different robots from the teacher's:** 39 in all, 4 of them also missed by the teacher. The teacher's
   are all robots that never lift. The network lifts 19 of those 20 and mostly ends low: 31 over 1 in low, 4 high, 4 never lifted.
 - **All six legs loaded at the top:** 250 / 247 / 252 robots; the teacher has 256 / 256 / 255.
 - **Robots that start with a hip pot in its dead zone:** 47 of 60 within 1 in (78 %), one never lifts, none falls. The teacher
   has 57.
-- **The other 704 robots a seed** (one band at its end): 693 / 684 / 690 within 1 in, median 0.47 in low. The teacher has all of them.
+- **The other 704 robots a seed** (696 with one band at its end, 8 at the centre or the measured mount): 693 / 684 / 690 within 1 in, median 0.47 in low. The teacher has all of them.
 
 `results/rise_traces.png` shows four rises: one that hunts hard, the calmest, the lowest and one that sways.
 
@@ -489,24 +489,39 @@ It levels off from round 100.
 
 ### Measured, not part of the bar (`scripts/net_checks.py`)
 
-**A 60 s hold, seed 4242, the same robots.** After 40 s the lift-off has left the network's memory.
+**Longer holds, seed 4242, the same robots.** After 40 s the lift-off has left the network's memory. The teacher in this section
+reads the true rods and height.
 
-| 256 random robots | network | teacher |
+| a hold of | 5 s (the bar) | 15 s | 60 s | teacher, 60 s |
+|---|---|---|---|---|
+| random robots within 1 in at its end, of 256 | 247 | 241 | 240 | 249 |
+| the other robots within 1 in at its end, of 704 | 693 | 667 | **550** | 704 |
+| the other robots' median height error at its end | -0.47 in | -0.60 in | **-0.85 in** | 0.00 in |
+| random robots with a leg unloaded for 0.5 s at any time | 4 | 5 | **12** | 0 |
+| random robots that swing over 5° (largest) | 3 (11.6°) | 5 (12.6°) | **12** (23.7°) | 0 (2.4°) |
+| random robots with all six legs loaded at the top | 250 | 247 | 234 | 256 |
+| reversals a second | 117 | 130 | 155 | 12 |
+| worst tilt, all 960 | 8.6° | 8.6° | **14.2°** | 8.4° |
+
+- **The robots at the bands' centre and ends sink.** After 60 s, 154 of 704 are over 1 in low, and the four at the centre of every
+  band are 0.8 to 1.0 in low. The sinking stops at about 40 s. The random robots don't sink as a group.
+- **12 unloaded legs would miss the bar's 9.**
+- **One robot was still swinging wider when the run ended:** robot 32, 12.0° in the 15 s hold and 23.7° in the last 4 s of this
+  one, with its worst tilt 0.8° short of 15°. Three more still swing over 5° at the end. A stand longer than 60 s isn't tested.
+
+| the 60 s run, 256 random robots | network | teacher |
 |---|---|---|
-| within 1 in at the end | 240 | 249 |
-| unloaded leg | **12** | 0 |
-| falls (of 960); past 15° | 1; none (worst 14.2°) | 3; none (worst 8.4°) |
+| falls (of 960) | 1 | 3 |
 | height change from 5 s to 60 s into the hold, median (10th to 90th percentile) | +0.16 in (-0.34 to +0.51) | 0.00 in (-0.02 to 0.00) |
 | largest rod movement in the hold, median | **11.3 mm** | 0.3 mm |
 | belly movement in the hold, median | **0.85 in** | 0.01 in |
-| robots that swing over 5° | **12** (largest 23.7°) | 0 |
-| a motor at its duty cap for 1 s or longer | 84 | **207** |
-| a motor at its current limit for 1 s or longer | 184 | **202** |
+| a motor at its duty cap for 1 s or longer, rise included | 84 | **207** |
+| a motor at its current limit for 1 s or longer, rise included | 184 | **202** |
 | share of joint-ticks at the current limit, median robot | 19 % | 9 % |
-| tilt changes by over 4.0° | 30 | 27 |
+| tilt changes by over 4.0° from the first second | 30 | 27 |
+| tilt from level over 4.0° (largest) | 5 (14.6°) | 8 (5.7°) |
 | all six hips retract at the start (crouch) | 10 | 6 |
 
-- **It keeps its height without the lift-off in memory,** but 12 unloaded legs would miss the bar's 9, which is scored on a 5 s hold.
 - **Decision 9 would stop both.** It stops the robot when a joint sits at the duty cap for over 1 s. In 176 of the teacher's 256
   robots a joint sits there for over a minute, mostly a knee. In an earlier trace of the teacher (P6b, a 5 s hold) those
   knees pull in at full power and sit about 5 mm short of their target. The rule or the way the teacher holds has to change before the robot; that is open.
@@ -518,7 +533,8 @@ It levels off from round 100.
 - **P6b's three rocking robots** (seed 4242 robot 32, 4243 robot 206, 4244 robot 18) swing 12.0°, 2.6° and 2.5°. Under the
   teacher robot 32 swings 0.1°.
 
-**Sensor faults, for every robot, seed 4242.** Nothing goes past 15° and at most 4 of 960 fall.
+**Sensor faults, seed 4242,** put on every robot; the table counts the 256 random ones. Nothing goes past 15° and at most 4 of 960
+fall.
 
 | | within 1 in | unloaded | reversals a second |
 |---|---|---|---|
@@ -542,9 +558,12 @@ Seed 4245, a second of the 5 s hold, all 12 motors, lifted random robots. A rod 
 
 - **About one reversal in eight turns a rod.** The rest are inside the dead band or too short to move it.
 - **The label isn't what hunts.** It reverses 2 times where the network reverses 89.
-- **Currents and its own duty drive the flips.** Holding a group of inputs for one tick undoes this share of them: all currents
-  53 %, its own duty readings 42 %, both 85 %, the whole 40 s memory 47 %, rods and angles of the last 0.2 s 3 %.
-- **A still memory halves the rod turns,** at 9 robots fewer within 1 in. It was tried on a network not trained with it.
+- **The flips follow the currents and its own duty from tick to tick.** Holding a group of inputs for one tick undoes this share
+  of them: all currents 53 %, its own duty readings 42 %, both 85 %, the whole 40 s memory 47 %, rods and angles of the last
+  0.2 s 3 %. That is one tick at a time, not a run without them. With the current reading at 0 throughout (above), 68 of 117
+  reversals a second are left; its own duty readings weren't tried that way.
+- **A still memory halves the rod turns,** at 9 robots fewer within 1 in and a worst tilt of 14.3° (9.0° without it); none falls. It
+  was tried on a network not trained with it.
 - **Blocking weak reversals hides the hunting.** The commands drop by four fifths and the rod turns by an eighth.
 
 The bar has no limit on reversals.
@@ -568,5 +587,5 @@ The bar has no limit on reversals.
 
 ### Backing data
 
-`results/final.json` (the bar, the recount, the details by seed, every `net_checks.py` run), `results/hunting.json`,
+`results/final.json` (the bar, the recount, the details by seed, every `net_checks.py` run, the longer holds), `results/hunting.json`,
 `results/full_run_train_log.jsonl`, `results/rise_traces.png`, `head/model_150.pt`. `check.json`, `checks.json` and `trace.npz` aren't in the repo.
