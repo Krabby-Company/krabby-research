@@ -461,7 +461,8 @@ settings was picked on them.
 | never lifted (counted as height misses) | | 0 / 1 / 3 | 7 / 8 / 5 | |
 
 - **Falls:** all four are random robots, a belly corner dropping back. Three (seed 4242, robots 44, 129 and 226) drop after the
-  power is cut, as they do under the teacher. Seed 4244's robot 170 drops with the network driving, 0.5 s into the rise.
+  power is cut. The teacher drops the same three, 44 and 129 also after the cut. Robot 226 never lifts under the teacher and is
+  already down while it drives. Seed 4244's robot 170 drops with the network driving, 0.5 s into the rise.
 - **Height misses are different robots from the teacher's:** 39 in all, 4 of them also missed by the teacher. The teacher's
   are all robots that never lift. The network lifts 19 of those 20 and mostly ends low: 31 over 1 in low, 4 high, 4 never lifted.
 - **All six legs loaded at the top:** 250 / 247 / 252 robots; the teacher has 256 / 256 / 255.
