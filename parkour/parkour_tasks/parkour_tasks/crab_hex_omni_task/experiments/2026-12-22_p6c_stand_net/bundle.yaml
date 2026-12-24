@@ -1,17 +1,21 @@
 campaign: 2026-12-22_p6c_stand_net
 era: B
-dates: "2026-12-22.."
+dates: "2026-12-22..2026-12-24"
 question: Can a network that reads only what the Orin can read, and sends duty to the 12 hips and knees itself, lift the
   simulated robot off the table as well as the privileged teacher (P6c)?
-verdict: 'In progress. PR 1 made the table rise ready for a network (one loop for the teacher, the scoring and the
-  training; a 40 s memory in the stand input). The teacher stays at 35/s: 20/s and 10/s hunt less on the delayed rods,
-  but each fails the gain test''s second part. PR 2 built the
-  trainer. Its first 20-round pilot missed its rule on height (199 of 256 robots within 1 in, more than 202 needed).
-  Repeated on a fixed label it met it: 215, no falls, 3 unloaded legs; the bar needs 231,
-  and the duties still reverse 82 times a second. The full run is not started (RECORD.md).'
+verdict: 'Passes Nick''s bar in sim (2026-12-24): on seeds 4242-4244, 4 falls in 2,880 rises (at most 9), none past 15 deg,
+  247 / 240 / 242 of 256 robots lifted and within 1 in (at least 231), 4 / 0 / 3 with an unloaded leg (at most 9). The bar
+  scores a 5 s hold. Worse than the teacher in the hold, and more so over time: its duties reverse 117 times a second (the label
+  2), and in a 60 s hold 12 of 256 robots sway over 5 deg, 12 have an unloaded leg, and 154 of the 704 robots at the bands''
+  centre and ends finish over 1 in low. Not run on the robot (RECORD.md, PR 3).'
 plant: A15+B_hw1124_sla08
 aliases: []
 records: [RECORD.md]
 head:
-  none: "no checkpoint kept: only pilots so far"
+  role: stand_net_duty
+  # the tracked copy itself: the run's own folder was a temporary one
+  source: parkour/parkour_tasks/parkour_tasks/crab_hex_omni_task/experiments/2026-12-22_p6c_stand_net/head/model_150.pt
+  sha256: 53074fa37f3465094b99a6810afb2306a6c55473eaf2bfcdb6fe6eb74c9a0088
+  dest: head/model_150.pt
+  why: the full run's last checkpoint, the one the bar judged; not the stand network of record (policy/)
 paths_note: false
