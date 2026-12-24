@@ -1,0 +1,604 @@
+{
+ "what": "seed 4245, round 150's network unless named: the hold's reversals counted three ways (reversals.py) and what holding one input group for a tick does to the network's sign flips (a scratch probe, not in the repo)",
+ "reversals": {
+  "reversals_net": {
+   "counts": {
+    "n": 256,
+    "lifted_within_1in": 242,
+    "never_lifted": 3,
+    "unloaded": 1,
+    "never_touched": 0,
+    "pass": true
+   },
+   "falls_960": 1,
+   "past_15deg": 0,
+   "largest_difference_from_check_rise": 1.2207e-05,
+   "per_second_of_powered_hold": {
+    "random": {
+     "lifted_robots": 253,
+     "rise_err_in_median": -0.1668,
+     "command": {
+      "all": 116.92,
+      "hips": 50.379,
+      "knees": 66.542,
+      "median_robot": 119.0
+     },
+     "past_dead_band": {
+      "all": 88.988,
+      "hips": 35.637,
+      "knees": 53.351,
+      "median_robot": 88.0
+     },
+     "label_command": {
+      "all": 2.083,
+      "hips": 0.73439,
+      "knees": 1.3486,
+      "median_robot": 1.2
+     },
+     "label_past_dead_band": {
+      "all": 2.083,
+      "hips": 0.73439,
+      "knees": 1.3486,
+      "median_robot": 1.2
+     },
+     "rod_0.1mm": {
+      "all": 13.881,
+      "hips": 5.4996,
+      "knees": 8.381,
+      "median_robot": 13.4
+     },
+     "rod_0.25mm": {
+      "all": 10.043,
+      "hips": 3.653,
+      "knees": 6.3897,
+      "median_robot": 9.4
+     },
+     "rod_0.5mm": {
+      "all": 7.0545,
+      "hips": 2.4419,
+      "knees": 4.6126,
+      "median_robot": 6.0
+     }
+    },
+    "corner": {
+     "lifted_robots": 696,
+     "rise_err_in_median": -0.47342,
+     "command": {
+      "all": 94.918,
+      "hips": 23.914,
+      "knees": 71.003,
+      "median_robot": 99.6
+     },
+     "past_dead_band": {
+      "all": 80.732,
+      "hips": 14.883,
+      "knees": 65.85,
+      "median_robot": 84.4
+     },
+     "label_command": {
+      "all": 0.76437,
+      "hips": 0.050575,
+      "knees": 0.71379,
+      "median_robot": 0.0
+     },
+     "label_past_dead_band": {
+      "all": 0.76437,
+      "hips": 0.050575,
+      "knees": 0.71379,
+      "median_robot": 0.0
+     },
+     "rod_0.1mm": {
+      "all": 13.618,
+      "hips": 4.7109,
+      "knees": 8.9072,
+      "median_robot": 12.6
+     },
+     "rod_0.25mm": {
+      "all": 8.6532,
+      "hips": 1.9716,
+      "knees": 6.6816,
+      "median_robot": 7.2
+     },
+     "rod_0.5mm": {
+      "all": 5.4032,
+      "hips": 0.87931,
+      "knees": 4.5239,
+      "median_robot": 3.6
+     }
+    }
+   }
+  },
+  "reversals_teacher": {
+   "counts": {
+    "n": 256,
+    "lifted_within_1in": 250,
+    "never_lifted": 6,
+    "unloaded": 7,
+    "never_touched": 0,
+    "pass": true
+   },
+   "falls_960": 6,
+   "past_15deg": 0,
+   "largest_difference_from_check_rise": 1.5259e-06,
+   "per_second_of_powered_hold": {
+    "random": {
+     "lifted_robots": 250,
+     "rise_err_in_median": 0.14331,
+     "command": {
+      "all": 5.7312,
+      "hips": 2.1784,
+      "knees": 3.5528,
+      "median_robot": 4.8
+     },
+     "past_dead_band": {
+      "all": 5.7312,
+      "hips": 2.1784,
+      "knees": 3.5528,
+      "median_robot": 4.8
+     },
+     "label_command": {
+      "all": 0.7192,
+      "hips": 0.1264,
+      "knees": 0.5928,
+      "median_robot": 0.2
+     },
+     "label_past_dead_band": {
+      "all": 0.7192,
+      "hips": 0.1264,
+      "knees": 0.5928,
+      "median_robot": 0.2
+     },
+     "rod_0.1mm": {
+      "all": 1.0824,
+      "hips": 0.7576,
+      "knees": 0.3248,
+      "median_robot": 0.6
+     },
+     "rod_0.25mm": {
+      "all": 0.3192,
+      "hips": 0.3008,
+      "knees": 0.0184,
+      "median_robot": 0.0
+     },
+     "rod_0.5mm": {
+      "all": 0.1112,
+      "hips": 0.1008,
+      "knees": 0.0104,
+      "median_robot": 0.0
+     }
+    },
+    "corner": {
+     "lifted_robots": 695,
+     "rise_err_in_median": 0.14784,
+     "command": {
+      "all": 0.080576,
+      "hips": 0.0,
+      "knees": 0.080576,
+      "median_robot": 0.0
+     },
+     "past_dead_band": {
+      "all": 0.080576,
+      "hips": 0.0,
+      "knees": 0.080576,
+      "median_robot": 0.0
+     },
+     "label_command": {
+      "all": 0.064173,
+      "hips": 0.0080576,
+      "knees": 0.056115,
+      "median_robot": 0.0
+     },
+     "label_past_dead_band": {
+      "all": 0.064173,
+      "hips": 0.0080576,
+      "knees": 0.056115,
+      "median_robot": 0.0
+     },
+     "rod_0.1mm": {
+      "all": 0.030216,
+      "hips": 0.027626,
+      "knees": 0.0025899,
+      "median_robot": 0.0
+     },
+     "rod_0.25mm": {
+      "all": 0.0057554,
+      "hips": 0.0054676,
+      "knees": 0.00028777,
+      "median_robot": 0.0
+     },
+     "rod_0.5mm": {
+      "all": 0.0,
+      "hips": 0.0,
+      "knees": 0.0,
+      "median_robot": 0.0
+     }
+    }
+   }
+  },
+  "still_memory": {
+   "counts": {
+    "n": 256,
+    "lifted_within_1in": 233,
+    "never_lifted": 5,
+    "unloaded": 4,
+    "never_touched": 0,
+    "pass": true
+   },
+   "falls_960": 0,
+   "past_15deg": 0,
+   "largest_difference_from_check_rise": 1.2207e-05,
+   "per_second_of_powered_hold": {
+    "random": {
+     "lifted_robots": 251,
+     "rise_err_in_median": -0.22743,
+     "command": {
+      "all": 60.59,
+      "hips": 18.873,
+      "knees": 41.716,
+      "median_robot": 52.4
+     },
+     "past_dead_band": {
+      "all": 35.455,
+      "hips": 9.8829,
+      "knees": 25.572,
+      "median_robot": 25.0
+     },
+     "label_command": {
+      "all": 1.2829,
+      "hips": 0.47968,
+      "knees": 0.80319,
+      "median_robot": 0.6
+     },
+     "label_past_dead_band": {
+      "all": 1.2829,
+      "hips": 0.47968,
+      "knees": 0.80319,
+      "median_robot": 0.6
+     },
+     "rod_0.1mm": {
+      "all": 6.3267,
+      "hips": 2.5538,
+      "knees": 3.7729,
+      "median_robot": 4.2
+     },
+     "rod_0.25mm": {
+      "all": 4.5737,
+      "hips": 1.7562,
+      "knees": 2.8175,
+      "median_robot": 2.6
+     },
+     "rod_0.5mm": {
+      "all": 3.2574,
+      "hips": 1.255,
+      "knees": 2.0024,
+      "median_robot": 1.2
+     }
+    },
+    "corner": {
+     "lifted_robots": 696,
+     "rise_err_in_median": -0.45791,
+     "command": {
+      "all": 25.946,
+      "hips": 3.1914,
+      "knees": 22.754,
+      "median_robot": 24.8
+     },
+     "past_dead_band": {
+      "all": 18.805,
+      "hips": 1.1741,
+      "knees": 17.631,
+      "median_robot": 17.6
+     },
+     "label_command": {
+      "all": 0.73276,
+      "hips": 0.067529,
+      "knees": 0.66523,
+      "median_robot": 0.4
+     },
+     "label_past_dead_band": {
+      "all": 0.73276,
+      "hips": 0.067529,
+      "knees": 0.66523,
+      "median_robot": 0.4
+     },
+     "rod_0.1mm": {
+      "all": 4.6894,
+      "hips": 1.2284,
+      "knees": 3.4609,
+      "median_robot": 3.8
+     },
+     "rod_0.25mm": {
+      "all": 3.6302,
+      "hips": 0.73506,
+      "knees": 2.8951,
+      "median_robot": 2.8
+     },
+     "rod_0.5mm": {
+      "all": 2.5514,
+      "hips": 0.40287,
+      "knees": 2.1486,
+      "median_robot": 1.8
+     }
+    }
+   }
+  },
+  "reverse_from": {
+   "counts": {
+    "n": 256,
+    "lifted_within_1in": 240,
+    "never_lifted": 5,
+    "unloaded": 4,
+    "never_touched": 0,
+    "pass": true
+   },
+   "falls_960": 0,
+   "past_15deg": 0,
+   "largest_difference_from_check_rise": 6.1035e-06,
+   "per_second_of_powered_hold": {
+    "random": {
+     "lifted_robots": 251,
+     "rise_err_in_median": -0.17681,
+     "command": {
+      "all": 23.639,
+      "hips": 8.5641,
+      "knees": 15.075,
+      "median_robot": 18.4
+     },
+     "past_dead_band": {
+      "all": 23.603,
+      "hips": 8.5538,
+      "knees": 15.049,
+      "median_robot": 18.2
+     },
+     "label_command": {
+      "all": 2.447,
+      "hips": 0.84542,
+      "knees": 1.6016,
+      "median_robot": 1.6
+     },
+     "label_past_dead_band": {
+      "all": 2.447,
+      "hips": 0.84542,
+      "knees": 1.6016,
+      "median_robot": 1.6
+     },
+     "rod_0.1mm": {
+      "all": 12.106,
+      "hips": 4.91,
+      "knees": 7.196,
+      "median_robot": 11.8
+     },
+     "rod_0.25mm": {
+      "all": 9.855,
+      "hips": 3.5259,
+      "knees": 6.3291,
+      "median_robot": 9.6
+     },
+     "rod_0.5mm": {
+      "all": 7.8,
+      "hips": 2.5331,
+      "knees": 5.2669,
+      "median_robot": 7.0
+     }
+    },
+    "corner": {
+     "lifted_robots": 696,
+     "rise_err_in_median": -0.51748,
+     "command": {
+      "all": 6.0721,
+      "hips": 0.7319,
+      "knees": 5.3402,
+      "median_robot": 3.2
+     },
+     "past_dead_band": {
+      "all": 6.0681,
+      "hips": 0.7319,
+      "knees": 5.3362,
+      "median_robot": 3.2
+     },
+     "label_command": {
+      "all": 0.60862,
+      "hips": 0.052874,
+      "knees": 0.55575,
+      "median_robot": 0.0
+     },
+     "label_past_dead_band": {
+      "all": 0.60862,
+      "hips": 0.052874,
+      "knees": 0.55575,
+      "median_robot": 0.0
+     },
+     "rod_0.1mm": {
+      "all": 5.7655,
+      "hips": 2.0201,
+      "knees": 3.7454,
+      "median_robot": 3.4
+     },
+     "rod_0.25mm": {
+      "all": 4.2152,
+      "hips": 0.86236,
+      "knees": 3.3529,
+      "median_robot": 2.4
+     },
+     "rod_0.5mm": {
+      "all": 3.0641,
+      "hips": 0.35718,
+      "knees": 2.7069,
+      "median_robot": 1.6
+     }
+    }
+   }
+  }
+ },
+ "probe": {
+  "rise0_rows_equal_to_saved_scoring": 960,
+  "random lifted": {
+   "robots": 253,
+   "reversals_per_s_as_counted": 116.92,
+   "reversals_per_s_duty_inside_own_dead_band_skipped": 88.988,
+   "reversals_per_s_of_the_label_on_the_same_ticks": 2.083,
+   "share_of_duties_inside_own_dead_band": 0.11823,
+   "mean_abs_duty_over_cap": 0.35621,
+   "duty_sign_equals_label_sign": 0.61716,
+   "label_exactly_zero": 1.3286e-06,
+   "label_at_full_power": 0.44094,
+   "mean_abs_tick_to_tick_output_change": 0.16725,
+   "output_change_if_group_held_at_last_tick": {
+    "cur hip duty echo": 0.062517,
+    "cur knee duty echo": 0.048461,
+    "cur hip current": 0.035145,
+    "cur knee current": 0.029277,
+    "hist duty": 0.090543,
+    "hist current": 0.088641,
+    "hist rods+angles": 0.0093297,
+    "hist gyro+rp": 0.032369,
+    "hist flags+yaw": 0.0017467,
+    "mem hip rods": 0.006401,
+    "mem knee rods": 0.0078144,
+    "mem hip current": 0.069076,
+    "mem knee current": 0.10079,
+    "mem imu roll/pitch": 0.0076985,
+    "mem cmd height": 0.0024757,
+    "mem newest 5 snapshots (0.8-4 s)": 0.051461,
+    "mem oldest 25 snapshots (20-40 s)": 0.0064522,
+    "all currents (now, 0.2 s, 40 s)": 0.15068,
+    "all own duties (now, 0.2 s)": 0.1228,
+    "all currents and own duties": 0.15935,
+    "whole 40 s memory": 0.10904
+   },
+   "mean_abs_tick_to_tick_input_change_in_spreads": {
+    "cur hip duty echo": 0.44535,
+    "cur knee duty echo": 0.33362,
+    "cur hip current": 0.44807,
+    "cur knee current": 0.56974,
+    "hist duty": 0.3876,
+    "hist current": 0.50521,
+    "hist rods+angles": 0.0044648,
+    "hist gyro+rp": 0.14268,
+    "hist flags+yaw": 0.000578,
+    "mem hip rods": 0.0018188,
+    "mem knee rods": 0.0021844,
+    "mem hip current": 0.12804,
+    "mem knee current": 0.17084,
+    "mem imu roll/pitch": 0.0066936,
+    "mem cmd height": 0.0011789,
+    "mem newest 5 snapshots (0.8-4 s)": 0.19463,
+    "mem oldest 25 snapshots (20-40 s)": 0.0023423,
+    "all currents (now, 0.2 s, 40 s)": 0.21365,
+    "all own duties (now, 0.2 s)": 0.38777,
+    "all currents and own duties": 0.24025,
+    "whole 40 s memory": 0.063628
+   },
+   "reversals_per_s_hips": 50.379,
+   "reversals_per_s_knees": 66.542,
+   "raw_output_sign_flips_per_s_12_outputs": 117.73,
+   "share_of_flips_undone_by_holding_group": {
+    "cur hip duty echo": 0.22668,
+    "cur knee duty echo": 0.18001,
+    "cur hip current": 0.054994,
+    "cur knee current": 0.060099,
+    "hist duty": 0.24293,
+    "hist current": 0.27613,
+    "hist rods+angles": 0.028655,
+    "hist gyro+rp": 0.10657,
+    "hist flags+yaw": 0.0053423,
+    "mem hip rods": 0.016778,
+    "mem knee rods": 0.01885,
+    "mem hip current": 0.21787,
+    "mem knee current": 0.38006,
+    "mem imu roll/pitch": 0.024145,
+    "mem cmd height": 0.0085788,
+    "mem newest 5 snapshots (0.8-4 s)": 0.17541,
+    "mem oldest 25 snapshots (20-40 s)": 0.022608,
+    "all currents (now, 0.2 s, 40 s)": 0.52995,
+    "all own duties (now, 0.2 s)": 0.41927,
+    "all currents and own duties": 0.85285,
+    "whole 40 s memory": 0.47297
+   }
+  },
+  "corner lifted": {
+   "robots": 704,
+   "reversals_per_s_as_counted": 95.116,
+   "reversals_per_s_duty_inside_own_dead_band_skipped": 80.893,
+   "reversals_per_s_of_the_label_on_the_same_ticks": 0.775,
+   "share_of_duties_inside_own_dead_band": 0.050734,
+   "mean_abs_duty_over_cap": 0.31888,
+   "duty_sign_equals_label_sign": 0.80368,
+   "label_exactly_zero": 2.3674e-06,
+   "label_at_full_power": 0.42534,
+   "mean_abs_tick_to_tick_output_change": 0.13706,
+   "output_change_if_group_held_at_last_tick": {
+    "cur hip duty echo": 0.043543,
+    "cur knee duty echo": 0.029024,
+    "cur hip current": 0.015729,
+    "cur knee current": 0.022694,
+    "hist duty": 0.057843,
+    "hist current": 0.062449,
+    "hist rods+angles": 0.0074017,
+    "hist gyro+rp": 0.019041,
+    "hist flags+yaw": 0.00015723,
+    "mem hip rods": 0.0041406,
+    "mem knee rods": 0.0078174,
+    "mem hip current": 0.040333,
+    "mem knee current": 0.1114,
+    "mem imu roll/pitch": 0.0050493,
+    "mem cmd height": 0.0023822,
+    "mem newest 5 snapshots (0.8-4 s)": 0.044585,
+    "mem oldest 25 snapshots (20-40 s)": 0.00020898,
+    "all currents (now, 0.2 s, 40 s)": 0.1261,
+    "all own duties (now, 0.2 s)": 0.07758,
+    "all currents and own duties": 0.13317,
+    "whole 40 s memory": 0.10543
+   },
+   "mean_abs_tick_to_tick_input_change_in_spreads": {
+    "cur hip duty echo": 0.3408,
+    "cur knee duty echo": 0.28481,
+    "cur hip current": 0.27422,
+    "cur knee current": 0.64374,
+    "hist duty": 0.31059,
+    "hist current": 0.45544,
+    "hist rods+angles": 0.0034631,
+    "hist gyro+rp": 0.094406,
+    "hist flags+yaw": 0.00012698,
+    "mem hip rods": 0.0013496,
+    "mem knee rods": 0.0017566,
+    "mem hip current": 0.080895,
+    "mem knee current": 0.20681,
+    "mem imu roll/pitch": 0.0039625,
+    "mem cmd height": 0.0011991,
+    "mem newest 5 snapshots (0.8-4 s)": 0.1703,
+    "mem oldest 25 snapshots (20-40 s)": 0.00012077,
+    "all currents (now, 0.2 s, 40 s)": 0.2001,
+    "all own duties (now, 0.2 s)": 0.31079,
+    "all currents and own duties": 0.21701,
+    "whole 40 s memory": 0.060756
+   },
+   "reversals_per_s_hips": 23.964,
+   "reversals_per_s_knees": 71.152,
+   "raw_output_sign_flips_per_s_12_outputs": 95.443,
+   "share_of_flips_undone_by_holding_group": {
+    "cur hip duty echo": 0.19071,
+    "cur knee duty echo": 0.13211,
+    "cur hip current": 0.038775,
+    "cur knee current": 0.068919,
+    "hist duty": 0.18946,
+    "hist current": 0.24916,
+    "hist rods+angles": 0.02842,
+    "hist gyro+rp": 0.07369,
+    "hist flags+yaw": 0.0005834,
+    "mem hip rods": 0.012103,
+    "mem knee rods": 0.023041,
+    "mem hip current": 0.12247,
+    "mem knee current": 0.56114,
+    "mem imu roll/pitch": 0.020687,
+    "mem cmd height": 0.010915,
+    "mem newest 5 snapshots (0.8-4 s)": 0.18534,
+    "mem oldest 25 snapshots (20-40 s)": 0.00099417,
+    "all currents (now, 0.2 s, 40 s)": 0.64437,
+    "all own duties (now, 0.2 s)": 0.3256,
+    "all currents and own duties": 0.8856,
+    "whole 40 s memory": 0.57836
+   }
+  }
+ }
+}
