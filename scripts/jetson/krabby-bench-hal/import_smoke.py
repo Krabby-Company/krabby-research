@@ -16,7 +16,8 @@ values. The runbook's "stage" step gives the exact command; in short:
     when it connects (``krabby_stm_mcusdk``, ``can``, ``cantools``, the STM codec and its
     DBC), and ``pyzed.sl``. A missing one at HAL start only logs "MCU commands will not be
     sent", so it is caught here;
-  - every module it loaded from hal, compute, controller, teleop and firmware comes from the
+  - the recorder and its library import: a missing one only logs that recording is off;
+  - every module it loaded from hal, compute, controller, teleop, firmware and data_collection comes from the
     working directory, not from site-packages or another tree;
   - ``interfaces_for_mode(virtual=False) == ("can0",)`` and ``brs_enabled() is False``;
   - torch was never imported.
@@ -29,7 +30,7 @@ import os
 import sys
 
 EXPECTED_INTERFACES = ("can0",)  # bench-orin.env; P2 adds can1 to both
-PACKAGES = ("hal", "compute", "controller", "teleop", "firmware")
+PACKAGES = ("hal", "compute", "controller", "teleop", "firmware", "data_collection")
 
 
 def main() -> int:
@@ -38,6 +39,8 @@ def main() -> int:
 
     import hal.server.jetson.main  # noqa: F401  (the unit's -m entry point)
     import hal.server.jetson.main_model  # noqa: F401  (portal mode)
+    import data_collection.rotating_bag  # noqa: F401  (KRABBY_RECORD_DIR's recorder)
+    import rosbags.rosbag2  # noqa: F401  (without it the recorder only logs that it's off)
     import hal.server.teleop_portal_signaling  # noqa: F401
     import teleop.edge.robot_settings  # noqa: F401
     import hal.server.jetson.krabby_stm_mcusdk  # noqa: F401  (--stm)

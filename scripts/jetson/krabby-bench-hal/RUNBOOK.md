@@ -208,9 +208,9 @@ EOF
 ```
 
 At the gates' setup step, once Nick has wired the second board, `KRABBY_CAN_INTERFACES=can0,can1`
-(the committed `bench-orin.env` stays `can0`). The check refuses any key but the seven named
-settings: P3a adds `KRABBY_CALIBRATION_FILE=/var/lib/krabby-bench-hal/calibration.json`, which
-P2's gates don't need (they drive nothing). With the control core on, teleop and routines send
+(the committed `bench-orin.env` stays `can0`). The check refuses any key but the eight named
+settings: P6d1 adds `KRABBY_RECORD_DIR` (section 9), and P3a adds
+`KRABBY_CALIBRATION_FILE=/var/lib/krabby-bench-hal/calibration.json`, which P2's gates don't need (they drive nothing). With the control core on, teleop and routines send
 zero to every joint that file doesn't list. The duty caps (sticks 0.3, routines 1.0) stay in the
 unit. Deleting the file puts the HAL back as P1 left it.
 
@@ -366,7 +366,8 @@ Stop and tell Nick unless:
   line after B1 is a stop;
 - there's no `/dev/ttyACM*` and no `0483:5740` device;
 - `can1` is DOWN (P1r runs `can0` only);
-- there's no local env file (7, "No local env file").
+- there's no local env file (7, "No local env file"), or only the one 8a or 9 had Nick write, without
+  `KRABBY_BENCH_TELEOP_URL`.
 
 `systemctl show` may print `ConditionTimestampMonotonic=0` and no `InactiveEnterTimestamp` for
 `krabby-locomotion`: systemd garbage-collects the inactive, disabled unit and loads it fresh for each
@@ -714,6 +715,66 @@ before P4's first stand. The robot stays where it stands: only the sensors are t
   applied the right way round.
 
 Record the commit, both mount files, the run folders and each check's numbers in the test's log.
+
+## 9. Recording the depth cameras (P6d1)
+
+The recorder saves all four cameras uncompressed, each frame with its own time. It runs inside the
+HAL, and records only while a file named `RECORD` exists in its folder.
+
+| Step | Robot-affecting? | Who |
+|---|---|---|
+| Deploy, the local env line, the HAL restart | **yes**: Nick's yes, Nick at the robot | Nick types every `sudo` |
+| Making and removing `RECORD`, checking and copying a recording | no: files only | the robot session |
+
+**Once per Orin.** Deploy as in sections 2 to 4: the lock changed, so 2d builds a new venv, and the
+check changed, so 3.4 runs `install.sh` (`install.sh robot-orin` on the robot's Orin). An Orin with
+the old check refuses the new line, and the HAL doesn't start. Then Nick adds one line to the end of
+the local env file, which keeps the lines it has (6a's command would replace them), and restarts the
+HAL. On the robot's Orin the path is `/home/krabigail/krabby-hal/recordings`:
+
+```bash
+echo 'KRABBY_RECORD_DIR=/home/nicks-bench-orin/krabby-hal/recordings' | sudo tee -a /etc/krabby/krabby-bench-hal.local.env
+cat /etc/krabby/krabby-bench-hal.local.env        # the old lines, then the new one on a line of its own
+```
+
+The HAL then logs `HalDataCollector thread started`. If it logs `The data collector could not start`
+or `Recording disabled`, there is no recorder, and the HAL runs on without it. Removing the line
+turns the recorder off at the next start.
+
+**Record.** On the Orin, as the HAL's user:
+
+```bash
+R=~/krabby-hal/recordings   # the HAL makes this folder when it starts
+touch $R/RECORD          # starts within 0.2 s
+rm $R/RECORD             # stops and closes the recording
+```
+
+- **Remove `RECORD` before power goes off.** An unclosed recording can't be read. One left behind
+  starts a recording at the next boot.
+- **Room:** about 12 MB a second, 0.7 GB a minute, in a new folder every 20 s or so. When less than
+  10 % of the disk is free, the recording ends and nothing is deleted. It then stays off until
+  `RECORD` is removed and, at least a second later, made again. See what is left with `df -h ~`.
+- **Before each stand:** record 5 seconds, remove `RECORD`, and check that every camera is there:
+  ```bash
+  cd ~/krabby-hal/krabby-research
+  PYTHONDONTWRITEBYTECODE=1 ~/krabby-hal/venv/bin/python -m data_collection.tools.camera_times $(ls -dt $R/krabby_* | head -n 1)
+  ```
+  Four lines, one per camera, each `there`. The ZED (`front_rgbd`)
+  not there: no stand. A side camera not there: tell Nick, who decides.
+  Then make `RECORD` again, and check that the folder grows (`du -sh $R`, twice).
+- **After a stand,** give the same command every folder of that recording, not the 5-second one: a
+  folder's name ends in the date and time it was started, so take those from the moment `RECORD` was
+  made for the stand (`ls $R`). `NOT THERE` says when it began. A camera that was there 5 seconds before
+  lift-off and dropped out later doesn't disqualify the stand. A `GAP` is written down as a dropout.
+- The frame times are wall time: the Orin's clock must be synced first (7b's `NTPSynchronized`).
+
+**Copy** to the desktop, then check before deleting anything on the Orin:
+
+```bash
+mkdir -p ~/krabby/stand-recordings        # for the robot's Orin: robot-orin for bench-orin, both places
+rsync -a --info=progress2 bench-orin:krabby-hal/recordings/ ~/krabby/stand-recordings/bench-orin/
+rsync -an --checksum --itemize-changes bench-orin:krabby-hal/recordings/ ~/krabby/stand-recordings/bench-orin/   # prints nothing when the copy is complete
+```
 
 ## One-time: the ZED SDK on the host
 

@@ -35,6 +35,8 @@ from rosbags.rosbag2 import Reader
 from rosbags.typesys import get_typestore
 from rosbags.typesys.stores import Stores
 
+from data_collection.tools.camera_times import camera_report  # noqa: E402
+
 
 def _cfg(tmp: Path) -> DataCollectorConfig:
     return DataCollectorConfig(
@@ -321,3 +323,26 @@ def test_stand_recording_ends_on_a_full_disk_or_failed_write_and_deletes_nothing
     assert polls_when_off[0] == polls_when_off[1]  # off until RECORD is made again, not until it could
     rows = [row for bag in run.bags() for row, _, _ in bag]
     assert rows == ([1, 2, 3] if cause == "full disk" else [1, 3])
+
+
+def test_camera_report_tells_a_live_camera_from_a_missing_a_stuck_and_a_paused_one(tmp_path: Path) -> None:
+    depth, t, tick = np.ones((8, 8), dtype=np.float32), 1_700_000_000_000_000_000, 400_000_000
+    for name, rows in {
+        "live": [(t + i * tick, t + i * tick - 50_000_000) for i in range(4)],
+        "missing": [(t + i * tick, 0) for i in range(4)],
+        "stuck": [(t + i * tick, t) for i in range(4)],  # the last row is 1.2 s after its frame
+        "paused": [(t, t), (t + 2 * tick, t + 2 * tick)],
+    }.items():
+        out = tmp_path / name
+        out.mkdir()
+        run = _StandRun(out, min_free_fraction=0.0)
+        run.play(run.flag.touch, *(_depth_obs(row, depth, frame) for row, frame in rows), run.flag.unlink)
+        report = camera_report([p for p in out.iterdir() if p.is_dir()])
+        assert report["belly_right_tof"] == (False, "NOT THERE: no rows")  # never opened
+        ok, line = report["belly_left_tof"]
+        assert (ok, line.split(":")[0].split(",")[0]) == {
+            "live": (True, "there"),
+            "missing": (False, "NOT THERE in 4 rows"),
+            "stuck": (False, "NOT THERE in 1 rows"),
+            "paused": (False, "GAP"),
+        }[name]

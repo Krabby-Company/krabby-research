@@ -6,6 +6,7 @@ import sys
 import time
 from argparse import Namespace
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -96,3 +97,22 @@ def test_a_recorder_that_cannot_start_does_not_stop_the_hal(tmp_path: Path, capl
     args = Namespace(data_collector_output_dir=str(tmp_path), data_collector_config=str(bad))
     assert runtime.start_data_collector(args, "inproc://obs", "inproc://cmd", None) == (None, None)
     assert "could not start" in caplog.text
+
+
+def test_the_record_dir_setting_starts_the_stand_recorder_and_without_it_nothing_starts(tmp_path: Path, monkeypatch) -> None:
+    from data_collection import collector
+
+    started = MagicMock(return_value=(MagicMock(), MagicMock()))
+    monkeypatch.setattr(collector, "start_collector_thread", started)
+    args = Namespace(data_collector_output_dir=None, data_collector_config=None)
+    for unset in (None, "", " "):
+        monkeypatch.delenv(runtime.RECORD_ENV, raising=False)
+        if unset is not None:
+            monkeypatch.setenv(runtime.RECORD_ENV, unset)
+        assert runtime.start_data_collector(args, "inproc://obs", "inproc://cmd", None) == (None, None)
+    started.assert_not_called()
+    monkeypatch.setenv(runtime.RECORD_ENV, str(tmp_path))
+    runtime.start_data_collector(args, "inproc://obs", "inproc://cmd", None)
+    cfg = started.call_args.args[0]
+    assert (cfg.output_dir, cfg.camera_encode) == (tmp_path, "raw")
+    assert cfg.record_only_with_flag and not cfg.delete_oldest_when_full

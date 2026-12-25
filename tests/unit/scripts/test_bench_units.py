@@ -28,6 +28,7 @@ SETTINGS = (
     "KRABBY_ALLOWED_ROUTINES",
     "KRABBY_CAN_INTERFACES",
     "KRABBY_CALIBRATION_FILE",
+    "KRABBY_RECORD_DIR",
 )
 
 
@@ -186,7 +187,7 @@ def test_committed_env_file_is_can0_only() -> None:
     assert not any(l.startswith(("KRABBY_BENCH_", "KRABBY_RUN_LOG_DIR", "KRABBY_CONTROL_SOCKET", "KRABBY_ALLOWED_ROUTINES")) for l in lines)
 
 
-def test_example_local_file_holds_only_the_seven_names_and_the_gate_values() -> None:
+def test_example_local_file_holds_only_the_eight_names_and_the_gate_values() -> None:
     lines = [l for l in (BENCH / "krabby-bench-hal.local.env.example").read_text().splitlines() if l.strip() and not l.lstrip().startswith("#")]
     values = dict(l.split("=", 1) for l in lines)
     assert sorted(values) == sorted(SETTINGS)
@@ -197,6 +198,7 @@ def test_example_local_file_holds_only_the_seven_names_and_the_gate_values() -> 
     assert values["KRABBY_ALLOWED_ROUTINES"] == "zero_hold"
     assert values["KRABBY_CAN_INTERFACES"] == "can0"
     assert values["KRABBY_CALIBRATION_FILE"] == "/var/lib/krabby-bench-hal/calibration.json"
+    assert values["KRABBY_RECORD_DIR"] == "/home/nicks-bench-orin/krabby-hal/recordings"
 
 
 # -- the commit check's local-settings section --
@@ -297,6 +299,8 @@ def test_check_refuses_a_run_log_dir_or_socket_inside_the_checkout(work: Path) -
     # P3a: the calibration file gets the same test (a file in the checkout dirties it).
     assert "KRABBY_CALIBRATION_FILE" in refused(run_check(work, None, {"KRABBY_CALIBRATION_FILE": str(work / "cal.json")}))
     assert "KRABBY_CALIBRATION_FILE" in refused(run_check(work, None, {"KRABBY_CALIBRATION_FILE": "cal.json"}))
+    # P6d1: a recording in the checkout would dirty it too.
+    assert "KRABBY_RECORD_DIR" in refused(run_check(work, None, {"KRABBY_RECORD_DIR": str(work / "recordings")}))
     sibling = run_check(work, None, {"KRABBY_CALIBRATION_FILE": "/var/lib/krabby-bench-hal/calibration.json"})
     assert "not a git checkout" in refused(sibling)  # past the local section
 
@@ -341,6 +345,7 @@ def test_check_logs_the_local_settings_then_refuses_on_git(work: Path) -> None:
         "KRABBY_ALLOWED_ROUTINES": "zero_hold",
         "KRABBY_CAN_INTERFACES": "can0",
         "KRABBY_CALIBRATION_FILE": "<unset>",
+        "KRABBY_RECORD_DIR": "<unset>",
     }.items():
         assert f"krabby-bench-hal-check: setting {name}={value}" in proc.stdout
     assert proc.stdout.index("setting KRABBY_CAN_INTERFACES") < proc.stdout.index("REFUSED")
