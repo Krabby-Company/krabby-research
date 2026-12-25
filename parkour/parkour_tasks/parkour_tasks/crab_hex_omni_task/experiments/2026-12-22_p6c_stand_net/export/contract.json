@@ -2166,8 +2166,8 @@
   },
   "knee.counts_per_mm": {
    "unit": "counts/mm",
-   "lo": 10.546999999999999,
-   "hi": 10.652999999999999,
+   "lo": 10.547,
+   "hi": 10.653,
    "source": "the band it was drawn from"
   },
   "knee.home_count": {
@@ -3138,7 +3138,7 @@
   }
  },
  "inputs": {
-  "note": "in the contract's units (after each field's offset and scale). A reading is cut at mean +- 6 x (std + 0.001); its past copies share its scaling. constant_in_round_1: any other value reads as that cut, however small the change. never_changed: in no training round, so the network's weights on it are still random and its answer to a change means nothing",
+  "note": "in the contract's units (after each field's offset and scale). A reading is cut at mean +- 6 x (std + 0.001); its past copies share its scaling. constant_in_round_1: a change of 0.006 or more reads as that cut. never_changed: in no training round, so the network's weights on it are still random and its answer to a change means nothing",
   "fields": [
    {
     "name": "hip_rod",

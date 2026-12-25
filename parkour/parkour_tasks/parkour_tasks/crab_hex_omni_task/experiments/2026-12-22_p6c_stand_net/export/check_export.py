@@ -111,7 +111,9 @@ def replay(contract: dict, network, rec: dict) -> dict:
     builder = oc.ContractBuilder(contract, rec["calibration"])  # refuses a calibration outside the trained ranges
     obs_row = {int(k): row for k, row in zip(rec["obs_tick"], rec["obs"])}
     res = {"built": 0, "missed": int(rec["missed"].sum()), "stops": 0, "stop_mismatch": 0, "compared": 0,
-           "duty_err": 0.0, "obs_compared": 0, "obs_err": 0.0, "reasons": set(), "ms": []}
+           "duty_err": 0.0, "obs_compared": 0, "obs_memory_full": 0, "obs_err": 0.0, "reasons": set(), "ms": []}
+    memory = contract["layout"]["memory"]["stand"]
+    fill, since_stop = int(memory["snapshots"]) * int(memory["every_ticks"]), 0
     for k in range(len(rec["now"])):
         if rec["missed"][k]:
             continue
@@ -129,14 +131,16 @@ def replay(contract: dict, network, rec: dict) -> dict:
         res["stops"] += int(built.stop)
         res["reasons"] |= {r.split(":")[0] for r in built.reasons}
         res["stop_mismatch"] += int(built.stop != bool(rec["stop"][k]))
+        since_stop = 0 if built.stop else since_stop + 1
         if built.stop or rec["stop"][k]:
             continue
         res["compared"] += 1
         res["duty_err"] = float(np.fmax(res["duty_err"], np.nan_to_num(np.abs(duty - rec["duty"][k]), nan=np.inf).max()))
         if k in obs_row:
             res["obs_compared"] += 1
+            res["obs_memory_full"] += int(since_stop > fill)
             res["obs_err"] = float(np.fmax(res["obs_err"], np.abs(built.obs - obs_row[k]).max()))
-    res["pass"] = bool(res["compared"] and res["obs_compared"] and not res["stop_mismatch"]
+    res["pass"] = bool(res["compared"] and res["obs_memory_full"] and not res["stop_mismatch"]
                        and res["duty_err"] <= DUTY_TOL and res["obs_err"] <= OBS_TOL)
     return res
 
@@ -151,13 +155,15 @@ def main() -> int:
     ok = sha == contract["network"]["onnx_sha256"]
     print(f"stand_net.onnx {sha[:16]} {'is' if ok else 'IS NOT'} the contract's")
     network = load_network()
-    for name, rec in load_goldens().items():
+    goldens = load_goldens()
+    ok &= bool(goldens)
+    for name, rec in goldens.items():
         r = replay(contract, network, rec)
         ok &= r["pass"]
         print(f"{'pass' if r['pass'] else 'FAIL'} {name}: {r['built']} ticks built, {r['missed']} missed; {r['stops']} stops "
               f"{sorted(r['reasons'])}, {r['stop_mismatch']} not the simulator's; worst duty error {r['duty_err']:.2e} over "
               f"{r['compared']} ticks (at most {DUTY_TOL:g}); worst observation error {r['obs_err']:.2e} over "
-              f"{r['obs_compared']} (at most {OBS_TOL:g}); ms a tick: median {np.median(r['ms']):.2f}, "
+              f"{r['obs_compared']}, {r['obs_memory_full']} with the memory full (at most {OBS_TOL:g}); ms a tick: median {np.median(r['ms']):.2f}, "
               f"99 % {np.percentile(r['ms'], 99):.2f}, worst {max(r['ms']):.2f}")
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1

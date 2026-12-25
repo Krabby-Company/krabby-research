@@ -54,7 +54,7 @@ def trained_ranges(contract: dict, bands: dict, ranges: dict) -> dict:
             "yaw.period": sim["yaw_hall"]["period"]}
     band = {k: (b["lo"], b["hi"]) for k, b in band.items()}
     e = sim["knee_hall"]["counts_per_mm_error"]
-    band["knee.counts_per_mm"] = (cpm * (1.0 + e["lo"]), cpm * (1.0 + e["hi"]))
+    band["knee.counts_per_mm"] = (round(cpm * (1.0 + e["lo"]), 6), round(cpm * (1.0 + e["hi"]), 6))
     for typ in oc.TYPES:
         band[f"{typ}.duty_cap"] = tuple(bands["robot"]["duty_cap"][1:3])
         band[f"{typ}.vref_mv"] = tuple(round(min(1000.0 * amps / VREF_MA_PER_MV, VREF_MAX_MV), 3)
@@ -101,8 +101,8 @@ def inputs(contract: dict, net) -> dict:
     for t in range(contract["history_ticks"]):  # the past copies of a reading agree with it
         assert torch.equal(untouched[n + t * width:n + (t + 1) * width], untouched[:width])
     return {"note": "in the contract's units (after each field's offset and scale). A reading is cut at mean +- "
-                    f"{stand_net.INPUT_CLAMP:g} x (std + {SPREAD_FLOOR:g}); its past copies share its scaling. constant_in_round_1: any "
-                    "other value reads as that cut, however small the change. never_changed: in no training round, so the "
+                    f"{stand_net.INPUT_CLAMP:g} x (std + {SPREAD_FLOOR:g}); its past copies share its scaling. constant_in_round_1: a "
+                    f"change of {stand_net.INPUT_CLAMP * SPREAD_FLOOR:g} or more reads as that cut. never_changed: in no training round, so the "
                     "network's weights on it are still random and its answer to a change means nothing",
             "fields": fields}
 

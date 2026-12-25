@@ -36,6 +36,11 @@ fresh start after a stop, memory snapshots 39 ticks apart instead of 40, and the
 
 - Decoding raw CAN bytes: it starts from decoded signals.
 - A yaw's `homed_this_boot`, which the robot can't report until P3d: the check sets it.
+- **A robot whose constants differ from nominal.** All three recordings have the nominal pot ends, counts/mm, yaw period, homes, yaw centres
+  and IMU mounts, so a builder that ignored the calibration's own would still pass. `test_obs_contract_builder.py` covers those.
+- **Stops other than the hip pot's dead zone**, such as a stale board or IMU: none was in any of the 64 rises.
+- **A restart as the robot would have it.** The simulator kept driving through `stop_and_restart`'s stops, and that moved the hip out of its dead
+  zone. On the robot a stop means no duties, so it stays stopped.
 - A hip upper-limit or knee limit flag that is on: none was in any of the 64 recorded rises. `test_obs_contract_builder.py` covers how they are read.
 
 ## The trained ranges
@@ -50,7 +55,7 @@ band has the band's ends; one worked out from several draws has the lowest and h
 | Hip limits | 75 to 134, and 511 to 600 counts |
 | Knee scale | 10.547 to 10.653 counts/mm |
 | Knee limits, from the uncurled end | 49 to 216, and 1,330 to 1,506 counts |
-| VREF: hip, knee, yaw | 2,424 to 3,000; 1,000 to 3,000; 1,697 to 2,545 mV |
+| VREF: hip, knee, yaw | 2,425 to 3,000; 1,000 to 3,000; 1,697 to 2,545 mV |
 | Duty cap | 0.7 to 1.0 |
 | Yaw period, and its arc's ends from the centre | 961 to 1,002; -312 to -261 and 262 to 312 counts |
 | IMU mounts | within 1 deg in roll and pitch, 2 deg in yaw |
@@ -61,17 +66,21 @@ The rest (stall readings, hip pins, the crank ratio) are in `contract.json`.
 
 1. **Nick's open decision:** the planned stop for a joint at its duty cap for over 1 s. In the simulator it would stop 84 of 256 robots with
    this network (`../RECORD.md`).
-2. **Stop when a `never_changed` input changes:** the yaw duties (always 0) and the RR hip's upper-limit flag. The network's weights on them are
-   still random.
-3. **The other hip upper-limit and both knee limit flags are nearly as bad.** They were off through training's first round, which fixed the
-   input scaling, so one coming on reads as the largest value an input can have. They did come on later in training, how often wasn't
-   logged. DESIGN's stop covers only a joint pushing into its limit.
+2. **Decide what to do when a hip upper-limit or knee limit flag comes on.** They were off through training's first round, which fixed the input
+   scaling, so one coming on reads as the largest value an input can have. In a test on average inputs, one such flag on for 11 ticks moved the
+   12 duties by 0.3 to 1.3 on average (1.0 is full throttle). They did come on later in training, but how often wasn't logged, so whether that
+   response is right isn't known. DESIGN's stop covers only a joint pushing into its limit.
+3. **Stop when a `never_changed` input changes:** the yaw duties (always 0) and the RR hip's upper-limit flag. The network's weights on them are
+   still random. In the same test they moved the duties by 0.04 or less.
 4. **Knee limits 50 counts inside each end (P3b's) pass by one count at the uncurled end** (49 is the least). At the curled end they pass only if the
    knee's travel is at most 1,556 counts; P3b accepts 1,479 to 1,638 and expects about 1,545.
 5. **The knee's home:** this contract counts from the uncurled end. P3's home is the curled end, so `home_count` is that count minus the travel.
 6. **The IMUs** report in the frame `body` (P2b). The robot's calibration must name `body`, with the mounts at 0, not the contract's nominal names.
 7. **Yaws near square before the start.** At the joint, training's readings had a spread of 0.4 deg.
-8. **Run this check on the Orin,** on the onnxruntime build the HAL will use.
+8. **Check each hip's limits against its own pot ends.** The ranges compare them as raw counts, so they accept a pot that ends at 570 with
+   its limit at 600, which is 10 mm past the switch and never trips. Training had the limits 5 to 20 mm inside the upper end and 25 to 40 mm
+   inside the lower.
+9. **Run this check on the Orin,** on the onnxruntime build the HAL will use.
 
 ## How it was made
 
