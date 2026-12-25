@@ -37,7 +37,9 @@ fresh start after a stop, memory snapshots 39 ticks apart instead of 40, and the
 - Decoding raw CAN bytes: it starts from decoded signals.
 - A yaw's `homed_this_boot`, which the robot can't report until P3d: the check sets it.
 - **A robot whose constants differ from nominal.** All three recordings have the nominal pot ends, counts/mm, yaw period, homes, yaw centres
-  and IMU mounts, so a builder that ignored the calibration's own would still pass. `test_obs_contract_builder.py` covers those.
+  and IMU mounts, so a builder that ignored the calibration's own would still pass. `test_obs_contract_builder.py`
+  varies the knee homes, the yaw centres and direction and an IMU mount. **No test varies the pot ends, the counts/mm or the size of the yaw period.**
+- A yaw duty other than 0: it is 0 on every tick of the recordings. `test_obs_contract_builder.py` covers how it is read.
 - **Stops other than the hip pot's dead zone**, such as a stale board or IMU: none was in any of the 64 rises.
 - **A restart as the robot would have it.** The simulator kept driving through `stop_and_restart`'s stops, and that moved the hip out of its dead
   zone. On the robot a stop means no duties, so it stays stopped.
@@ -68,10 +70,10 @@ The rest (stall readings, hip pins, the crank ratio) are in `contract.json`.
    this network (`../RECORD.md`).
 2. **Decide what to do when a hip upper-limit or knee limit flag comes on.** They were off through training's first round, which fixed the input
    scaling, so one coming on reads as the largest value an input can have. In a test on average inputs, one such flag on for 11 ticks moved the
-   12 duties by 0.3 to 1.3 on average (1.0 is full throttle). They did come on later in training, but how often wasn't logged, so whether that
+   12 duties by 0.4 to 1.9 on average (1.0 is full throttle). They did come on later in training, but how often wasn't logged, so whether that
    response is right isn't known. DESIGN's stop covers only a joint pushing into its limit.
 3. **Stop when a `never_changed` input changes:** the yaw duties (always 0) and the RR hip's upper-limit flag. The network's weights on them are
-   still random. In the same test they moved the duties by 0.04 or less.
+   still random. In the same test they moved the duties by 0.03 or less on average.
 4. **Knee limits 50 counts inside each end (P3b's) pass by one count at the uncurled end** (49 is the least). At the curled end they pass only if the
    knee's travel is at most 1,556 counts; P3b accepts 1,479 to 1,638 and expects about 1,545.
 5. **The knee's home:** this contract counts from the uncurled end. P3's home is the curled end, so `home_count` is that count minus the travel.
