@@ -24,6 +24,7 @@ __pycache__/
 # raw probe arrays below a campaign's top level; reference banks at <campaign>/*.npz stay
 */*/**/*.npz
 !*/statics/statics_*.npz
+!*/export/goldens.npz
 # raw per-source RSI harvests (merge intermediates, ~24 MB each); the merged bank stays tracked
 */rsi_bank_*_raw.npz
 # the bundled checkpoint of record (re-inclusion works because head/ itself is not excluded)
