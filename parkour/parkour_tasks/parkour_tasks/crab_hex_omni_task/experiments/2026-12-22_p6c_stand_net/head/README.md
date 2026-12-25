@@ -4,6 +4,7 @@
 full run (`../RECORD.md`, PR 3), the one the bar judged. **It is not the stand network of record**, which is in `policy/`.
 
 - **Input:** the contract's stand observation, version 2 (2,635 numbers). **Output:** 12 duties, hips then knees.
+- **Exported** for the Orin in `../export/` (ONNX, contract with trained ranges, golden check).
 - **Load it** with `../scripts/stand_net.py`'s `load`, which refuses a run whose contract, bands or label differ. `play.py` can't load it.
 - **Score it** (from the repo's root, under Isaac's python; a whole seed takes about 3 min):
 
