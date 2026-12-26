@@ -178,6 +178,46 @@ def test_a_known_snapshot_converts_through_the_calibration():
     assert raw["yaw_limit_hi_crank"][i] == pytest.approx(2 * math.pi * 280 / 981)
 
 
+def _posed(scales, pose):
+    """A robot in ``pose`` whose sensors have ``scales``: its calibration and the counts its boards report. ``pose``, a
+    leg each: the hip rod's mm from its lower switch, the knee rod's mm from home, the crank's turns from its centre.
+    ``scales``, a leg each: ``(pot_lo, pot_hi, counts_per_mm, period)``. The travel limits sit at the same mm and turns
+    on every robot, so their counts move with the scales too."""
+    cal, sdk = _calibration(), _healthy()
+    for leg, (hip_mm, knee_mm, turns), (lo, hi, cpm, period) in zip(C["leg_ids"], pose, scales, strict=True):
+        def pot(mm):
+            return lo + (hi - lo) * mm / 200.0
+
+        joints = cal["joints"][str(leg)]
+        joints["H"].update(pot_lo=lo, pot_hi=hi, limit_lo=pot(30.0), limit_hi=pot(185.0))
+        joints["K"].update(counts_per_mm=cpm, limit_lo=10.0 * cpm, limit_hi=135.0 * cpm)
+        joints["Y"].update(period=period, arc_lo=-0.28 * period, arc_hi=0.3 * period)
+        sdk.board(leg, pot=pot(hip_mm), hall_k=knee_mm * cpm, hall_y=turns * period)
+    return cal, sdk
+
+
+def test_the_same_pose_reads_the_same_whatever_each_legs_pot_ends_counts_per_mm_and_yaw_period():
+    # a real robot's legs each have their own; the sim's calibration keeps them at nominal, so the golden test can't
+    # see one ignored, or read from another leg
+    pose = [(60.0, 20.0, 0.05), (80.0, 40.0, -0.1), (100.0, 60.0, 0.15), (120.0, 80.0, -0.2), (140.0, 100.0, 0.25),
+            (160.0, 120.0, -0.25)]
+    own = [(0.0, 570.0, 10.547, 961.0), (6.0, 618.0, 10.653, 1002.0), (1.0, 610.0, 10.56, 970.0),
+           (5.0, 575.0, 10.64, 990.0), (3.0, 580.0, 10.58, 965.0), (4.0, 606.0, 10.62, 998.0)]
+    command = [0.9] + [0.0] * 12
+    built = []
+    for scales in ([(2.0, 594.0, 10.6, 981.0)] * 6, own):
+        cal, sdk = _posed(scales, pose)
+        res = _builder(calibration=cal).build(_state(sdk), command, kind="stand")
+        assert not res.stop, res.reasons
+        hip_mm, knee_mm, turns = np.array(pose).T
+        raw = res.raw
+        assert np.allclose(raw["hip_rod"], 0.45 + hip_mm / 1000, rtol=0, atol=1e-12)
+        assert np.allclose(raw["knee_rod"], C["sensors"]["knee"]["rod_at_home_m"] + knee_mm / 1000, rtol=0, atol=1e-12)
+        assert np.allclose(raw["yaw_crank"], 2 * math.pi * turns, rtol=0, atol=1e-12)
+        built.append(res.obs)
+    assert np.allclose(built[0], built[1], rtol=0, atol=1e-9)               # angles, limits, history and memory too
+
+
 def test_the_imu_mount_turns_a_slots_reading_into_the_body_frame():
     sdk = _healthy()
     sdk.imu_sample("zed", roll=0.0, pitch=0.1, gyro=(0.2, 0.0, 0.0))

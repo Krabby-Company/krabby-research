@@ -38,7 +38,7 @@ fresh start after a stop, memory snapshots 39 ticks apart instead of 40, and the
 - A yaw's `homed_this_boot`, which the robot can't report until P3d: the check sets it.
 - **A robot whose constants differ from nominal.** All three recordings have the nominal pot ends, counts/mm, yaw period, homes, yaw centres
   and IMU mounts, so a builder that ignored the calibration's own would still pass. `test_obs_contract_builder.py`
-  varies the knee homes, the yaw centres and direction and an IMU mount. **No test varies the pot ends, the counts/mm or the size of the yaw period.**
+  covers those: it varies the pot ends, counts/mm and yaw period leg by leg, and the knee homes, the yaw centres and direction and an IMU mount.
 - A yaw duty other than 0: it is 0 on every tick of the recordings. `test_obs_contract_builder.py` covers how it is read.
 - **Stops other than the hip pot's dead zone**, such as a stale board or IMU: none was in any of the 64 rises.
 - **A restart as the robot would have it.** The simulator kept driving through `stop_and_restart`'s stops, and that moved the hip out of its dead
