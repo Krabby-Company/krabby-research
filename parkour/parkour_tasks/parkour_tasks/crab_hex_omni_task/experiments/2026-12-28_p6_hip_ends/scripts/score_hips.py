@@ -9,6 +9,8 @@ the pot.
 - ``play_0_2``: play 0 / 1 / 2 mm, as the SLA08s measured on 12-28 have.
 - ``h2_pot``: ``as_trained``, with a full-out count of 427 as on the robot's 500 N hip, and the same spread for its size.
 
+``--higher-in``: ask every robot for this much more height than it is scored on (default 0).
+
   RUN 1200 OUT/<hips>_fr_<seed> score_hips.py --hips HIPS --ckpt CKPT --seed SEED   (RUN: ``../../2026-12-27_p6c_knee_range``)
 
 Writes ``check.json``, which ``../../2026-12-27_p6c_knee_range/scripts/summarize.py`` reads.
@@ -27,6 +29,7 @@ ap.add_argument("--out", type=Path, required=True)
 ap.add_argument("--hips", choices=("as_trained", "play_0_2", "h2_pot"), required=True)
 ap.add_argument("--ckpt", type=Path, required=True)
 ap.add_argument("--seed", type=int, required=True)
+ap.add_argument("--higher-in", type=float, default=0.0)
 ap.add_argument("--headless", action="store_true")
 args = ap.parse_args()
 sys.argv = [str(CHECK_RISE), "--out", str(args.out), "--headless", "--servo", "net", "--ckpt", str(args.ckpt.resolve()),
@@ -43,12 +46,12 @@ pot["play_mm"].update(zip(("lo", "centre", "hi"), (0.0, 1.0, 2.0) if args.hips =
 if args.hips == "h2_pot":
     pot["pot_hi"].update({k: H2_POT_HI * pot["pot_hi"][k] / nominal["pot_hi"] for k in ("lo", "centre", "hi")})
     nominal["pot_hi"] = H2_POT_HI               # each hip is calibrated to its own model's ends, near enough
-rnd = CR.rise(args.seed, drive)
+rnd = CR.rise(args.seed, drive, higher_in=args.higher_in)
 drawn = [i for i, r in enumerate(CR.ROWS) if r["kind"] == "random"]
 truth = {k: CR.contract.truth[k][drawn] for k in ("play", "pot_lo", "pot_hi")}
 rand = [e for e in rnd["rows"] if e["kind"] == "random"]
 dead_zone = [e for e in rand if "hip_pot_dead_zone" in e["stop_bits"]]
-res = {"hips": args.hips, "servo_cfg": servo_cfg, "knee_set": "fr", "seed": args.seed, "nan_seen": rnd["nan_seen"],
+res = {"hips": args.hips, "higher_in": args.higher_in, "servo_cfg": servo_cfg, "knee_set": "fr", "seed": args.seed, "nan_seen": rnd["nan_seen"],
        "bar": None if rnd["nan_seen"] else CR.GATES.bar({args.seed: rnd["rows"]}),
        "dead_zone_robots": {**CR.GATES.counts(dead_zone), "falls": sum(e["G4_fell"] for e in dead_zone)},
        "drawn_min_mean_max": {k: [float(v.min()), float(v.double().mean()), float(v.max())] for k, v in truth.items()},

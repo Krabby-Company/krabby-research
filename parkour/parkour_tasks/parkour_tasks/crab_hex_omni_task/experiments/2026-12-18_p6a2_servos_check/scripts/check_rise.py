@@ -705,7 +705,7 @@ def rocking(roll, pitch, gap, lift_s: float, end_s: float) -> dict:
             "corner_on_table": corner < 0.15 and tilt > 2.0}
 
 
-def rise(seed: int, driver, hold_s=T_END_S, start_hold_s=0.0) -> dict:
+def rise(seed: int, driver, hold_s=T_END_S, start_hold_s=0.0, higher_in=0.0) -> dict:
     """One round of the table rise with the robots, table, tiles and spots ``seed`` draws; returns its rows and trace.
 
     ``driver(obs, s) -> (hip duty, knee duty)``, ``(N, 6)`` each in the action term's leg order (``KIT.LEGS``), once a
@@ -716,7 +716,7 @@ def rise(seed: int, driver, hold_s=T_END_S, start_hold_s=0.0) -> dict:
     the privileged servo's duties at these rods; and ``label``, its duties at the true ones, whoever drives.
 
     ``hold_s``: the powered hold at the top; ``start_hold_s``: a hold at the start height before the ramp. Each a number
-    or ``(N,)`` per env."""
+    or ``(N,)`` per env. ``higher_in``: asked for on top of each row's rise, which is still what the row is scored on."""
     rows = draw_rows(seed)
     reseed(seed)
     lv_t = torch.tensor([r["level"] for r in rows], dtype=terr.terrain_levels.dtype, device=terr.terrain_levels.device)
@@ -751,7 +751,7 @@ def rise(seed: int, driver, hold_s=T_END_S, start_hold_s=0.0) -> dict:
     table_in, rise_in = col("table_in"), col("rise_in")
     mass_kg = col("mass_kg")
     h_start = table_in * IN + ROOT_ABOVE_BELLY_M
-    h_cmd = h_start + rise_in * IN
+    h_cmd = h_start + (rise_in + higher_in) * IN
     assert float(h_cmd.max()) <= qmap.h_range[1]
     assert tuple(SN3W.LEGS) == tuple(KIT.LEGS), (SN3W.LEGS, KIT.LEGS)
 
