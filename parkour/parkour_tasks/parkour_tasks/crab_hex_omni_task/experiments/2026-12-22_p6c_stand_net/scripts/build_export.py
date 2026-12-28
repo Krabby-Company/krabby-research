@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Makes ``../export``'s ``stand_net.onnx``, ``contract.json`` and ``goldens.npz`` from ``head/model_150.pt`` and what
+"""Makes an export's ``stand_net.onnx``, ``contract.json`` and ``goldens.npz`` from a checkpoint and what
 ``record_export.py`` read from the simulator. No simulator: torch, onnx and numpy.
 
-  python build_export.py --goldens DIR --ranges DIR
+  python build_export.py --ckpt CKPT --goldens DIR --ranges DIR --export DIR
 """
 import argparse
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -14,8 +15,6 @@ import numpy as np
 import torch
 
 HERE = Path(__file__).resolve().parent
-EXPORT, CKPT = HERE.parent / "export", HERE.parent / "head/model_150.pt"
-CKPT_SHA256 = "53074fa37f3465094b99a6810afb2306a6c55473eaf2bfcdb6fe6eb74c9a0088"
 Q_JSON = HERE.parents[1] / "2026-12-18_p6a2_duty_plant/results/q_sla08_nominal.json"
 sys.path[:0] = [str(HERE.parents[6]), str(HERE)]
 
@@ -35,8 +34,8 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def export_onnx(net) -> Path:
-    path = EXPORT / "stand_net.onnx"
+def export_onnx(net, export: Path) -> Path:
+    path = export / "stand_net.onnx"
     torch.onnx.export(net, torch.zeros(1, stand_net.N_OBS), str(path), input_names=["obs"], output_names=["duty"],
                       opset_version=17, dynamo=False)
     return path
@@ -44,7 +43,7 @@ def export_onnx(net) -> Path:
 
 # ---------------------------------------------------------------------------------------------- the contract
 def trained_ranges(contract: dict, bands: dict, ranges: dict) -> dict:
-    """The contract's slots, filled. A constant drawn straight from a band gets the band's ends (which 150 rounds of draws
+    """The contract's slots, filled. A constant drawn straight from a band gets the band's ends (which training's draws
     come within 2 % of but never touch: a duty cap of exactly 1.0 or a pot end of exactly 0 is inside the band). One
     worked out from several draws gets the lowest and highest value training had."""
     sim, nominal = contract["sim"], contract["nominal_calibration"]
@@ -84,10 +83,12 @@ def trained_ranges(contract: dict, bands: dict, ranges: dict) -> dict:
 def inputs(contract: dict, net) -> dict:
     """Each reading's mean and spread in training's first round, which the network's input scaling is fixed to, and the
     readings that never changed. Those are certain: a weight on an input that is always at its mean gets no gradient, so
-    it still is what the seed's initialisation gave it."""
+    it still is what the seed's initialisation gave it (P6c's full run's, which a fine-tune of it starts from). A switched
+    off reading's weights are all 0."""
     torch.manual_seed(100_000)  # ``train.py``: the seed, then the network, nothing drawn between
     start = stand_net.StandNet().layers[0].weight.data
     untouched = (net.layers[0].weight.data == start).all(dim=0)
+    off = (net.layers[0].weight.data == 0.0).all(dim=0)
     fields, n = [], 0
     lay = contract["layout"]
     for section, group in (("frame", lay["frame"]), ("limits", lay["limits"]), ("command", lay["command"]["stand"])):
@@ -95,19 +96,22 @@ def inputs(contract: dict, net) -> dict:
             ix = slice(n, n + int(f["n"]))
             std = (net.spread[ix].double() - SPREAD_FLOOR).clamp_min(0.0)
             fields.append({"name": f["name"], "section": section, "mean": net.mean[ix].tolist(), "std": std.tolist(),
-                           "constant_in_round_1": (std < 1e-6).tolist(), "never_changed": untouched[ix].tolist()})
+                           "constant_in_round_1": (std < 1e-6).tolist(), "never_changed": untouched[ix].tolist(),
+                           "switched_off": off[ix].tolist()})
             n += int(f["n"])
     width = sum(int(f["n"]) for f in lay["frame"])
     for t in range(contract["history_ticks"]):  # the past copies of a reading agree with it
-        assert torch.equal(untouched[n + t * width:n + (t + 1) * width], untouched[:width])
+        for flag in (untouched, off):
+            assert torch.equal(flag[n + t * width:n + (t + 1) * width], flag[:width])
     return {"note": "in the contract's units (after each field's offset and scale). A reading is cut at mean +- "
                     f"{stand_net.INPUT_CLAMP:g} x (std + {SPREAD_FLOOR:g}); its past copies share its scaling. constant_in_round_1: a "
                     f"change of {stand_net.INPUT_CLAMP * SPREAD_FLOOR:g} or more reads as that cut. never_changed: in no training round, so the "
-                    "network's weights on it are still random and its answer to a change means nothing",
+                    "network's weights on it are still random and its answer to a change means nothing. switched_off: the network's "
+                    "weights on it are 0, now and in the past, so it never moves a duty",
             "fields": fields}
 
 
-def build_contract(net, ck: dict, ranges: dict, onnx: Path) -> dict:
+def build_contract(net, ck: dict, ckpt: Path, ranges: dict, onnx: Path) -> dict:
     contract = oc.load_contract()
     assert contract["version"] == ck["contract_version"]
     scenario = ck["bands"]["scenario"]
@@ -115,8 +119,8 @@ def build_contract(net, ck: dict, ranges: dict, onnx: Path) -> dict:
     assert ck["outputs"] == [f"{leg}_{joint}" for joint in ("hip", "knee") for leg in contract["legs"]]
     contract["trained_ranges"] = trained_ranges(contract, ck["bands"], ranges)
     contract["network"] = {
-        "file": "stand_net.onnx", "onnx_sha256": sha256(onnx), "checkpoint": "../head/model_150.pt",
-        "checkpoint_sha256": CKPT_SHA256, "kind": "stand", "input": "obs", "input_width": stand_net.N_OBS, "output": "duty",
+        "file": "stand_net.onnx", "onnx_sha256": sha256(onnx), "checkpoint": os.path.relpath(ckpt, onnx.parent),
+        "checkpoint_sha256": sha256(ckpt), "kind": "stand", "input": "obs", "input_width": stand_net.N_OBS, "output": "duty",
         "dtype": "float32", "tick_s": contract["rates"]["tick_s"]}
     contract["outputs"] = {
         "note": "the network's 12 duties in order; + extends the actuator, as SET_DUTY's. The runtime cuts each to +- its "
@@ -153,7 +157,7 @@ def pick(raw) -> dict:
     return {"plain": plain, "missed_ticks": most_missed, "stop_and_restart": max(refills, key=refills.get)}
 
 
-def build_goldens(folder: Path) -> None:
+def build_goldens(folder: Path, export: Path) -> None:
     raw = np.load(folder / "goldens_raw.npz")
     raw = {k: raw[k] for k in raw.files}
     robots = json.loads((folder / "goldens_calibration.json").read_text())
@@ -177,25 +181,24 @@ def build_goldens(folder: Path) -> None:
         out.update({f"{name}/obs_tick": raw["obs_tick"][at], f"{name}/obs": raw["obs"][at, i],
                     f"{name}/calibration": np.array(json.dumps(robots[i]))})
         print(f"{name}: robot {i}, {t} ticks, {int(rec['missed'][:t, i].sum())} missed, {int(rec['stop'][:t, i].sum())} stops")
-    np.savez_compressed(EXPORT / "goldens.npz", **out)
+    np.savez_compressed(export / "goldens.npz", **out)
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--goldens", required=True, type=Path)
-    ap.add_argument("--ranges", required=True, type=Path)
+    for name in ("--ckpt", "--goldens", "--ranges", "--export"):
+        ap.add_argument(name, required=True, type=lambda p: Path(p).resolve())
     args = ap.parse_args()
-    assert sha256(CKPT) == CKPT_SHA256
-    ck = torch.load(CKPT, map_location="cpu", weights_only=True)
+    ck = torch.load(args.ckpt, map_location="cpu", weights_only=True)
     net = stand_net.StandNet()
     net.load_state_dict(ck["net"])
     net.eval()
-    onnx = export_onnx(net)
-    contract = build_contract(net, ck, json.loads((args.ranges / "ranges_drawn.json").read_text()), onnx)
-    (EXPORT / "contract.json").write_text(json.dumps(contract, indent=1) + "\n")
-    build_goldens(args.goldens)
+    onnx = export_onnx(net, args.export)
+    contract = build_contract(net, ck, args.ckpt, json.loads((args.ranges / "ranges_drawn.json").read_text()), onnx)
+    (args.export / "contract.json").write_text(json.dumps(contract, indent=1) + "\n")
+    build_goldens(args.goldens, args.export)
     for name in ("stand_net.onnx", "contract.json", "goldens.npz"):
-        print(name, (EXPORT / name).stat().st_size, sha256(EXPORT / name))
+        print(name, (args.export / name).stat().st_size, sha256(args.export / name))
 
 
 if __name__ == "__main__":

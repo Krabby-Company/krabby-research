@@ -209,14 +209,19 @@ def _yh8() -> dict:
                                          "datasheet's ratio), 1.0-1.4x"),
         "f_stall": (f_stall, f_lo, f_hi, f"{src}; {f_src}"),
         "k_f": (k_f, 0.8 * k_f, 1.35 * k_f, f"{src}; 500 N / (80 W / 24 V - I_idle)"),
-        "i_idle": (i_idle, 0.15, 0.9, f"{src}; no-load current not on the label: 0.3 A, the desk rig's yh8 preset "
-                                      "(P3a A9). Top 0.9 A (P6b PR 4's G1, Nick 12-22; was 0.6 A): the bench YH8 ran "
-                                      "unloaded at 0.61-0.73 A (P1's G4, P3a sitting 1), a widening for those logs"),
+        "i_idle": (i_idle, 0.15, 3.3, f"{src}; no-load current not on the label: 0.3 A, the desk rig's yh8 preset "
+                                      "(P3a A9). It also carries the current a rubbing leg costs. Top 3.3 A (Nick "
+                                      "12-27; was 0.9 A, P6b PR 4's G1): the robot's front right knee needed 2.0-2.5 "
+                                      "A over a stand's travel and up to 3.1 A further out in P3b sitting 1, 1.3-1.7 "
+                                      "A in sitting 2; the bench YH8 ran unloaded at 0.61-0.73 A"),
         "i_lim": tuple(VREF_MA_PER_MV * mv / 1000.0 for mv in VREF_BAND_MV["yh8"][:3])
                  + (f"{src}; the VREF current limit at {VREF_MA_PER_MV} mA/mV (nominal, unverified) of the VREF band: "
                     f"{VREF_BAND_MV['yh8'][3]}",),
-        "f_hold": (4500.0, 2250.0, 4500.0, "YH8-523D self-lock 4500 N (old datasheet; realized_plant.SELF_LOCK_N), not "
-                                           "on the label: the most it holds"),
+        "f_hold": (800.0, 400.0, 4500.0, "stand-in for the load where the screw starts to slip, never measured: 800 N "
+                                         "is the self-locking rating of the YH8-523D datasheet's row J (500 N, 38 / 33 "
+                                         "mm/s, 4.5 A at 24 V: this actuator), half of it to well past it (Nick 12-27; "
+                                         "was 2250-4500 N about 4500, row B's maximum load read as this one's "
+                                         "self-lock). The construction check has at least 1 kN held by these"),
         "creep": (5e-7, 0.0, 2e-6, "stand-in, no measurement: 0.5 mm/s per kN past the hold; the old rods held "
                                    "(11-26)"),
         "creep_p": (0.5, None, None, "stand-in, drawn per joint: half the joints never creep"),

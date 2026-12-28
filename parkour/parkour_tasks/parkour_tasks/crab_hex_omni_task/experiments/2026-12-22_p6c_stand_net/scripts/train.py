@@ -9,6 +9,11 @@ labels from a sample of every round so far. Rows of robots that have fallen stay
 
   run under the shared GPU lock: python train.py --out DIR --rounds 20 --score-every 10 --headless
 
+``--start CKPT --first-round R`` fine-tunes a checkpoint trained before the knee's bands widened on 12-27
+(``2026-12-27_p6c_knee_range``): it plays rounds R to ``--rounds`` with those rounds' learning rate, teacher's share and
+holds. The network's knee-limit inputs are switched off for good (``stand_net.switch_off``) and its standardisation is
+kept. The buffer starts empty, so the first ``COLLECT_ROUNDS`` rounds only fill it.
+
 Writes ``train_log.jsonl`` (a line a round), ``model_R.pt`` at every scoring and ``model_last.pt`` after every round.
 Each scoring is ``check_rise.py --servo net`` on seed 4245, in a process of its own (the terrain mesh depends on the
 seed); it runs under this process's GPU lock.
@@ -16,6 +21,7 @@ seed); it runs under this process's GPU lock.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import math
@@ -38,6 +44,7 @@ PHASES = ("start_hold", "before_lift_off", "rising", "hold")
 KEEP, BUFFER_ROWS, WEIGHT_MAX = 0.25, 1_500_000, 20.0
 HELD_OUT = 0.1                          # of each round's robots: never trained on, their loss logged
 LR, BATCH, STEPS = 3e-4, 8192, 1000     # a round's learning steps; the rate falls on a cosine over the whole run
+COLLECT_ROUNDS = 4                      # a fine-tune's rounds before it learns: P6c's buffer was full after 4
 #: the label's servo: a gentler gain than the teacher's 35/s, and sums that unwind (RECORD.md, PR 2)
 LABEL = ("--kp", "20", "--unwind-s", "4")
 #: the position-holding controller's numbers on seed 4245 (the plan's): a score beats it on all three
@@ -99,18 +106,11 @@ class Buffer:
         return self.obs[i], self.label[i], self.phase[i]
 
 
-def standardise(net, contract: dict, obs) -> None:
+def standardise(net, reading: list, obs) -> None:
     """Fix the network's input standardisation from these rows (the first round's, all teacher-driven). A past value gets
-    its own reading's mean and spread now: 40 s back, the first round holds little but copies of the start, whose
-    spread says nothing about a later round's."""
-    lay = contract["layout"]
-    column, n = {}, 0
-    for f in lay["frame"] + lay["limits"] + lay["command"]["stand"]:
-        column[f["name"]] = list(range(n, n + f["n"]))
-        n += f["n"]
-    frame = [c for f in lay["frame"] for c in column[f["name"]]]
-    memory = [c for name in lay["memory"]["stand"]["fields"] for c in column[name]]
-    reading = list(range(n)) + frame * contract["history_ticks"] + memory * lay["memory"]["stand"]["snapshots"]
+    its own reading's mean and spread now (``reading``: ``stand_net.readings``'s list): 40 s back, the first round holds
+    little but copies of the start, whose spread says nothing about a later round's."""
+    n = max(reading) + 1
     assert len(reading) == obs.shape[1], (len(reading), obs.shape)
     net.mean[:] = obs[:, :n].mean(dim=0)[reading].to(net.mean)
     net.spread[:] = (obs[:, :n].std(dim=0) + 0.001)[reading].to(net.spread)
@@ -271,7 +271,11 @@ def main() -> None:
     ap.add_argument("--rounds", type=int, required=True)
     ap.add_argument("--score-every", type=int, required=True)
     ap.add_argument("--seed", type=int, default=100_000, help="the terrain mesh's; round r draws from seed + r")
+    ap.add_argument("--start", type=Path, default=None, help="fine-tune this checkpoint")
+    ap.add_argument("--first-round", type=int, default=1, help="the round a fine-tune starts at, of --rounds")
     args, isaac = ap.parse_known_args()
+    if (args.start is None) != (args.first_round == 1):
+        ap.error("--start and --first-round go together")
     seeds = range(args.seed, args.seed + args.rounds + 1)
     assert not set(seeds) & {SCORE_SEED, *BAR_SEEDS}, "a scoring seed"
     sys.argv = [str(CHECK_RISE), "--out", str(args.out / "sim"), "--servo", "priv", "--slop", "--n-random", str(ROBOTS),
@@ -283,21 +287,30 @@ def main() -> None:
                 "keep": KEEP, "buffer_rows": BUFFER_ROWS, "held_out": HELD_OUT}
     torch.manual_seed(args.seed)
     gen = torch.Generator().manual_seed(args.seed)
-    net = CR.SN.StandNet().to(dev).eval()
+    if args.start is None:
+        net, learn_from = CR.SN.StandNet().to(dev).eval(), 1
+    else:
+        net, _ = CR.SN.load(args.start, config, dev, knee_bands_before_12_27=True)
+        CR.SN.switch_off(net, CR.CONTRACT)
+        learn_from = args.first_round + COLLECT_ROUNDS
+        settings.update({"start": args.start.name, "start_sha256": hashlib.sha256(args.start.read_bytes()).hexdigest(),
+                         "first_round": args.first_round, "learn_from": learn_from,
+                         "switched_off": list(CR.SN.SWITCHED_OFF)})
     opt = torch.optim.Adam(net.parameters(), lr=LR)
     buf = Buffer(torch, CR.SN.N_OBS, args.seed)
     alone = args.rounds / 3.0                                   # the network drives every robot from this round on
     scores, stop = [], None
     log = open(args.out / "train_log.jsonl", "w")
-    for r in range(1, args.rounds + 1):
+    for r in range(args.first_round, args.rounds + 1):
         t0 = time.time()
         share = max(0.0, 1.0 - (r - 1) / max(alone - 1.0, 1e-9))
         held_rows, line = play_round(CR, net, r, args.seed + r, share, gen, buf)
         if r == 1:
-            standardise(net, CR.CONTRACT, buf.obs[:buf.n])
+            standardise(net, CR.SN.readings(CR.CONTRACT)[1], buf.obs[:buf.n])
         t1 = time.time()
         if not line["nan"]:
-            line["train_loss"] = learn(torch, net, opt, buf, STEPS, (r - 1) * STEPS, args.rounds * STEPS, dev)
+            line["train_loss"] = (learn(torch, net, opt, buf, STEPS, (r - 1) * STEPS, args.rounds * STEPS, dev)
+                                  if r >= learn_from else {})
             line["held_out_loss"] = held_out_loss(torch, net, held_rows, dev)
             line["nan"] = not (all(math.isfinite(x) for x in line["train_loss"].values() if x is not None)
                                and all(bool(torch.isfinite(p).all()) for p in net.parameters()))

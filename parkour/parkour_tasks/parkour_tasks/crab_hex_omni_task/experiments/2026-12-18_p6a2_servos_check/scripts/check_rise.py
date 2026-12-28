@@ -92,7 +92,12 @@ duties change sign over the powered hold, zeros skipped, summed over the 12 hips
 
 ``--servo net --ckpt PATH`` (P6c PR 2) scores a stand network (``2026-12-22_p6c_stand_net/scripts/stand_net.py``): it
 drives from the stand observation and nothing else, its duties cut to the robot's own cap as the actuator cuts them. A
-checkpoint trained with another contract version, action mode, bands, label gain or output order is refused.
+checkpoint trained with another contract version, action mode, bands, label gain or output order is refused;
+``--knee-bands-before-12-27`` allows one trained before the knee's four bands widened.
+
+``--knee-set fr|all`` (``2026-12-27_p6c_knee_range``, Nick 12-27) scores robots whose front right knee, or all six, may
+uncurl to 94 mm (1,000 counts) from the curled end and no further. The other knees' lower limits come from the band
+before 12-27, and every other draw stays the one it is without the option.
 
 ``--pre-lift-cap off`` (P6b) lifts the teacher's 0.05 m cap on ``I_h`` before the first lift-off (to ``h_max_m``).
 
@@ -197,6 +202,10 @@ ap.add_argument("--servo", choices=("priv", "posture", "posture_floors", "net"),
                 help="posture_floors: the posture servo on the teacher's per-leg heights (floor offsets, tilt loop); "
                      "net: the stand network at --ckpt")
 ap.add_argument("--ckpt", default=None, help="net: the checkpoint (P6c's train.py)")
+ap.add_argument("--knee-bands-before-12-27", action="store_true",
+                help="net: allow a checkpoint trained before the knee's four bands widened (stand_net.KNEE_BANDS_12_27)")
+ap.add_argument("--knee-set", choices=("fr", "all"), default=None,
+                help="hold the front right knee's lower limit, or all six, 94 mm from the curled end")
 ap.add_argument("--teacher-rule", choices=("from_start", "sn3"), default="from_start",
                 help="how the teacher brings in the floor offsets (priv and posture_floors): from the start (Nick "
                      "12-19) or sn3's ramp from touchdown")
@@ -320,11 +329,17 @@ for t, typ in enumerate(da.TYPES):
 for name in ("delay_s", "arc_margin_rad"):
     c, lo, hi, _ = da.ENV_PRIORS[name]
     BANDS.append((f"env.{name}", "env", name, lo, hi))
+#: ``--knee-set``: the held knees; their lower limit from the uncurled end (the window's 146 mm less 94), and the others'
+KNEE_SETS = {"fr": ("FR",), "all": tuple(KIT.LEGS)}
+KNEE_LIMIT, KNEE_HELD_INSET_MM = "knee_hall.limit_lo_inset_mm", 52.0
+KNEE_LIMIT_BEFORE_12_27 = {"lo": 5.0, "centre": 10.0, "hi": 20.0}
 PIN_KEY = {"u_in": "du", "d_in": "dd", "r_in": "dr", "phase_deg": "dphase"}
 for key in pk.SPEC_KEYS:
     h = float(pk.DEFAULT_HALF_WIDTHS[key])
     BANDS.append((f"pins.{key}", "pin", PIN_KEY[key], -h, h))
 for path, b in CBANDS:
+    if args.knee_set and path == KNEE_LIMIT:
+        b = KNEE_LIMIT_BEFORE_12_27
     BANDS.append((f"contract.{path}", "contract", path, float(b["lo"]), float(b["hi"])))
 for name, (c, lo, hi) in SCENARIO.items():
     BANDS.append((f"scenario.{name}", "scenario", name, lo, hi))
@@ -457,7 +472,8 @@ def net_config() -> dict:
             "outputs": [f"{leg}_{joint}" for joint in ("hip", "knee") for leg in KIT.LEGS],
             "bands": {"law": {typ: numbers(p) for typ, p in PRIORS.items()}, "robot": numbers(da.ENV_PRIORS),
                       "pins": dict(pk.DEFAULT_HALF_WIDTHS),
-                      "contract": {path: [b["centre"], b["lo"], b["hi"]] for path, b in CBANDS},
+                      "contract": {path: [b["centre"], b["lo"], b["hi"], *([b["shape"]] if "shape" in b else [])]
+                                   for path, b in CBANDS},
                       "scenario": {k: list(v) for k, v in SCENARIO.items()}, "slop": SLOP_ENV if SLOP else None,
                       "terrain_levels": [LEVEL_LO, LEVEL_HI], "coarse_mm": args.coarse_mm}}
 
@@ -558,6 +574,7 @@ _orig_credraw = contract.redraw
 CB_STATE = {"ids": None}
 # the sampler's own contract dicts (``build_obs_contract`` loads its copy): match them by path
 cband_of = {id(b): path for path, b in contract_bands(contract.sim) if path != "board.phase_s"}
+assert tuple(contract.legs) == tuple(KIT.LEGS), contract.legs
 assert sorted(cband_of.values()) == sorted(p for p, _ in CBANDS), "the sampler's contract bands differ from the file's"
 
 
@@ -565,11 +582,15 @@ def band_patch(u, b):
     ids = CB_STATE["ids"]
     if ids is None or id(b) not in cband_of:
         return _orig_band(u, b)
+    path = cband_of[id(b)]
+    held = args.knee_set is not None and path == KNEE_LIMIT
+    if held:
+        b = KNEE_LIMIT_BEFORE_12_27
     lo, c, hi = float(b["lo"]), float(b["centre"]), float(b["hi"])
     uc = (c - lo) / (hi - lo) if hi > lo else 0.5
     u2 = u.clone()
     pos = {int(e): k for k, e in enumerate(ids.tolist())}
-    name = "contract." + cband_of[id(b)]
+    name = "contract." + path
     for i in ctl:
         if i not in pos:
             continue
@@ -577,7 +598,10 @@ def band_patch(u, b):
         if i in corner_of and corner_of[i][0] == name:
             val = 0.0 if corner_of[i][1] == "lo" else 1.0
         u2[pos[i]] = val
-    return _orig_band(u2, b)
+    out = _orig_band(u2, b)
+    if held:
+        out[:, [KIT.LEGS.index(leg) for leg in KNEE_SETS[args.knee_set]]] = KNEE_HELD_INSET_MM
+    return out
 
 
 def contract_redraw(ids, *a, **k):
@@ -917,6 +941,7 @@ def rise(seed: int, driver, hold_s=T_END_S, start_hold_s=0.0) -> dict:
     rock = []                                                   # roll, pitch, lowest belly corner, every TRACE_S
     sign_last = torch.zeros((N, 12), device=dev)                # each duty's last sign in the powered hold (0: none yet)
     reversals = torch.zeros(N, device=dev)
+    knee_lowest = torch.full((N, 6), float("inf"), device=dev)  # each knee rod's shortest under power: furthest uncurled
     nan_seen = False
     contract.restart(slice(None))       # the robot's runner starts with the rise: its first build fills the past
     for kt in range(n_N + n_0):
@@ -951,6 +976,7 @@ def rise(seed: int, driver, hold_s=T_END_S, start_hold_s=0.0) -> dict:
             "t": t, "phase": phase, "lifted": torch.isfinite(lift_t), "h_lim": h_lim,
             "heights": teacher.heights(h_lim, t), "read_h": read_h, "read_k": read_k, "bits": bits, "cap_h": cap_h, "cap_k": cap_k, "teacher": teacher,
             "priv": lambda rod_h, rod_k: duties(priv(rod_h, rod_k)), "label": duties(out)})
+        knee_lowest = torch.where(active[:, None], torch.minimum(knee_lowest, term._knee_rod_len.float()), knee_lowest)
         sat_h, sat_k = dh_raw.abs() >= cap_h, dk_raw.abs() >= cap_k
         on = active[:, None]
         dh = torch.where(on, dh_raw, torch.zeros_like(dh_raw))
@@ -1000,6 +1026,9 @@ def rise(seed: int, driver, hold_s=T_END_S, start_hold_s=0.0) -> dict:
     wall_s = time.time() - t_wall
     stall_h = stall_force(duty.laws["hip"].p, duty.duty_cap[:, 0:1]).cpu()
     stall_k = stall_force(duty.laws["knee"].p, duty.duty_cap[:, 1:2]).cpu()
+    # each knee's shortest rod less where its lower limit really is
+    knee_limit = (contract.cal[("knee", "limit_lo")] - contract.cal[("knee", "home_count")]) / contract.truth["cpm"]
+    knee_margin_mm = 1000.0 * (knee_lowest - contract.sen["knee"]["window_m"][0]) - knee_limit - contract.truth["home_err"]
 
     # ---------------------------------------------------------------------------------------------- results
     PH = torch.stack([x[0] for x in ph_all])
@@ -1064,6 +1093,8 @@ def rise(seed: int, driver, hold_s=T_END_S, start_hold_s=0.0) -> dict:
              "toe_xy_drift_mm_move_descent_settle": [round(1000 * float(x), 1) for x in toe_moved[i]],
              "toe0_above_terrain_in": [round(float(x) / IN, 3) for x in (toe0[i] - toe0_terr[i])],
              "hip_stall_n": round(float(stall_h[i].mean()), 1), "knee_stall_n": round(float(stall_k[i].mean()), 1),
+             "knee_stall_min_n": round(float(stall_k[i].min()), 1),
+             "knee_lower_limit_margin_mm": [round(float(x), 1) for x in knee_margin_mm[i]],
              "phases": by_phase(i),
              "read_err_mm": {"hip": qs((EH[:, i].abs() * 1000).flatten()), "knee": qs((EK[:, i].abs() * 1000).flatten()),
                              "hip_signed_mean": float(torch.nanmean(EH[:, i]) * 1000)},
@@ -1091,7 +1122,7 @@ def rise(seed: int, driver, hold_s=T_END_S, start_hold_s=0.0) -> dict:
 def scoring_driver():
     """``--servo``'s driver for :func:`rise`, and its settings for ``check.json``."""
     if args.servo == "net":
-        net, ck = SN.load(args.ckpt, net_config(), dev)
+        net, ck = SN.load(args.ckpt, net_config(), dev, knee_bands_before_12_27=args.knee_bands_before_12_27)
 
         @torch.no_grad()
         def drive_net(obs, s):
@@ -1133,7 +1164,7 @@ if __name__ == "__main__":
     cen = [e for e in rnd["rows"] if e["kind"] == "centre"]
     dead_zone = [e for e in rand if "hip_pot_dead_zone" in e["stop_bits"]]       # the real robot stops there
     res = {"what": "P6a2 PR D check: sn3's table rise on the duty robot; P6b PR 1: on SH's field terrain", "servo": args.servo, "servo_cfg": servo_cfg,
-           "set": args.rowset, "verdict": GATES.verdict(rand, rnd["rows"], cen),
+           "set": args.rowset, "knee_set": args.knee_set, "verdict": GATES.verdict(rand, rnd["rows"], cen),
            # a run that blew up has no score
            "bar": None if rnd["nan_seen"] else GATES.bar({args.seed: rnd["rows"]}),
            "dead_zone_robots": {**GATES.counts(dead_zone), "falls": sum(e["G4_fell"] for e in dead_zone)},

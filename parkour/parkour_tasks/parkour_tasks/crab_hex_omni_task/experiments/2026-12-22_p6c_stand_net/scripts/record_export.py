@@ -6,11 +6,14 @@ driving. Every tick it keeps what each robot's Orin would hold (the newest arriv
 each IMU, with their times), the height command, the stop bits, whether the bus owner missed the tick, and the
 network's 12 duties before the cap; every 250 ticks also the whole observation.
 
-``--what ranges``: each constant's lowest and highest value over the robots of all 150 training rounds. A round's draws
-are repeated from its own seed by the resets the simulator calls, without the rise. Rounds 1 and 150 are also started
-as training started them (:func:`check_rise.rise`), and must give the same robots exactly.
+``--what ranges``: each constant's lowest and highest value over the robots of all the training rounds. A round's draws
+are repeated from its own seed by the resets the simulator calls, without the rise. The first and last rounds are also
+started as training started them (:func:`check_rise.rise`), and must give the same robots exactly.
 
-  python record_export.py --what goldens|ranges --out DIR --headless
+  python record_export.py --what goldens|ranges --ckpt CKPT [--knee-set fr|all] --out DIR --headless
+
+``--ckpt``: the network; its own settings say which rounds and seeds trained it. ``--knee-set`` (goldens): hold the front
+right knee, or all six, to 94 mm from the curled end, as ``check_rise.py`` does.
 """
 import argparse
 import importlib.util
@@ -19,7 +22,6 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-CKPT = HERE.parent / "head/model_150.pt"
 GOLDEN_SEED, GOLDEN_ROBOTS, GOLDEN_HOLD_S, OBS_EVERY = 4250, 64, 45.0, 250
 
 
@@ -34,11 +36,11 @@ class Started(Exception):
     """The round's robots are drawn: nothing more is needed of it."""
 
 
-def record_goldens(CR, out: Path) -> None:
+def record_goldens(CR, ckpt: Path, out: Path) -> None:
     import numpy as np
 
     torch, contract, dev = CR.torch, CR.contract, CR.dev
-    net, _ = CR.SN.load(CKPT, CR.net_config(), device=dev)
+    net, _ = CR.SN.load(ckpt, CR.net_config(), device=dev)
     ticks, obs_at, cal = [], {}, {}
 
     @torch.no_grad()
@@ -66,7 +68,7 @@ def record_goldens(CR, out: Path) -> None:
     print(f"[RECORD] {len(ticks)} ticks of {CR.N} robots", flush=True)
 
 
-def record_ranges(CR, out: Path, rounds: int, seed0: int) -> None:
+def record_ranges(CR, out: Path, first: int, last: int, seed0: int) -> None:
     torch, contract, term = CR.torch, CR.contract, CR.term
     everyone = torch.arange(CR.N, device=CR.dev)
 
@@ -100,7 +102,7 @@ def record_ranges(CR, out: Path, rounds: int, seed0: int) -> None:
         raise Started
 
     same = {}
-    for r in (1, rounds):
+    for r in (first, last):
         try:
             CR.rise(seed0 + r, begin)
         except Started:
@@ -109,34 +111,40 @@ def record_ranges(CR, out: Path, rounds: int, seed0: int) -> None:
         same[r] = {name: bool(torch.equal(real[name], again[name])) for name in real}
         assert all(same[r].values()), (r, [n for n, ok in same[r].items() if not ok])
     lo, hi = {}, {}
-    for r in range(1, rounds + 1):
+    for r in range(first, last + 1):
         for name, x in replay(seed0 + r).items():
             assert bool(torch.isfinite(x).all()), (r, name)
             lo[name] = min(lo.get(name, float("inf")), float(x.min()))
             hi[name] = max(hi.get(name, float("-inf")), float(x.max()))
     (out / "ranges_drawn.json").write_text(json.dumps({
-        "rounds": rounds, "robots_per_round": CR.N, "seeds": [seed0 + 1, seed0 + rounds],
+        "rounds": last - first + 1, "robots_per_round": CR.N, "seeds": [seed0 + first, seed0 + last],
         "same_robots_as_the_rise_in_rounds": sorted(same), "drawn": {n: [lo[n], hi[n]] for n in sorted(lo)}}, indent=1))
-    print(f"[RECORD] ranges of {rounds} rounds x {CR.N} robots", flush=True)
+    print(f"[RECORD] ranges of {last - first + 1} rounds x {CR.N} robots", flush=True)
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--what", choices=("goldens", "ranges"), required=True)
     ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--ckpt", required=True, type=Path)
+    ap.add_argument("--knee-set", choices=("fr", "all"), default=None)
     args, isaac = ap.parse_known_args()
+    if args.what == "ranges" and args.knee_set:
+        ap.error("--knee-set is for the goldens: training's robots had none")
     args.out.mkdir(parents=True, exist_ok=True)
     T = load_train()
-    rounds, seed0 = 150, 100_000                                # the full run's (head/model_150.pt, ``args``)
+    import torch
+    trained = torch.load(args.ckpt, map_location="cpu", weights_only=True)["args"]
+    first, last, seed0 = trained.get("first_round", 1), trained["rounds"], trained["seed"]
     seed, robots = (GOLDEN_SEED, GOLDEN_ROBOTS) if args.what == "goldens" else (seed0, T.ROBOTS)
-    assert GOLDEN_SEED not in {T.SCORE_SEED, *T.BAR_SEEDS, *range(seed0, seed0 + rounds + 1)}
+    assert GOLDEN_SEED not in {T.SCORE_SEED, *T.BAR_SEEDS, *range(seed0, seed0 + last + 1)}
     sys.argv = [str(T.CHECK_RISE), "--out", str(args.out / "sim"), "--servo", "priv", "--slop", "--n-random", str(robots),
-                "--repeats", "0", *T.LABEL, "--seed", str(seed), *isaac]
+                "--repeats", "0", *T.LABEL, "--seed", str(seed), *(("--knee-set", args.knee_set) if args.knee_set else ()), *isaac]
     CR = T.load_module(T.CHECK_RISE, "check_rise")
     if args.what == "goldens":
-        record_goldens(CR, args.out)
+        record_goldens(CR, args.ckpt, args.out)
     else:
-        record_ranges(CR, args.out, rounds, seed0)
+        record_ranges(CR, args.out, first, last, seed0)
     print("[RECORD] done", flush=True)
     CR.env.close()
     CR.app.close()

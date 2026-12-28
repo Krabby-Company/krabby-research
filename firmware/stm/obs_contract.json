@@ -2253,7 +2253,7 @@
   }
  },
  "sim": {
-  "note": "The sim's draws (triangular on lo, centre, hi; per episode unless said), provisional: PR D assembles the band table and P6b sets the widths. Truth is drawn; the builder converts with nominal_calibration (the plan: 'turned back into rod length and angle with the nominal calibration'), except the per-robot constants the calibration holds (limits, stall_ma, long-arc ends), which the sim's calibration takes from the drawn robot.",
+  "note": "The sim's draws (triangular on lo, centre, hi, or uniform on lo, hi where a band's shape says so; per episode unless said), provisional: PR D assembles the band table and P6b sets the widths. Truth is drawn; the builder converts with nominal_calibration (the plan: 'turned back into rod length and angle with the nominal calibration'), except the per-robot constants the calibration holds (limits, stall_ma, long-arc ends), which the sim's calibration takes from the drawn robot.",
   "board": {
    "phase_s": {
     "lo": 0.0,
@@ -2371,18 +2371,19 @@
     "source": "YH8 10.58 vs 10.62 counts/mm on two strokes (P3a sitting 1 (plans/orin-stand-net/P3-calibration/P3a-RESULTS.md, ANSWERS.md 20-21)), relative"
    },
    "home_error_mm": {
-    "lo": -0.5,
+    "lo": -10.0,
     "centre": 0.0,
-    "hi": 0.5,
+    "hi": 10.0,
     "unit": "mm",
-    "source": "the - end repeats within 2 counts, -2150 / -2148 / -2150 (P3a sitting 1 (plans/orin-stand-net/P3-calibration/P3a-RESULTS.md, ANSWERS.md 20-21))"
+    "source": "the assumed travel's error or a home that stops short, either but not both (Nick 12-27; was +-0.5 mm, the bench YH8's repeat): the front right knee's travel is about 1497 counts by its bare rod, not the 1545 assumed, 4.5 mm, and its sitting-1 curl at the homing current stopped 6-7 mm short of sitting 2's homes (plans/orin-stand-net/P3-calibration/P3b-RESULTS.md)"
    },
    "limit_lo_inset_mm": {
     "lo": 5.0,
     "centre": 10.0,
-    "hi": 20.0,
+    "hi": 66.0,
+    "shape": "uniform",
     "unit": "mm",
-    "source": "stand-in for P3's inset above home"
+    "source": "from the uncurled end; a knee held to 1000 counts (94 mm) from its curled end has its limit at 47-52 mm (P3b2; Nick 12-27; was 5-20 mm, triangular, a stand-in for P3's inset above home). The centre is the check's centre draw only"
    },
    "limit_hi_inset_mm": {
     "lo": 5.0,

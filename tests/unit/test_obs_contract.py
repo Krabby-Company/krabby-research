@@ -603,12 +603,13 @@ def test_the_knee_and_yaw_halls_are_integer_counts_at_the_drawn_scale():
         assert abs(hall_y - want_y) <= 0.5 + 1e-6
     assert checked > 40
     raw, _, _ = s.evaluate()
-    # turned back with the nominal calibration: off by the drawn scale and home errors, never more
+    # turned back with the nominal calibration: off by the drawn home error, and by the drawn scale's, never more
     t = float(s.latest()["board_emit"][0, b])
     x_mm = (0.40 + 0.01 * t - C["sensors"]["knee"]["rod_at_home_m"]) * 1000.0
     cpm_err = abs(float(s.truth["cpm"][0, b]) / C["nominal_calibration"]["knee"]["counts_per_mm"] - 1.0)
-    bound_k = (x_mm * cpm_err + abs(float(s.truth["home_err"][0, b])) * (1 + cpm_err) + 0.06) / 1000.0
-    assert abs(float(raw["knee_rod"][0, b]) - (0.40 + 0.01 * t)) <= bound_k
+    home_mm = float(s.truth["home_err"][0, b])
+    bound_k = (abs(x_mm - home_mm) * cpm_err + 0.06) / 1000.0
+    assert abs(float(raw["knee_rod"][0, b]) - (0.40 + 0.01 * t - home_mm / 1000.0)) <= bound_k
     per_err = abs(float(s.truth["period"][0, b]) / C["nominal_calibration"]["yaw"]["period"] - 1.0)
     bound_y = 0.5 * t * per_err + abs(float(s.truth["centre_err"][0, b])) * (1 + per_err) + 2 * math.pi * 0.6 / 961
     assert abs(float(raw["yaw_crank"][0, b]) - 0.5 * t) <= bound_y
@@ -843,10 +844,26 @@ def test_the_calibration_takes_nominal_scales_and_the_drawn_robots_limits():
     lim_lo, lim_hi = s.cal[("hip", "limit_lo")], s.cal[("hip", "limit_hi")]
     assert bool((lim_lo > C["sensors"]["hip"]["dead_zone_counts"]).all())
     assert bool((lim_hi < s.truth["pot_hi"]).all()) and bool((lim_lo > s.truth["pot_lo"]).all())
-    assert bool((s.cal[("knee", "limit_lo")] > 0).all())
+    # the knee's lower limit reads the drawn home error off, so it can be below home (P6c, 12-27)
+    inset = (s.cal[("knee", "limit_lo")] - s.cal[("knee", "home_count")]) / s.truth["cpm"] + s.truth["home_err"]
+    band = C["sim"]["knee_hall"]["limit_lo_inset_mm"]
+    assert bool((inset > band["lo"] - 0.1).all()) and bool((inset < band["hi"] + 0.1).all())
     arc = s.cal[("yaw", "arc_hi")] / nom["yaw"]["period"] * 2 * math.pi
     assert float(arc.mean()) == pytest.approx(1.8, abs=0.1)                     # PR B's arc limit, in counts
     assert bool((s.cal[("hip", "stall_ma")] > 0).all())
+
+
+def test_a_uniform_band_is_drawn_evenly_and_moves_no_other_draw():
+    even, _ = _sampler(n=500, seed=4)
+    peaked = json.loads(json.dumps(C))
+    band = peaked["sim"]["knee_hall"]["limit_lo_inset_mm"]
+    assert band.pop("shape") == "uniform"
+    other, _ = _sampler(n=500, seed=4, contract=peaked)
+    inset = (even.cal[("knee", "limit_lo")] - even.cal[("knee", "home_count")]) / even.truth["cpm"] + even.truth["home_err"]
+    share = torch.histc(inset.float(), bins=4, min=band["lo"], max=band["hi"]) / inset.numel()
+    assert bool(((share - 0.25).abs() < 0.03).all())                            # 3,000 draws: 4 sd of a quarter's share
+    assert all(torch.equal(even.truth[k], other.truth[k]) for k in even.truth)
+    assert [k for k in even.cal if not torch.equal(even.cal[k], other.cal[k])] == [("knee", "limit_lo")]
 
 
 def test_the_calibration_carries_the_maps_own_pins_and_crank_and_every_motors_vref():
