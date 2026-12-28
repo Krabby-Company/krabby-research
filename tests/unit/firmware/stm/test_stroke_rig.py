@@ -1636,7 +1636,7 @@ def test_a_loaded_leg_is_said_and_released_at_the_push_that_loaded_it(press_plan
         assert let_go(b) == 0
         said = capsys.readouterr()
         unhomed = then != "a STOP"
-        assert ("check that the leg is free" in said.err) is unhomed and ("the leg is backed off" in said.out) is not unhomed
+        assert ("still counts as LOADED" in said.err and "Nobody touches it" in said.err) is unhomed and ("the leg is backed off" in said.out) is not unhomed
         assert {s for s in b.sent if s[0]} == {(-1.0, 700)} and at - knee.hall >= 150
         assert last(b)["result"]["backed_off"] is True and board_limits(b)[0] == 0 and b.ctx.vref_mv[3] == SAVED_VREF_MV
         assert b.request("last_press", leg=1)["data"]["push"]["backed_off"] is True

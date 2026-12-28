@@ -1688,7 +1688,8 @@ def cmd_press_release(link: Link, leg: int, ask: Ask = input) -> int:
     if result.get("home") is None:
         _say(
             f"{label}: the knee came back {result['back_off']['counts']} counts, but it isn't homed, so whether it is clear of "
-            f"its stop isn't known: check that the leg is free. Its board limits are OFF: run home {leg} next", err=True,
+            f"its stop isn't known. Leg {leg} still counts as LOADED, even with the power off. Nobody touches it. Its board limits "
+            f"are OFF. Look from outside its swing, and if nothing is in its way, run home {leg} next", err=True,
         )
         return 0
     _say(f"{label}: the leg is backed off. Its board limits are OFF: run home {leg} next")
