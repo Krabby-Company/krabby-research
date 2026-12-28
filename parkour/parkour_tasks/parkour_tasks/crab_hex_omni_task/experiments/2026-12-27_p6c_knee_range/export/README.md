@@ -28,7 +28,8 @@ From the draws of all 60 rounds. The runtime refuses to start on a calibration o
 | Knee lower limit, from the uncurled end | 49 to 216 counts | **-48 to 803** |
 | Knee upper limit, from the uncurled end | 1,330 to 1,506 counts | **1,236 to 1,603** |
 
-The other ranges are the same to within a count or a few percent; `contract.json` has them all.
+The other ranges are the same to within a count or a few percent; `contract.json` has them all. The hips' limits are in mm from each hip's own ends: 25.0 to
+44.6 for the lower and 172.3 to 202.0 for the upper (P6c's list, item 8).
 
 - **The front right knee's limits (P3b2) pass,** by its measured travel (498 and 1,448 counts) and by the assumed one (546 and 1,496).
 - **Its saved current limit doesn't:** 400 mV, where training had 1,000 to 3,000 mV.
@@ -43,6 +44,13 @@ P6c's list still holds, except:
 3. **Its item 5, the knee's home, matters more.** The check can't see a wrong home. Training had it up to 10 mm off, and the front right's two known errors add up to more than
    that. So measure each knee's travel first, and use it to work out `home_count`.
 4. **Its item 1, a joint at its duty cap for over 1 s:** in a 60 s hold it would stop 104 of 256 robots with this network.
+
+And two results on the robot's hips (`../../2026-12-28_p6_hip_ends/RECORD.md`):
+
+5. **Nick's open decision: with 0 to 2 mm of hip play this network stands about 6 mm (0.25 in) lower than asked,** and 686 of 768 robots finish within 1 in,
+   where 693 were asked. Good hips show 0.4 to 1.5 mm with no load. Asking for 0.24 in more height would probably fix it; that is arithmetic, not run yet.
+6. **With every hip as coarse as the front left's (427 counts fully out) it holds up:** 699 of 768. But 24 more of the 768 robots would stop with a hip in its dead
+   zone, since 30 counts is 13 mm on that pot.
 
 ## How it was made
 

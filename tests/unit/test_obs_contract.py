@@ -987,7 +987,7 @@ def test_the_numpy_builder_refuses_the_sims_calibration_outside_a_filled_range()
     s, _ = _sampler(n=1, seed=2)
     cal = s.calibration(0)
     filled = json.loads(json.dumps(C))
-    values = oc.calibration_values(cal)
+    values = oc.calibration_values(C, cal)
     for name, slot in filled["trained_ranges"].items():
         if isinstance(slot, dict):
             slot["lo"], slot["hi"] = min(values[name]) - 1.0, max(values[name]) + 1.0

@@ -290,7 +290,7 @@ def main() -> None:
     if args.start is None:
         net, learn_from = CR.SN.StandNet().to(dev).eval(), 1
     else:
-        net, _ = CR.SN.load(args.start, config, dev, knee_bands_before_12_27=True)
+        net, _ = CR.SN.load(args.start, config, dev, knee_bands_before_12_27=True, hip_play_before_12_28=True)
         CR.SN.switch_off(net, CR.CONTRACT)
         learn_from = args.first_round + COLLECT_ROUNDS
         settings.update({"start": args.start.name, "start_sha256": hashlib.sha256(args.start.read_bytes()).hexdigest(),

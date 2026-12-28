@@ -1,0 +1,15 @@
+campaign: 2026-12-28_p6_hip_ends
+era: B
+dates: "2026-12-28"
+question: Can the runtime accept hips whose pots end at other counts than training's, and does the current export's network stand the
+  simulated robot with the little play good hips have, or with every hip as coarse as the robot's 500 N one?
+verdict: 'The runtime now judges a hip''s travel limits in mm from its own ends, so the exports accept both hips. With the coarse pot on every
+  hip the network holds up: 232 / 227 / 240 of 256 within 1 in on seeds 4242-4244 (699 in all, 693 asked), 6 falls. With 0 to 2 mm of
+  play it falls short: 230 / 221 / 235 (686), 4 falls, standing about 6 mm lower than on 12-27 because it learned to allow for about 5 mm of
+  play. Nothing trained; not run on the robot (RECORD.md).'
+plant: A15+B_hw1124_sla08
+aliases: []
+records: [RECORD.md]
+head:
+  none: "no training; the network scored is 2026-12-27_p6c_knee_range's head"
+paths_note: false

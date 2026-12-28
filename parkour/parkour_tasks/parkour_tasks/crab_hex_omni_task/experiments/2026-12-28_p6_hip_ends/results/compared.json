@@ -1,0 +1,105 @@
+{
+ "as_trained": {
+  "seeds": [
+   4242
+  ],
+  "identical_rows": 256,
+  "robots": 256,
+  "within_1in": [
+   238
+  ],
+  "within_1in_12_27": [
+   238
+  ],
+  "lost": 0,
+  "gained": 0,
+  "over_1in_low": 16,
+  "over_1in_high": 1,
+  "falls": 3,
+  "falls_12_27": 3,
+  "dead_zone": 21,
+  "dead_zone_12_27": 21,
+  "mean_play_mm": 5.02,
+  "stands_lower_in": {
+   "mean": 0.0,
+   "share": 0.0
+  },
+  "within_1in_if_0.24in_higher": [
+   247
+  ]
+ },
+ "h2_pot": {
+  "seeds": [
+   4242,
+   4243,
+   4244
+  ],
+  "identical_rows": 0,
+  "robots": 768,
+  "within_1in": [
+   232,
+   227,
+   240
+  ],
+  "within_1in_12_27": [
+   238,
+   230,
+   241
+  ],
+  "lost": 21,
+  "gained": 11,
+  "over_1in_low": 49,
+  "over_1in_high": 11,
+  "falls": 6,
+  "falls_12_27": 5,
+  "dead_zone": 85,
+  "dead_zone_12_27": 61,
+  "mean_play_mm": 5.0,
+  "stands_lower_in": {
+   "mean": 0.006,
+   "share": 0.463
+  },
+  "within_1in_if_0.24in_higher": [
+   242,
+   226,
+   241
+  ]
+ },
+ "play_0_2": {
+  "seeds": [
+   4242,
+   4243,
+   4244
+  ],
+  "identical_rows": 0,
+  "robots": 768,
+  "within_1in": [
+   230,
+   221,
+   235
+  ],
+  "within_1in_12_27": [
+   238,
+   230,
+   241
+  ],
+  "lost": 46,
+  "gained": 23,
+  "over_1in_low": 71,
+  "over_1in_high": 0,
+  "falls": 4,
+  "falls_12_27": 5,
+  "dead_zone": 47,
+  "dead_zone_12_27": 61,
+  "mean_play_mm": 1.0,
+  "stands_lower_in": {
+   "mean": 0.245,
+   "share": 0.796
+  },
+  "within_1in_if_0.24in_higher": [
+   237,
+   235,
+   244
+  ]
+ }
+}

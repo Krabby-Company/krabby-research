@@ -53,8 +53,7 @@ band has the band's ends; one worked out from several draws has the lowest and h
 
 | Per robot | Accepted |
 |---|---|
-| Hip pot ends | 0 to 6, and 570 to 618 counts |
-| Hip limits | 75 to 134, and 511 to 600 counts |
+| Hip limits, from fully in by the hip's own pot ends | 24.7 to 44.6, and 172.0 to 202.0 mm (75 to 134, and 511 to 600 counts of a 2 to 594 pot) |
 | Knee scale | 10.547 to 10.653 counts/mm |
 | Knee limits, from the uncurled end | 49 to 216, and 1,330 to 1,506 counts |
 | VREF: hip, knee, yaw | 2,425 to 3,000; 1,000 to 3,000; 1,697 to 2,545 mV |
@@ -62,7 +61,9 @@ band has the band's ends; one worked out from several draws has the lowest and h
 | Yaw period, and its arc's ends from the centre | 961 to 1,002; -312 to -261 and 262 to 312 counts |
 | IMU mounts | within 1 deg in roll and pitch, 2 deg in yaw |
 
-The rest (stall readings, hip pins, the crank ratio) are in `contract.json`.
+The rest (stall readings, hip pins, the crank ratio) are in `contract.json`. **A hip's pot ends aren't held to training's** (0 to 6 and
+570 to 618 counts in `contract.json`): since 12-28 they only have to be ones an SLA08 can have, 0 to 20 counts fully in and 400 to 650 of
+travel (`../../2026-12-28_p6_hip_ends`). The network never sees them, only the rod lengths worked out from them.
 
 ## For P6f
 
@@ -79,9 +80,13 @@ The rest (stall readings, hip pins, the crank ratio) are in `contract.json`.
 5. **The knee's home:** this contract counts from the uncurled end. P3's home is the curled end, so `home_count` is that count minus the travel.
 6. **The IMUs** report in the frame `body` (P2b). The robot's calibration must name `body`, with the mounts at 0, not the contract's nominal names.
 7. **Yaws near square before the start.** At the joint, training's readings had a spread of 0.4 deg.
-8. **Check each hip's limits against its own pot ends.** The ranges compare them as raw counts, so they accept a pot that ends at 570 with
-   its limit at 600, which is 10 mm past the switch and never trips. Training had the limits 5 to 20 mm inside the upper end and 25 to 40 mm
-   inside the lower.
+8. **The hips' ends and limits** (`../../2026-12-28_p6_hip_ends`). Since 12-28 the runtime compares the limits in mm from each hip's own ends, and
+   refuses an upper limit that isn't inside the hip's own upper end. What is left for P6f:
+   - **Set each hip's limits in mm: about 30 above fully in and 10 below fully out.** P3's 50 counts inside each end would put the lower one 16 to
+     24 mm above fully in, and the check would refuse it.
+   - **Take the limits from what the board has saved,** not from the calibration file.
+   - **Before the first stand, compare each hip's length on screen with a tape.** Ends and limits both worked out from the same wrong counts pass
+     the check, and could be up to about 30 mm off.
 9. **Run this check on the Orin,** on the onnxruntime build the HAL will use.
 
 ## How it was made

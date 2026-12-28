@@ -20,8 +20,9 @@ The calibration it reads is the contract's calibration view (``calibration_field
      "leg_geometry": "hw_2026_11_24_sla08"}
 
 Limits and long-arc ends are in the joint's own counts, as the board and P3 hold them; the trained ranges compare
-them from their frame's origin (``home_count``, ``centre``), and the yaw's ``period`` is signed: positive when the
-hall count rises as the crank turns counter-clockwise from above (the contract's + crank), negative when it falls.
+them from their frame's origin (``home_count``, ``centre``), a hip's at the same mm between its own pot ends, and the
+yaw's ``period`` is signed: positive when the hall count rises as the crank turns counter-clockwise from above (the
+contract's + crank), negative when it falls.
 P3b-d's calibration file does not carry all of these yet (P3b's pairs and position frame, P3d's period, centre and
 long-arc ends); mapping it into this view is P6f's.
 
@@ -47,6 +48,12 @@ CONTRACT_PATH = Path(__file__).resolve().parent / "obs_contract.json"
 TYPES = ("hip", "knee", "yaw")
 LETTER = {"hip": "H", "knee": "K", "yaw": "Y"}
 IMU_SLOTS = ("zed", "separate")
+#: The pot ends a hip may have: its count fully in, and its counts over the stroke. They catch a wrong entry; no training
+#: range does, because the network sees rod lengths worked out from each hip's own ends, never a count. The SLA08s measured
+#: by 2026-12-28 read 0 to 14 fully in and travel 424 (the 500 N, 80 mm/s model) to 618 counts (P3a-RESULTS.md, the hip pot
+#: investigation); these go about 5 % past them.
+HIP_FULLY_IN_COUNTS = (0.0, 20.0)
+HIP_TRAVEL_COUNTS = (400.0, 650.0)
 
 
 class ContractRefused(RuntimeError):
@@ -159,22 +166,28 @@ def obs_dim(contract: dict, kind: str = "walker") -> int:
 
 
 # ---------------------------------------------------------------------------------------------------- decision 3
-def _frame_value(typ: str, key: str, joint: dict, value):
-    """A count in its joint's own frame (the trained ranges' convention, ``trained_ranges.note``): knee limits from
-    ``home_count``; the yaw's arc ends from ``centre`` in the + crank sense; the yaw's period as ``|period|``."""
+def _frame_value(typ: str, key: str, joint: dict, value, nominal_hip: dict):
+    """A count in its joint's own frame (the trained ranges' convention, ``trained_ranges.note``): hip limits as the count
+    the nominal pot (``nominal_hip``, the one training calibrated every robot to) has at the same mm from its lower end;
+    knee limits from ``home_count``; the yaw's arc ends from ``centre`` in the + crank sense; the yaw's period as
+    ``|period|``."""
     try:
+        if typ == "hip" and key in ("limit_lo", "limit_hi"):
+            lo, hi = float(joint["pot_lo"]), float(joint["pot_hi"])
+            nom_lo, nom_hi = float(nominal_hip["pot_lo"]), float(nominal_hip["pot_hi"])
+            return nom_lo + (float(value) - lo) * (nom_hi - nom_lo) / (hi - lo)
         if typ == "knee" and key in ("limit_lo", "limit_hi"):
             return float(value) - float(joint["home_count"])
         if typ == "yaw" and key in ("arc_lo", "arc_hi"):
             return (float(value) - float(joint["centre"])) * math.copysign(1.0, float(joint["period"]))
         if typ == "yaw" and key == "period":
             return abs(float(value))
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
         return value
     return value
 
 
-def calibration_values(calibration: dict) -> dict:
+def calibration_values(contract: dict, calibration: dict) -> dict:
     """``{slot name: [values over the robot]}`` for every trained-range slot the calibration fills, each count in its
     joint's own frame (:func:`_frame_value`; P6e's export of the trained ranges uses this function too)."""
     out: dict[str, list] = {}
@@ -182,7 +195,8 @@ def calibration_values(calibration: dict) -> dict:
         for typ in TYPES:
             joint = leg[LETTER[typ]]
             for key, value in joint.items():
-                out.setdefault(f"{typ}.{key}", []).append(_frame_value(typ, key, joint, value))
+                out.setdefault(f"{typ}.{key}", []).append(
+                    _frame_value(typ, key, joint, value, contract["nominal_calibration"]["hip"]))
     for slot in IMU_SLOTS:
         for axis, value in zip(("roll", "pitch", "yaw"), calibration["imu"][slot]["mount_rpy_rad"]):
             out.setdefault(f"imu.{slot}.mount_{axis}_rad", []).append(value)
@@ -209,19 +223,39 @@ def missing_fields(contract: dict, calibration: dict) -> list[str]:
     return problems
 
 
+def _hip_end_problems(contract: dict, calibration: dict) -> list[str]:
+    """Each hip whose pot ends no SLA08 has, or whose upper travel limit isn't inside its own upper end (it would never
+    trip). What this and the limits' trained ranges can't see: ends and limits worked out from the same wrong counts."""
+    problems = []
+    for leg in contract["leg_ids"]:
+        hip = calibration["joints"][str(leg)][LETTER["hip"]]
+        lo, hi = hip["pot_lo"], hip["pot_hi"]
+        if not (HIP_FULLY_IN_COUNTS[0] <= lo <= HIP_FULLY_IN_COUNTS[1]
+                and HIP_TRAVEL_COUNTS[0] <= hi - lo <= HIP_TRAVEL_COUNTS[1]):
+            problems.append(f"leg {leg} hip pot ends: {lo} to {hi} counts; an SLA08 reads {HIP_FULLY_IN_COUNTS[0]:g} to "
+                            f"{HIP_FULLY_IN_COUNTS[1]:g} fully in and travels {HIP_TRAVEL_COUNTS[0]:g} to "
+                            f"{HIP_TRAVEL_COUNTS[1]:g}")
+        elif not hip["limit_hi"] < hi:
+            problems.append(f"leg {leg} hip.limit_hi: {hip['limit_hi']} isn't inside the hip's own upper end, {hi}")
+    return problems
+
+
 def check_calibration(contract: dict, calibration: dict) -> list[str]:
     """Every reason the runtime refuses this calibration (decision 3): a trained range never recorded (P6e fills the
-    slots from a training run), a value outside its range, a missing value, or another leg geometry. Empty = start."""
+    slots from a training run), a value outside its range, a missing value, another leg geometry, or a hip's pot ends or
+    upper limit that can't be right (:func:`_hip_end_problems`). Empty = start."""
     problems = missing_fields(contract, calibration)
     if problems:
         return problems
     if calibration.get("leg_geometry") != contract["leg_geometry"]:
         problems.append(f"leg_geometry {calibration.get('leg_geometry')!r} is not the contract's "
                         f"{contract['leg_geometry']!r} (its linkage maps)")
-    values = calibration_values(calibration)
+    problems += _hip_end_problems(contract, calibration)
+    values = calibration_values(contract, calibration)
+    nominal = contract["nominal_calibration"]["hip"]
     for name, slot in contract["trained_ranges"].items():
-        if not isinstance(slot, dict) or slot.get("origin") or "lo" not in slot:
-            continue  # a count frame's origin is not range-checked (trained_ranges.note)
+        if not isinstance(slot, dict) or slot.get("origin") or "lo" not in slot or name in ("hip.pot_lo", "hip.pot_hi"):
+            continue  # a count frame's origin is not range-checked (trained_ranges.note), nor are a hip's pot ends
         lo, hi = slot.get("lo"), slot.get("hi")
         if lo is None or hi is None:
             problems.append(f"{name}: trained range not recorded (P6e fills it from the training run)")
@@ -232,7 +266,9 @@ def check_calibration(contract: dict, calibration: dict) -> list[str]:
             continue
         bad = [v for v in got if not (isinstance(v, (int, float)) and math.isfinite(v) and lo <= v <= hi)]
         if bad:
-            problems.append(f"{name}: {bad} outside the trained range [{lo}, {hi}]")
+            scale = (f", as counts of a {nominal['pot_lo']:g} to {nominal['pot_hi']:g} pot"
+                     if name.startswith("hip.limit") else "")
+            problems.append(f"{name}: {bad} outside the trained range [{lo}, {hi}]{scale}")
     return problems
 
 

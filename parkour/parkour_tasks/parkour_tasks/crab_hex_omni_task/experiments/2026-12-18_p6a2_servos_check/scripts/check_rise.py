@@ -93,7 +93,8 @@ duties change sign over the powered hold, zeros skipped, summed over the 12 hips
 ``--servo net --ckpt PATH`` (P6c PR 2) scores a stand network (``2026-12-22_p6c_stand_net/scripts/stand_net.py``): it
 drives from the stand observation and nothing else, its duties cut to the robot's own cap as the actuator cuts them. A
 checkpoint trained with another contract version, action mode, bands, label gain or output order is refused;
-``--knee-bands-before-12-27`` allows one trained before the knee's four bands widened.
+``--knee-bands-before-12-27`` allows one trained before the knee's four bands widened, ``--hip-play-before-12-28`` one
+trained before the hip pot's play reached 0.
 
 ``--knee-set fr|all`` (``2026-12-27_p6c_knee_range``, Nick 12-27) scores robots whose front right knee, or all six, may
 uncurl to 94 mm (1,000 counts) from the curled end and no further. The other knees' lower limits come from the band
@@ -204,6 +205,8 @@ ap.add_argument("--servo", choices=("priv", "posture", "posture_floors", "net"),
 ap.add_argument("--ckpt", default=None, help="net: the checkpoint (P6c's train.py)")
 ap.add_argument("--knee-bands-before-12-27", action="store_true",
                 help="net: allow a checkpoint trained before the knee's four bands widened (stand_net.KNEE_BANDS_12_27)")
+ap.add_argument("--hip-play-before-12-28", action="store_true",
+                help="net: allow a checkpoint trained before the hip pot's play reached 0 (stand_net.HIP_PLAY_12_28)")
 ap.add_argument("--knee-set", choices=("fr", "all"), default=None,
                 help="hold the front right knee's lower limit, or all six, 94 mm from the curled end")
 ap.add_argument("--teacher-rule", choices=("from_start", "sn3"), default="from_start",
@@ -1122,7 +1125,8 @@ def rise(seed: int, driver, hold_s=T_END_S, start_hold_s=0.0) -> dict:
 def scoring_driver():
     """``--servo``'s driver for :func:`rise`, and its settings for ``check.json``."""
     if args.servo == "net":
-        net, ck = SN.load(args.ckpt, net_config(), dev, knee_bands_before_12_27=args.knee_bands_before_12_27)
+        net, ck = SN.load(args.ckpt, net_config(), dev, knee_bands_before_12_27=args.knee_bands_before_12_27,
+                          hip_play_before_12_28=args.hip_play_before_12_28)
 
         @torch.no_grad()
         def drive_net(obs, s):
