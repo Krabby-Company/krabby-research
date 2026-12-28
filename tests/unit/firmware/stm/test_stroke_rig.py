@@ -23,7 +23,7 @@ import shutil
 import tempfile
 import threading
 import time
-from dataclasses import replace
+from dataclasses import fields, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable, Iterator
@@ -891,12 +891,14 @@ def hip(pot: int) -> JointModelParams:
     return JointModelParams(pot_low=pot, pot_span=0)
 
 
-def home_doc(curl_stroke: Any = None, **seek: Any) -> dict[str, Any]:
+def home_doc(curl_stroke: Any = None, curl_range: Any = None, **seek: Any) -> dict[str, Any]:
     pair = {"seek_vref_mv": 400, "seek_duty": 0.5, "counts_per_mm": 10.58, "stroke_mm": 203.2, **seek}
     out = doc({"yh8": {**STAMP, **{k: v for k, v in pair.items() if v is not None}}})
     out["joints"].update({"1.2": joint_record("sla08"), "1.3": joint_record("yh8")})
     if curl_stroke is not None:
         out["joints"]["1.3"]["curl_stroke"] = curl_stroke if not isinstance(curl_stroke, int) else {**STAMP, "travel": curl_stroke}
+    if curl_range is not None:
+        out["joints"]["1.3"]["curl_range"] = {**STAMP, "counts": curl_range}
     return out
 
 
@@ -905,9 +907,9 @@ def knee_plant(plant, tmp_path) -> Callable[..., Hal]:
     """Leg 1's knee on the fake clock at *x*, its hip's pot at 178. The board holds travel limits
     that are on, and the knee is homed at *last* (None: not homed)."""
 
-    def make(x: float = 0.5, *, travel: Any = None, last: int | None = 1500, saved: int = SAVED_VREF_MV, log_root: Any = None, **params: Any) -> Hal:
+    def make(x: float = 0.5, *, travel: Any = None, held: Any = None, last: int | None = 1500, saved: int = SAVED_VREF_MV, log_root: Any = None, **params: Any) -> Hal:
         path = tmp_path / "calibration.json"
-        file = home_doc(travel)
+        file = home_doc(travel, held)
         file["joints"]["1.3"]["saved_vref_mv"] = saved
         path.write_text(json.dumps(file))
         b = plant(models={2: JointModel(hip(178)), 3: Knee(replace(KNEE, **params), x)}, path=path, log_root=log_root)
@@ -960,6 +962,14 @@ def test_what_a_home_refuses_to_start_with(knee_plant):
         with pytest.raises(ValueError, match=why):
             Home(args).bind(ctx)
         assert ctx.requests == []
+
+
+@pytest.mark.parametrize("held", [299, 1479, 1000.0, True])
+def test_a_range_on_file_that_isnt_usable_refuses_a_home(knee_plant, held):
+    b = knee_plant(held=held)
+    assert home(b) == 1
+    result = last(b)["result"]
+    assert "curl_range" in result["reason"] and not result["changed"] and b.ctx.requests == [] and b.ctx.homes == {1: 1500}
 
 
 @pytest.mark.parametrize("pot, travel, why", [
@@ -1230,7 +1240,29 @@ def test_no_home_starts_without_a_yes(knee_plant):
     assert b.runs == [] and b.ctx.requests == [] and b.ctx.homes == {1: 1500}
 
 
+def test_the_range_is_recorded_on_a_yes_and_the_next_home_uses_it(knee_plant, capsys):
+    b = knee_plant(travel=1500, last=None)
+    before = b.doc()
+    argv = ["record", "range", "1", "--counts"]
+    for bad in ("299", "1479"):
+        with pytest.raises(SystemExit):
+            tool.parse_args(argv + [bad])
+    counts = tool.parse_args(argv + ["1000"]).counts
+    assert with_tool(b, lambda link: tool.cmd_record_range(link, 1, counts, lambda p: "n")) == 1 and b.doc() == before
+    assert with_tool(b, lambda link: tool.cmd_record_range(link, 1, counts, yes)) == 0
+    wrote = b.doc()["joints"]["1.3"]
+    assert wrote.pop("curl_range")["counts"] == 1000 and wrote == before["joints"]["1.3"], "the rest of the record is kept"
+    assert home(b) == 0 and last(b)["result"]["limits"] == [END - 1000, END - 50]
+    assert "restricted to 1000 counts" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("key, record", [
+    ("1.2", {"curl_range": {"counts": 1000}}),  # a hip
+    ("1.3", {"curl_range": {"counts": 299}}),
+    ("1.3", {"curl_range": {"counts": 1479}}),
+    ("1.3", {"curl_range": {"counts": 1000.0}}),
+    ("1.3", {"curl_range": 1000}),
+    ("1.3", {"curl_range": {"counts": 1000}, "curl_stroke": {"travel": 1545}}),
     ("1.2", {"curl_stroke": {"travel": 1545}}),  # a hip
     ("1.3\n", {"curl_stroke": {"travel": 1545}}),
     ("1.3", {"curl_stroke": {"travel": 1478}}),
@@ -1249,10 +1281,10 @@ def test_the_link_writes_nothing_else_to_a_joint(knee_plant, key, record):
 
 
 @contextlib.contextmanager
-def knee_hal(tmp_path: Path, travel: int | None = None, **params: Any) -> Iterator[Any]:
+def knee_hal(tmp_path: Path, travel: int | None = None, held: int | None = None, **params: Any) -> Iterator[Any]:
     """``hal`` with leg 1's knee on M3 (its board reading the hall count, as commissioning saves)
     and its hip's pot at 178, inside the range a home needs."""
-    with hal(tmp_path, home_doc(travel), models={3: replace(KNEE, vmax_stroke_s=FAST, **params)}) as b:
+    with hal(tmp_path, home_doc(travel, held), models={3: replace(KNEE, vmax_stroke_s=FAST, **params)}) as b:
         b.rig.boards.set_pot(1, 1, 178)
         reply = b.sdk.config_set(1, 3, ids.config_field_index(3, "feedback_source"), 1)
         assert reply.ok, reply
@@ -1264,19 +1296,23 @@ def knee_state(b) -> dict[str, Any]:
     return robot_state(b.sdk)["boards"][0]["joints"][2]
 
 
-def test_a_homes_limits_stop_the_sticks_at_both_ends_on_the_rig(tmp_path):
+@pytest.mark.parametrize("held", [None, 1000])
+def test_a_homes_limits_stop_the_sticks_at_both_ends_on_the_rig(tmp_path, held):
     """On the boards' own firmware core, with a home below 0 (the board booted with the knee past
-    it), and homed again over the limits the first home left on."""
-    with knee_hal(tmp_path) as b:
+    it), and homed again over the limits the first home left on. *held*: a range on file, which wins
+    over the travel this home measures and the one it then has on file."""
+    with knee_hal(tmp_path, held=held) as b:
         b.rig.boards.joint(1, 2).hall_zero = 2000
         assert home(b, yes, stroke=True) == 0
         result = last(b)["result"]
         assert result["home"] == pytest.approx(END - 2000, abs=2) and result["travel"] == pytest.approx(END, abs=2)
         lower, upper = result["limits"]
+        assert [lower, upper] == [result["home"] - (held or result["travel"] - 50), result["home"] - 50]
         b.owner.teleop_override(False)  # a routine's end arms it again
-        for duty, flag, limit, x in ((-0.15, "lower", lower, 0.1), (0.15, "upper", upper, 0.9)):
+        for duty, flag, limit in ((-0.15, "lower", lower), (0.15, "upper", upper)):
+            x = (limit + 2000 + (100 if duty < 0 else -100)) / END
             b.teleop["cmd"] = [0.0, 0.0, duty] + [0.0] * 15
-            b.rig.boards.joint(1, 2).x = x  # about 100 counts from the limit
+            b.rig.boards.joint(1, 2).x = x  # 100 counts from the limit
             wait_for(lambda: knee_state(b)[flag] and knee_state(b)["duty"] == 0.0, 5.0)
             time.sleep(0.2)
             stopped = knee_state(b)
@@ -1433,7 +1469,7 @@ def give(counts: float) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("make, pot, why", [
-    (give(100), None, None), (give(101), None, "101 counts past its home"),
+    (give(150), None, None), (give(200), None, None), (give(201), None, "201 counts past its home"),
     ({}, 192, None), ({}, 193, "the hip (1.2) moved"), ({}, 163, "the hip (1.2) moved"), ({}, 251, "pot"),
 ])
 def test_a_push_that_gives_stops_in_that_tick_and_latches_backed_off(press_plant, monkeypatch, make, pot, why):
@@ -1456,20 +1492,21 @@ def test_a_push_that_gives_stops_in_that_tick_and_latches_backed_off(press_plant
     b.also = move_hip
     end = push(b, 3000)
     result = end["result"]
-    assert result["backed_off"] is True and result["back_off"]["counts"] >= 150, "with the hip still out of place"
+    assert result["backed_off"] is True and b.joints[3].hall <= END - 150, "clear of the home, with the hip still out of place"
     assert b.ctx.homes == {1: END} and board_limits(b)[0] == 1 and b.ctx.vref_mv[3] == SAVED_VREF_MV
     if why is None:
         assert end["planned"] and result["ok"]
         return
     assert end["latched"] and why in end["reason"] and why in result["push"]["cut_short"] and not result["ok"]
-    seen = next(i for i, (count, at, _duty) in enumerate(ticks) if count > END + 100 or at == pot)
+    seen = next(i for i, (count, at, _duty) in enumerate(ticks) if count > END + 200 or at == pot)
     assert ticks[seen - 1][2] == 1.0 and ticks[seen][2] == 0.0
     assert all(duty <= 0.0 for _count, _pot, duty in ticks[seen:])
 
 
+@pytest.mark.parametrize("vref_mv, limit_s", [(1000, 5.0), (1001, 1.0), (3000, 1.0)])
 @pytest.mark.parametrize("release", [False, True])
 @pytest.mark.parametrize("moves, covers", [(0, False), (149, False), (150, True)])
-def test_a_back_off_short_of_150_latches_and_counts_as_loaded(press_plant, capsys, release, moves, covers):
+def test_a_back_off_short_of_150_latches_and_counts_as_loaded(press_plant, release, moves, covers, vref_mv, limit_s):
     b = press_plant(1.0 if release else 0.95, screw_holds=False)
 
     def block(knee: Knee) -> None:
@@ -1477,13 +1514,41 @@ def test_a_back_off_short_of_150_latches_and_counts_as_loaded(press_plant, capsy
             knee.x = max(knee.x, 1.0 - moves / END)
 
     b.also = block
-    end = push(b, 3000, release=release)
+    end = push(b, vref_mv, release=release)
     result = end["result"]
     assert end["latched"] is not covers and result["ok"] is covers and result["backed_off"] is covers
     if covers:
         return
-    assert "may still be loaded" in end["reason"] and driven_s(b, -1.0) == pytest.approx(1.0)
-    assert b.ctx.vref_mv[3] == 3000, "so the joint is masked to the sticks"
+    assert "may still be loaded" in end["reason"] and driven_s(b, -1.0) == pytest.approx(limit_s)
+    assert b.ctx.vref_mv[3] == vref_mv, "so the joint is masked to the sticks"
+
+
+def test_a_deep_push_that_only_comes_back_to_the_home_is_still_loaded(press_plant):
+    """150 past the home, and stopped at it on the way back: that is 150 counts of movement, but the home
+    is itself pressed."""
+    b = press_plant(**give(150))
+    b.also = lambda knee: setattr(knee, "x", max(knee.x, 1.0)) if knee.duty < 0 else None
+    end = push(b, 3000)
+    assert end["result"]["back_off"]["counts"] == pytest.approx(150, abs=1)
+    assert end["latched"] and end["result"]["backed_off"] is False and "may still be loaded" in end["reason"]
+
+
+def test_the_ladder_on_a_knee_as_slow_and_soft_as_the_robots(press_plant):
+    """The front-right knee of 2026-12-27: over 2 s to come back 150 counts at 400 mV. Every push it
+    survives ends clear of the home, and the first one past 200 stops, backs off and latches."""
+    b = press_plant(last=None, **{f.name: getattr(PRESETS["dragging-knee"], f.name) for f in fields(KNEE)})
+    assert home(b) == 0
+    at = b.ctx.homes[1]
+    for vref_mv in ALL:
+        b.sent.clear()
+        end = push(b, vref_mv)
+        result = end["result"]
+        assert result["backed_off"] is True and b.joints[3].hall <= at - 150, vref_mv
+        if vref_mv == 400:
+            assert 2.0 < driven_s(b, -1.0) < 5.0
+        if end["latched"]:
+            break
+    assert "the leg is giving" in end["reason"] and result["push"]["past_home"] > 200 and vref_mv > 1000
 
 
 def test_backed_off_is_true_to_the_leg_whatever_tick_a_stop_comes_at(press_plant):
@@ -1604,7 +1669,7 @@ def switch_at(vref_mv: int) -> Callable[[Hal], None]:
     ({}, stalls_once, 0, ALL[:6] + ALL[5:], "it ran to 3000 mV"),
     ({}, switch_at(1350), 0, ALL[:4], "end switch cut"),
     ({}, lambda b: stop_when(b, lambda k: b.sent[-1] == (1.0, 1700)), 1, ALL[:5], "didn't end as planned"),
-    (give(120), None, 1, ALL[:8], "didn't end as planned"),
+    (give(240), None, 1, ALL[:8], "didn't end as planned"),
     ({}, lambda b: setattr(b, "also", lambda k: len(b.runs) == 2 and setattr(b.joints[2], "params", hip(5))), 1, ALL[:3], "didn't end as planned"),
 ], ids=["to the top", "stall", "a repeat that rises", "end switch", "a STOP", "the leg gives", "a refusal"])
 def test_how_the_ladder_ends(press_plant, monkeypatch, capsys, make, setup, code, vrefs, why):
@@ -1630,7 +1695,7 @@ def test_how_the_ladder_ends(press_plant, monkeypatch, capsys, make, setup, code
         before = b.runs[n - 1]["result"]["push"]
         assert f"{before['current_ma']} mA" in prompt and f"{before['past_home']:+d} counts" in prompt and "mm" in prompt
     assert ("LOADED" in out.err) is (last(b)["result"]["backed_off"] is False)
-    assert ("CUT SHORT" in out.out) is (make == give(120))
+    assert ("CUT SHORT" in out.out) is (make == give(240))
 
 
 @pytest.mark.parametrize("no_at, vrefs, code", [(0, [], 1), (1, [], 1), (2, ALL[:3], 0), (3, ALL[:4], 0)])

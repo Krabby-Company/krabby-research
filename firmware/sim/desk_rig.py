@@ -121,6 +121,8 @@ class JointModelParams:
       motor pushes with. ``stall_ma``: the most the motor draws held still, whatever the VREF
       allows. ``screw_holds``: the push's load stays after the motor stops, so driving away needs
       at least the current it was pushed with.
+    - ``full_speed_ma``: a joint that drags (P3b2). With the VREF limit below it, the speed falls in
+      proportion to the limit; 0, the default, for one whose speed only the duty sets.
     - ``drive_sign``: -1 for a motor wired so + duty retracts. ``pot_sign`` / ``hall_sign``: -1
       for a sensor that falls as the joint extends (M2's hall count is negated in board pins).
     """
@@ -143,6 +145,7 @@ class JointModelParams:
     stop_give_counts_per_a: float = 0.0
     stall_ma: int | None = None
     screw_holds: bool = False
+    full_speed_ma: float = 0.0
 
     def __post_init__(self) -> None:
         for name in ("low_end", "high_end"):
@@ -158,11 +161,17 @@ class JointModelParams:
 # count, 203.2 mm at 5.33 counts/mm. Both have a limit switch at each end. ``knee`` is a YH8 on a
 # leg (P3b): it uncurls (-) to its switch and curls (+) against the leg's own stop. ``hip`` is an
 # SLA08 whose pot spans the 592 counts measured on the bench, so x 0.3 reads about 180.
+# ``dragging-knee`` is ``knee`` as slow and as soft as the robot's front-right knee was on 2026-12-27:
+# at 400 mV it covers 150 counts in 2.5 s, and its stop gives 42 counts an amp.
 PRESETS: dict[str, JointModelParams] = {
     "default": JointModelParams(),
     "sla08": JointModelParams(no_load_ma=1800, low_end="switch", high_end="switch"),
     "yh8": JointModelParams(counts_per_stroke=1083, no_load_ma=300, low_end="switch", high_end="switch"),
     "knee": JointModelParams(counts_per_stroke=1545, no_load_ma=300, low_end="switch", high_end="mechanical"),
+    "dragging-knee": JointModelParams(
+        counts_per_stroke=1545, no_load_ma=300, low_end="switch", high_end="mechanical", screw_holds=True,
+        vmax_stroke_s=0.29, full_speed_ma=9900, stop_give_counts_per_a=42.4,
+    ),
     "hip": JointModelParams(pot_low=2, pot_span=592, no_load_ma=1800, low_end="switch", high_end="switch"),
 }
 
@@ -201,7 +210,7 @@ class JointModel:
         p = self.params
         self.duty = float(duty)
         limit = self.limit_ma(vref_mv)
-        v = self.speed(self.duty)
+        v = self.speed(self.duty) * (min(1.0, limit / p.full_speed_ma) if p.full_speed_ma else 1.0)
         if self.duty == 0.0:
             self.state, self._current_ma = "idle", p.floor_ma
             return
