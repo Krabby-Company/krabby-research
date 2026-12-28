@@ -1240,8 +1240,9 @@ def test_no_home_starts_without_a_yes(knee_plant):
     assert b.runs == [] and b.ctx.requests == [] and b.ctx.homes == {1: 1500}
 
 
-def test_the_range_is_recorded_on_a_yes_and_the_next_home_uses_it(knee_plant, capsys):
-    b = knee_plant(travel=1500, last=None)
+@pytest.mark.parametrize("travel", [None, 1500])  # None: a knee that can't make its travel
+def test_the_range_is_recorded_on_a_yes_and_the_next_home_uses_it(knee_plant, capsys, travel):
+    b = knee_plant(travel=travel, last=None)
     before = b.doc()
     argv = ["record", "range", "1", "--counts"]
     for bad in ("299", "1479"):
@@ -1253,6 +1254,7 @@ def test_the_range_is_recorded_on_a_yes_and_the_next_home_uses_it(knee_plant, ca
     wrote = b.doc()["joints"]["1.3"]
     assert wrote.pop("curl_range")["counts"] == 1000 and wrote == before["joints"]["1.3"], "the rest of the record is kept"
     assert home(b) == 0 and last(b)["result"]["limits"] == [END - 1000, END - 50]
+    assert board_limits(b) == (1, END - 1000, END - 50)
     assert "restricted to 1000 counts" in capsys.readouterr().out
 
 
@@ -1462,6 +1464,8 @@ def test_a_curl_that_doesnt_end_at_the_home_is_not_pushed(press_plant, make, why
     assert result["ok"] is result["pushed"] is (why is None)
     if why:
         assert why in result["reason"] and driven_s(b, 1.0) == 0 and result["backed_off"] is None
+    else:  # from where the push ended, too, when that is short of the home
+        assert result["backed_off"] is True and result["back_off"]["counts"] >= 150
 
 
 def give(counts: float) -> dict[str, Any]:
@@ -1630,6 +1634,9 @@ def test_a_loaded_leg_is_said_and_released_at_the_push_that_loaded_it(press_plan
         assert "700 mV" in asked[0] and "LOADED" in capsys.readouterr().err
         b.sent.clear()
         assert let_go(b) == 0
+        said = capsys.readouterr()
+        unhomed = then != "a STOP"
+        assert ("check that the leg is free" in said.err) is unhomed and ("the leg is backed off" in said.out) is not unhomed
         assert {s for s in b.sent if s[0]} == {(-1.0, 700)} and at - knee.hall >= 150
         assert last(b)["result"]["backed_off"] is True and board_limits(b)[0] == 0 and b.ctx.vref_mv[3] == SAVED_VREF_MV
         assert b.request("last_press", leg=1)["data"]["push"]["backed_off"] is True
