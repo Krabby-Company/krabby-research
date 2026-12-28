@@ -51,7 +51,8 @@ PATHS = {
     "pot": (1, "sla08", PRESETS["sla08"], 600),  # an SLA08 needs 1.8 A: 500 mV is too little
     "hall": (2, "yh8", PRESETS["yh8"], 500),
 }
-FIELD = {name: ids.config_field_index(1, name) for name in COMMISSION_FIELDS}
+LIMIT_FIELDS = ("normalized_limits", "lower_limit", "upper_limit")
+FIELD = {name: ids.config_field_index(1, name) for name in COMMISSION_FIELDS + LIMIT_FIELDS}
 
 
 def empty_doc(**joints: Any) -> dict[str, Any]:
@@ -110,7 +111,7 @@ class Eye:
             answer = "y" if self.plus_extended(leg, joint) else "n"
             self.since = time.monotonic()  # the next pulse is judged on its own
             return answer
-        if prompt.startswith(("Save joint", "Void joint")):
+        if prompt.startswith(("Save joint", "Save these limits", "Void joint")):
             return "y"
         raise AssertionError(f"unexpected question {prompt!r}")
 
@@ -151,7 +152,7 @@ class Operator:
         self.prompts.append(prompt)
         if prompt.startswith("Which joint moved"):
             return self.moved or self.joint
-        if prompt.startswith(("Did + extend", "Save joint")):
+        if prompt.startswith(("Did + extend", "Save joint", "Save these limits", "Void joint")):
             return "y"
         raise AssertionError(f"unexpected question {prompt!r}")
 
@@ -293,6 +294,200 @@ def test_the_pulse_reports_pot_hall_and_current_through_each_pulse(plant, capsys
     assert any("STILL" not in line and "+0.3 pulse" in line for line in lines)
 
 
+# --- a hip's travel limits (P3b's hip plan) -----------------------------------------------------
+
+# Each model's hip on the rig, its two ends and the limits they give.
+HIPS = {
+    100: (replace(PRESETS["hip"], pot_low=5, pot_span=617), (5, 622), (98, 545)),
+    80: (replace(PRESETS["hip"], pot_low=9, pot_span=422), (9, 431), (72, 378)),
+}
+LIMITS = {"phase": "limits", "leg": 1, "joint": 2, "model": 100, "pot_lo": 5, "pot_hi": 622, "limit_lo": 98, "limit_hi": 545}
+
+
+def set_limits(b, model: int = 100, ends: tuple[int, int] | None = None, ask: Any = None) -> int:
+    ends = HIPS[model][1] if ends is None else ends
+    return with_tool(b, lambda link: tool.cmd_commission_limits(link, 1, model, *ends, ask or b.eye.ask))
+
+
+def hip_fields(lower: int, upper: int, vref: int = 600) -> dict[str, int]:
+    """What the board and the record hold for a hip with its limits set."""
+    return {**ok_record_fields("sla08", 0, vref), "normalized_limits": 0, "lower_limit": lower, "upper_limit": upper, "travel_limits_enabled": 1}
+
+
+@pytest.fixture
+def hip_plant(plant) -> Callable[..., Hal]:
+    """``plant`` with a hip on joint 2, 60 mm above fully in, commissioned at 600 mV unless *joints* says
+    otherwise, and a YH8 knee on joint 3 (commissioned, with a seek pair) homed at 1500 with its limits
+    on in the board's RAM only."""
+
+    def make(model: int = 100, **joints: Any) -> Hal:
+        doc = empty_doc(**{
+            "1.2": {**STAMP, "type": "sla08", "saved_vref_mv": 600, "fields": ok_record_fields("sla08", 0, 600)},
+            "1.3": {**STAMP, "type": "yh8", "saved_vref_mv": 100, "fields": ok_record_fields("yh8", 0, 100)}, **joints})
+        doc["joints"] = {k: v for k, v in doc["joints"].items() if v is not None}
+        doc["types"]["yh8"] = {**STAMP, "seek_vref_mv": 400, "seek_duty": 0.5}
+        b = plant(doc, models={2: HIPS[model][0], 3: PRESETS["knee"]})
+        b.joints[2].x = 0.3
+        for joint, fields in ((2, {"current_vref_mv": 600}), (3, {"feedback_source": 1})):
+            b.ctx.ram[joint].update({FIELD[k]: v for k, v in fields.items()})
+        b.ctx.flash = copy.deepcopy(b.ctx.ram)
+        b.ctx.ram[3].update({FIELD["travel_limits_enabled"]: 1, FIELD["lower_limit"]: 50, FIELD["upper_limit"]: 1495})
+        return b
+
+    return make
+
+
+@pytest.mark.parametrize("model", [100, 80])
+def test_a_hips_saved_limits_stop_the_sticks_at_both_ends_after_a_board_reset(tmp_path, capsys, model):
+    """On the boards' own firmware core: commissioned, given its limits, the board reset, then driven
+    into each limit by the sticks and back out of it."""
+    params, ends, (lower, upper) = HIPS[model]
+    with hal(tmp_path) as b:
+        b.rig.boards.set_joint(1, 1, replace(params, vmax_stroke_s=1.0), x=0.5)
+        assert commission(b, 2, "sla08", 600) == 0
+        before = record(b, "1.2")
+        assert set_limits(b, model) == 0
+        out = capsys.readouterr().out
+        assert f"inner limit: {lower} counts, 30 mm above fully in" in out and f"outer limit: {upper} counts, 25 mm short" in out
+        rec = record(b, "1.2")
+        assert rec["fields"] == hip_fields(lower, upper) == {name: saved_field(b, 2, name) for name in hip_fields(0, 1)}
+        assert rec["hip_limits"] == {"model": model, "pot_lo": ends[0], "pot_hi": ends[1], "limit_lo": lower, "limit_hi": upper}
+        assert rec["commissioned"] == {k: before[k] for k in calfile.PROVENANCE}
+        assert {k: rec[k] for k in ("type", "saved_vref_mv", "pulses")} == {k: before[k] for k in ("type", "saved_vref_mv", "pulses")}
+
+        b.rig.boards.reboot(1)
+        reading = lambda: robot_state(b.sdk)["boards"][0]["joints"][1]  # noqa: E731
+        wait_for(lambda: "1.2" not in masked(b) and robot_state(b.sdk)["boards"][0]["reboots"] == 1, 2.0)
+        b.owner.teleop_override(False)
+        for sign, flag, limit in ((-1, "lower", lower), (1, "upper", upper)):
+            b.rig.boards.joint(1, 1).x = (limit - sign * 60 - ends[0]) / params.pot_span  # 60 counts from the limit
+            b.teleop["cmd"] = [0.0, sign * 0.3, 0.0] + [0.0] * 15
+            wait_for(lambda: reading()[flag] and reading()["duty"] == 0.0, 5.0)
+            time.sleep(0.2)
+            stopped = reading()
+            assert stopped["duty"] == 0.0 and 0 <= (stopped["pot"] - limit) * sign < 20, "at the limit, the stick still held"
+            b.teleop["cmd"] = [0.0, -sign * 0.3, 0.0] + [0.0] * 15
+            wait_for(lambda: (limit - reading()["pot"]) * sign > 20 and not reading()[flag], 5.0)
+        b.teleop["cmd"] = None
+
+
+@pytest.mark.parametrize("model, ends, want", [
+    (100, (5, 622), (98, 545)), (100, (6, 622), (98, 545)), (80, (9, 431), (72, 378)),
+    (100, (0, 616), (92, 539)), (100, (20, 636), (112, 559)), (100, (-1, 615), None), (100, (21, 637), None),
+    (100, (5, 5 + 586), (93, 518)), (100, (5, 5 + 585), None), (100, (5, 5 + 646), (102, 570)), (100, (5, 5 + 647), None),
+    (80, (5, 5 + 404), (66, 358)), (80, (5, 5 + 403), None), (80, (5, 5 + 446), (72, 395)), (80, (5, 5 + 447), None),
+    (100, (9, 431), None), (80, (5, 622), None),  # the other model's ends
+    (100, (622, 5), None), (100, (True, 617), None), (100, (5.5, 622), None), (90, (5, 622), None),
+])
+def test_only_ends_that_fit_the_model_give_limits_and_nothing_else_is_saved(hip_plant, capsys, model, ends, want):
+    b = hip_plant(80 if model == 80 else 100)
+    before = b.doc(), copy.deepcopy(b.ctx.flash)
+    assert set_limits(b, model, ends) == (1 if want is None else 0)
+    if want is None:
+        assert b.eye.prompts == [] and b.runs == [] and "Nothing saved" in capsys.readouterr().err
+        assert (b.doc(), b.ctx.flash) == before
+    else:
+        assert (saved_field(b, 2, "lower_limit"), saved_field(b, 2, "upper_limit")) == want
+
+
+@pytest.mark.parametrize("hip", [None, {**STAMP, "type": "yh8", "saved_vref_mv": 600, "fields": ok_record_fields("yh8", 0, 600)},
+                                 {**STAMP, "type": "sla08", "saved_vref_mv": 600}])
+def test_a_joint_that_isnt_a_commissioned_hip_gets_no_limits(hip_plant, hip):
+    b = hip_plant(**{"1.2": hip})
+    before = b.doc()
+    assert set_limits(b) == 1
+    assert b.ctx.requests == [] and b.doc() == before and "commission it" in b.runs[-1]["result"]["reason"]
+
+
+def fails(op: int) -> Callable[[Hal], None]:
+    """The board answers *op* with an error, and does nothing."""
+
+    def setup(b: Hal) -> None:
+        config = b.ctx.config
+
+        def wrapped(leg, asked, *rest):
+            before = copy.deepcopy(b.ctx.flash)
+            handle = config(leg, asked, *rest)
+            if asked == op:
+                b.ctx.flash = before
+                b.ctx._replies[handle] = replace(b.ctx._replies[handle], result=ids.CONFIG_RESULT_HARDWARE)
+            return handle
+
+        b.ctx.config = wrapped
+
+    return setup
+
+
+@pytest.mark.parametrize("setup, why, set_any", [
+    (lambda b: setattr(b.ctx, "set_fails", FIELD["upper_limit"]), "SET upper_limit", True),
+    (fails(ids.CONFIG_OP_SAVE), "SAVE: ", True),
+    (fails(ids.CONFIG_OP_LOAD), "LOAD before the save", False),
+    (lambda b: b.ctx.flash[2].update({FIELD["output_reversed"]: 1}), "joint 1.2's output_reversed is 1 on the board but 0", False),
+    (lambda b: b.ctx.flash[3].update({FIELD["travel_limits_enabled"]: 1}), "joint 1.3's travel_limits_enabled is 1 on the board but 0", False),
+    (lambda b: setattr(b.ctx, "flash", None), "board 1 shows NO_CONFIG", False),
+    (lambda b: setattr(b.eye, "ask", lambda _p: "n"), None, False),
+], ids=["a SET", "the SAVE", "the LOAD", "the hip isn't as recorded", "the knee isn't as recorded", "no config", "a no"])
+def test_a_refused_limits_save_leaves_the_board_and_the_record_as_they_were(hip_plant, capsys, setup, why, set_any):
+    b = hip_plant()
+    setup(b)
+    before = b.doc(), copy.deepcopy(b.ctx.flash)
+    assert set_limits(b) == 1
+    assert (b.doc(), b.ctx.flash) == before and b.ctx.writes == []
+    assert any(r[0] == ids.CONFIG_OP_SET for r in b.ctx.requests) is set_any
+    if set_any:
+        assert b.ctx.requests[-1][0] == ids.CONFIG_OP_LOAD and b.ctx.ram == b.ctx.flash, "the board's RAM too"
+    assert why is None or f"the limits refused: {why}" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("setup, why", [
+    (lambda b: setattr(b.ctx, "alter_next_save", (2, FIELD["lower_limit"], 0)), "lower_limit reads 0 (OK), set 98"),
+    (lambda b: setattr(b.ctx, "_void_on_save", True), "its record changed while the board was saving"),
+], ids=["the page doesn't hold", "voided meanwhile"])
+def test_limits_the_board_took_go_in_no_record_unless_they_read_back_into_the_same_one(hip_plant, capsys, setup, why):
+    b = hip_plant()
+    setup(b)
+    if hasattr(b.ctx, "_void_on_save"):
+        config = b.ctx.config
+
+        def wrapped(leg, op, *rest):
+            if op == ids.CONFIG_OP_SAVE:
+                assert b.request("calibration_void", leg=1, joint=2)["ok"]
+                b.ctx.calibration = b.store.current.calibration
+            return config(leg, op, *rest)
+
+        b.ctx.config = wrapped
+    assert set_limits(b) == 1
+    assert why in capsys.readouterr().err and b.ctx.writes == []
+    assert "hip_limits" not in (record(b, "1.2") or {})
+
+
+def test_the_hips_limits_outlive_another_commissioning_and_never_take_the_knees_along(hip_plant):
+    b = hip_plant()
+    assert set_limits(b) == 0
+    assert saved_field(b, 3, "travel_limits_enabled") == 0 and saved_field(b, 3, "lower_limit") == 0, "the knee's, in RAM only"
+    limits, hip = {k: saved_field(b, 2, k) for k in hip_fields(0, 1)}, record(b, "1.2")
+    assert limits == hip_fields(98, 545)
+    assert commission(b, 1, "sla08", 600) == 0
+    assert record(b, "1.1") is not None and record(b, "1.2") == hip
+    assert {k: saved_field(b, 2, k) for k in limits} == limits
+
+
+def test_voiding_or_commissioning_the_hip_again_takes_its_ends_so_home_refuses(hip_plant):
+    b = hip_plant()
+
+    def home() -> dict[str, Any]:
+        return b.run_routine(b, "home", {"leg": 1})[1]["result"]
+
+    assert "no ends on file" in home()["reason"]
+    assert set_limits(b) == 0 and home()["ok"]
+    assert tool.cmd_cal_void(b, 1, 2, b.eye.ask) == 0
+    assert "no ends on file" in home()["reason"]
+    assert commission(b, 2, "sla08", 600) == 0
+    assert "hip_limits" not in record(b, "1.2") and saved_field(b, 2, "travel_limits_enabled") == 0
+    assert "no ends on file" in home()["reason"]
+    assert set_limits(b) == 0 and home()["ok"]
+
+
 # --- the operator's answers -------------------------------------------------------------------
 
 
@@ -432,6 +627,12 @@ def test_bad_commission_arguments_refuse_the_start():
         ({"phase": "save", "leg": 1, "joint": 1, "type": "sla08", "moved": "1.1", "plus_extends": True}, "boot_vref_mv"),
         ({"phase": "pulse", "leg": 1, "joint": 1, "type": "sla08", "boot_vref_mv": 500}, "belong to the save phase"),
         ({"phase": "pulse", "leg": 2, "joint": 1, "type": "sla08"}, "board 2 isn't present"),
+        ({**LIMITS, "joint": 3}, "joint must be"),
+        ({**LIMITS, "joint": 1}, "joint must be"),
+        ({**LIMITS, "limit_lo": 97}, "these ends give 98 and 545, not the 97 and 545 you confirmed"),
+        ({**LIMITS, "limit_hi": 546}, "you confirmed"),
+        ({**LIMITS, "pot_hi": 431}, "off the 616 of a 100"),
+        ({**LIMITS, "vref_mv": 500}, "unknown argument"),
     ]:
         with pytest.raises(ValueError) as refused:
             Commission(args).bind(FakeCtx())
@@ -520,6 +721,13 @@ def test_commission_command_line():
     args = tool.parse_args(["cal", "void", "1", "1", "--host", "bench-orin"])
     assert (args.cal_command, args.leg, args.joint, args.host) == ("void", 1, 1, "bench-orin")
     assert tool.parse_args(["cal", "show"]).cal_command == "show"
+    ends = ["--limits", "--model", "100", "--in", "5", "--out", "622"]
+    args = tool.parse_args(["--local", "commission", "2", "2", *ends])
+    assert (args.limits, args.leg, args.model, args.fully_in, args.fully_out) == (True, 2, 100, 5, 622)
+    for bad in (["2", "3", *ends], ["2", "2", *ends[:-2]], ["2", "2", *ends, "--type", "sla08"], ["2", "2", *ends, "--vref", "500"],
+                ["2", "2", "--type", "sla08", *ends[1:]], ["2", "2"]):
+        with pytest.raises(SystemExit):
+            tool.parse_args(["--local", "commission", *bad])
 
 
 # --- a joint with a record, and the file's state (review round 1) ------------------------------

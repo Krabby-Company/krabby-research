@@ -887,6 +887,11 @@ class Knee(JointModel):
         self.jam_x, self.jam_from = (None if count is None else count / self.params.counts_per_stroke), 0
 
 
+# A hip of each model as its record holds it: 617 and 422 counts over 200 mm.
+HIP_100 = {"model": 100, "pot_lo": 5, "pot_hi": 622, "limit_lo": 98, "limit_hi": 545}
+HIP_80 = {"model": 80, "pot_lo": 9, "pot_hi": 431, "limit_lo": 72, "limit_hi": 378}
+
+
 def hip(pot: int) -> JointModelParams:
     return JointModelParams(pot_low=pot, pot_span=0)
 
@@ -894,7 +899,7 @@ def hip(pot: int) -> JointModelParams:
 def home_doc(curl_stroke: Any = None, curl_range: Any = None, **seek: Any) -> dict[str, Any]:
     pair = {"seek_vref_mv": 400, "seek_duty": 0.5, "counts_per_mm": 10.58, "stroke_mm": 203.2, **seek}
     out = doc({"yh8": {**STAMP, **{k: v for k, v in pair.items() if v is not None}}})
-    out["joints"].update({"1.2": joint_record("sla08"), "1.3": joint_record("yh8")})
+    out["joints"].update({"1.2": {**joint_record("sla08"), "hip_limits": HIP_100}, "1.3": joint_record("yh8")})
     if curl_stroke is not None:
         out["joints"]["1.3"]["curl_stroke"] = curl_stroke if not isinstance(curl_stroke, int) else {**STAMP, "travel": curl_stroke}
     if curl_range is not None:
@@ -904,15 +909,20 @@ def home_doc(curl_stroke: Any = None, curl_range: Any = None, **seek: Any) -> di
 
 @pytest.fixture
 def knee_plant(plant, tmp_path) -> Callable[..., Hal]:
-    """Leg 1's knee on the fake clock at *x*, its hip's pot at 178. The board holds travel limits
-    that are on, and the knee is homed at *last* (None: not homed)."""
+    """Leg 1's knee on the fake clock at *x*, its hip's pot at *pot*, *ends* in the hip's record (None:
+    no ends). The board holds travel limits that are on, and the knee is homed at *last* (None: not
+    homed)."""
 
-    def make(x: float = 0.5, *, travel: Any = None, held: Any = None, last: int | None = 1500, saved: int = SAVED_VREF_MV, log_root: Any = None, **params: Any) -> Hal:
+    def make(x: float = 0.5, *, travel: Any = None, held: Any = None, last: int | None = 1500, saved: int = SAVED_VREF_MV,
+             pot: int = 178, ends: Any = HIP_100, log_root: Any = None, **params: Any) -> Hal:
         path = tmp_path / "calibration.json"
         file = home_doc(travel, held)
         file["joints"]["1.3"]["saved_vref_mv"] = saved
+        file["joints"]["1.2"]["hip_limits"] = ends
+        if ends is None:
+            del file["joints"]["1.2"]["hip_limits"]
         path.write_text(json.dumps(file))
-        b = plant(models={2: JointModel(hip(178)), 3: Knee(replace(KNEE, **params), x)}, path=path, log_root=log_root)
+        b = plant(models={2: JointModel(hip(pot)), 3: Knee(replace(KNEE, **params), x)}, path=path, log_root=log_root)
         b.ctx.ram[3][ENABLED] = 1
         if last is not None:
             b.ctx.homes[1] = last
@@ -972,12 +982,14 @@ def test_a_range_on_file_that_isnt_usable_refuses_a_home(knee_plant, held):
     assert "curl_range" in result["reason"] and not result["changed"] and b.ctx.requests == [] and b.ctx.homes == {1: 1500}
 
 
-@pytest.mark.parametrize("pot, travel, why", [
-    (9, None, "pot"), (251, None, "pot"), (None, None, "pot"),
-    (178, {**STAMP, "travel": 1478}, "curl_stroke"), (178, {**STAMP}, "curl_stroke"), (178, 5, "curl_stroke"),
+@pytest.mark.parametrize("pot, travel, ends, why", [
+    (9, None, HIP_100, "pot"), (None, None, HIP_100, "pot"),
+    (258, None, HIP_100, "82.0 mm above fully in"), (182, None, HIP_80, "82.0 mm above fully in"),
+    (178, None, None, "no ends on file"), (178, None, {**HIP_100, "pot_hi": 431}, "aren't usable"), (178, None, [], "no ends on file"),
+    (178, {**STAMP, "travel": 1478}, HIP_100, "curl_stroke"), (178, {**STAMP}, HIP_100, "curl_stroke"), (178, 5, HIP_100, "curl_stroke"),
 ])
-def test_a_home_refused_at_its_start_changes_nothing(knee_plant, capsys, pot, travel, why):
-    b = knee_plant(travel=travel)
+def test_a_home_refused_at_its_start_changes_nothing(knee_plant, capsys, pot, travel, ends, why):
+    b = knee_plant(travel=travel, ends=ends)
     if pot is None:
         del b.joints[2]  # no reading
     else:
@@ -1063,10 +1075,14 @@ def test_a_home_drives_nothing_when_the_limits_wont_go_off(knee_plant):
     assert b.ctx.homes == {} and b.joints[3].x == 0.5
 
 
-@pytest.mark.parametrize("start, to, refused", [(178, 193, True), (178, 163, True), (240, 251, True), (178, 192, False), (178, 164, False)])
-def test_a_hip_that_moves_stops_the_knee_in_that_tick(knee_plant, monkeypatch, start, to, refused):
-    b = knee_plant()
-    b.joints[2].params = hip(start)
+@pytest.mark.parametrize("ends, start, to, refused", [
+    # Moved: 5 mm is 15.4 counts on a 100 and 10.6 on an 80. 245 and 173 are 78 mm out; 252 is over 80.
+    (HIP_100, 178, 194, True), (HIP_100, 178, 162, True), (HIP_100, 178, 193, False), (HIP_100, 178, 163, False),
+    (HIP_80, 120, 131, True), (HIP_80, 120, 109, True), (HIP_80, 120, 130, False), (HIP_80, 120, 110, False),
+    (HIP_100, 245, 252, True), (HIP_100, 245, 251, False), (HIP_80, 173, 178, True), (HIP_80, 173, 177, False),
+])
+def test_a_hip_that_moves_stops_the_knee_in_that_tick(knee_plant, monkeypatch, ends, start, to, refused):
+    b = knee_plant(pot=start, ends=ends)
     ticks: list[tuple[int, float]] = []  # the hip's pot as the routine saw it, the knee's duty it sent
 
     class Watched(Home):
@@ -1260,6 +1276,7 @@ def test_the_range_is_recorded_on_a_yes_and_the_next_home_uses_it(knee_plant, ca
 
 @pytest.mark.parametrize("key, record", [
     ("1.2", {"curl_range": {"counts": 1000}}),  # a hip
+    ("1.2", {"hip_limits": HIP_100}),  # only commissioning's limits phase writes a hip's
     ("1.3", {"curl_range": {"counts": 299}}),
     ("1.3", {"curl_range": {"counts": 1479}}),
     ("1.3", {"curl_range": {"counts": 1000.0}}),
@@ -1414,9 +1431,11 @@ def test_what_a_press_refuses_to_start_with(press_plant):
     ):
         with pytest.raises(ValueError, match=why):
             Press(bad)
-    for homed, pot, why in ((None, 178, "isn't homed"), (END, 9, "pot"), (END, 251, "pot")):
-        b = press_plant(last=homed)
-        b.joints[2].params = hip(pot)
+    for homed, pot, ends, why in (
+        (None, 178, HIP_100, "isn't homed"), (END, 9, HIP_100, "pot"), (END, 178, None, "no ends on file"),
+        (END, 258, HIP_100, "82.0 mm above fully in"), (END, 182, HIP_80, "82.0 mm above fully in"),
+    ):
+        b = press_plant(last=homed, pot=pot, ends=ends)
         end = push(b, 400)
         assert end["planned"] and not end["result"]["ok"] and why in end["result"]["reason"]
         assert b.ctx.requests == [] and b.joints[3].x == 0.95 and not end["result"]["changed"]
@@ -1474,7 +1493,9 @@ def give(counts: float) -> dict[str, Any]:
 
 @pytest.mark.parametrize("make, pot, why", [
     (give(150), None, None), (give(200), None, None), (give(201), None, "201 counts past its home"),
-    ({}, 192, None), ({}, 193, "the hip (1.2) moved"), ({}, 163, "the hip (1.2) moved"), ({}, 251, "pot"),
+    ({}, 193, None), ({}, 194, "the hip (1.2) moved"), ({}, 162, "the hip (1.2) moved"), ({}, 258, "pot"),
+    ({"ends": HIP_100, "pot": 245}, 230, None),  # from 78 mm out
+    ({"ends": HIP_80, "pot": 173}, 163, None), ({"ends": HIP_80, "pot": 173}, 162, "the hip (1.2) moved"),
 ])
 def test_a_push_that_gives_stops_in_that_tick_and_latches_backed_off(press_plant, monkeypatch, make, pot, why):
     b = press_plant(**make)
@@ -1508,10 +1529,10 @@ def test_a_push_that_gives_stops_in_that_tick_and_latches_backed_off(press_plant
 
 
 @pytest.mark.parametrize("vref_mv, limit_s", [(1000, 5.0), (1001, 1.0), (3000, 1.0)])
-@pytest.mark.parametrize("release", [False, True])
+@pytest.mark.parametrize("release, a_hip", [(False, {}), (True, {}), (True, {"pot": 0, "ends": None})])  # a release never looks at the hip
 @pytest.mark.parametrize("moves, covers", [(0, False), (149, False), (150, True)])
-def test_a_back_off_short_of_150_latches_and_counts_as_loaded(press_plant, release, moves, covers, vref_mv, limit_s):
-    b = press_plant(1.0 if release else 0.95, screw_holds=False)
+def test_a_back_off_short_of_150_latches_and_counts_as_loaded(press_plant, release, a_hip, moves, covers, vref_mv, limit_s):
+    b = press_plant(1.0 if release else 0.95, screw_holds=False, **a_hip)
 
     def block(knee: Knee) -> None:
         if knee.duty < 0:  # an end of travel in its way: at the count it has covered *moves* at

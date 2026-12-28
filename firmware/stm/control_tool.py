@@ -7,6 +7,7 @@
     python -m firmware.stm.control_tool [--host ALIAS | --local] run zero-hold --duration S
     python -m firmware.stm.control_tool [--host ALIAS] log
     python -m firmware.stm.control_tool [--host ALIAS | --local] commission LEG JOINT --type sla08|yh8 [--vref MV]
+    python -m firmware.stm.control_tool [--host ALIAS | --local] commission LEG 2 --limits --model 100|80 --in C --out C
     python -m firmware.stm.control_tool [--host ALIAS] cal show
     python -m firmware.stm.control_tool [--host ALIAS] cal void LEG JOINT
     python -m firmware.stm.control_tool [--host ALIAS | --local] stroke LEG JOINT --vref MV --duty D
@@ -59,7 +60,12 @@ the routine's time limit has passed with no state it gives up (exit 1).
 current through each pulse, asks which joint moved and whether + extended (a + that retracted
 pulses again with reversal 1), and on a confirm runs its save phase, which saves the board's
 config, reads it back and writes the joint's record. It refuses to ask when a pulse left the
-count still, and stops when + extends but the count falls. ``cal show`` prints the calibration
+count still, and stops when + extends but the count falls. ``commission LEG 2 --limits`` gives a
+commissioned hip its travel limits (P3b's hip plan): from its model and the pot counts it reads
+fully in and fully out it works out a limit 30 mm above fully in and one 25 mm short of fully out,
+shows both and asks. On a yes the board saves them, so it stops the hip there from every boot on,
+and the hip's record keeps the ends, which ``home`` and ``press`` measure the hip by. Nothing moves.
+Ends that don't fit the model are refused. ``cal show`` prints the calibration
 file as the HAL loaded it; ``cal void`` removes one joint's record, after a confirm, so the
 joint gets zero until it is commissioned again.
 
@@ -75,7 +81,8 @@ check). Both read the strokes by run number from the HAL (``routine_results``: i
 routine ends) and write nothing without the operator's yes.
 
 ``home`` (P3b) runs the ``home`` routine on one leg's knee, after asking that the belly is high
-enough and the toe clear, every time. It says whether the knee is homed and whether its board
+enough and the toe clear, every time. The leg's hip must have its limits set, and be at 10 counts
+or more and at most 80 mm above fully in. It says whether the knee is homed and whether its board
 limits are on, and at which counts. ``--stroke`` also measures the knee's travel, which goes into
 its calibration record on a second yes; ``--vref`` is for speed only and sets no home. ``status``
 and ``watch`` show each knee's count and home.
@@ -1035,16 +1042,51 @@ def cmd_commission(link: Link, leg: int, joint: int, type_name: str, vref_mv: in
         _say("commission: not saved")
         return 1
     args = {**args, "moved": moved, "plus_extends": True, "boot_vref_mv": boot_vref}
-    code, last = run_commission_phase(link, {**args, "phase": "save"}, SAVE_LIMIT_S)
+    return _finish_save(link, {**args, "phase": "save"}, "save")
+
+
+def cmd_commission_limits(link: Link, leg: int, model: int, fully_in: int, fully_out: int, ask: Ask = input) -> int:
+    """P3b's hip plan: a hip's travel limits, from its own ends; saved on a confirm."""
+    key = f"{leg}.2"
+    try:
+        lower, upper = msgs.hip_limits(model, fully_in, fully_out)
+    except ValueError as exc:
+        _say(f"commission {key}: {exc}. Nothing saved.", err=True)
+        return 1
+    travel = fully_out - fully_in
+    _say(
+        f"hip {key}, model {model}: {fully_in} counts fully in, {fully_out} fully out: {travel} counts over "
+        f"{msgs.HIP_STROKE_MM} mm, {travel / msgs.HIP_STROKE_MM:.2f} a mm\n"
+        f"  inner limit: {lower} counts, {msgs.HIP_LOWER_MM} mm above fully in\n"
+        f"  outer limit: {upper} counts, {msgs.HIP_STROKE_MM - msgs.HIP_UPPER_MM} mm short of fully out"
+    )
+    if not _ask_choice(
+        ask, f"Save these limits to joint {key}'s board and its record? The board is reloaded, so a homed knee on it has to be homed again. [y/n] ", _YES
+    ):
+        _say("commission: not saved")
+        return 1
+    args = {
+        "phase": "limits", "leg": leg, "joint": 2, "model": model, "pot_lo": fully_in, "pot_hi": fully_out,
+        "limit_lo": lower, "limit_hi": upper,
+    }
+    return _finish_save(link, args, "limits")
+
+
+def _finish_save(link: Link, args: dict[str, Any], what: str) -> int:
+    """Run a phase that saves, and say what the board reads back and where the record went."""
+    code, last = run_commission_phase(link, args, SAVE_LIMIT_S)
     if code is not None:
         return code
     result = last.get("result") or {}
     if result.get("readback") is not None:
         _say("read back from the board's saved page: " + ", ".join(f"{k} {v}" for k, v in result["readback"].items()))
     if not result.get("ok"):
-        _say(f"commission: the save refused: {result.get('reason')}", err=True)
+        _say(f"commission: the {what} refused: {result.get('reason')}", err=True)
         return 1
-    _say(f"commission {key}: saved and recorded in {result.get('path')} (previous file kept as {result.get('backup')})")
+    _say(
+        f"commission {args['leg']}.{args['joint']}: saved and recorded in {result.get('path')} "
+        f"(previous file kept as {result.get('backup')})"
+    )
     return 0
 
 
@@ -2067,14 +2109,20 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("routine", choices=["zero-hold"])
     run.add_argument("--duration", type=float, required=True, metavar="S", help="seconds to hold zero")
     commission = commands.add_parser(
-        "commission", help="commission one joint: pulse it, ask what moved, save on your confirm"
+        "commission", help="commission one joint: pulse it, ask what moved, save on your confirm; or give a hip its limits"
     )
     _add_common(commission, sub=True)
     commission.add_argument("leg", type=int, choices=range(1, 7), metavar="LEG")
     commission.add_argument("joint", type=int, choices=range(1, 4), metavar="JOINT")
-    commission.add_argument("--type", required=True, choices=sorted(COMMISSION_TYPES), dest="actuator")
-    commission.add_argument("--vref", type=int, default=COMMISSION_VREF_DEFAULT_MV, metavar="MV",
+    commission.add_argument("--type", choices=sorted(COMMISSION_TYPES), dest="actuator")
+    commission.add_argument("--vref", type=int, metavar="MV",
                             help=f"the commissioning VREF, mV (default {COMMISSION_VREF_DEFAULT_MV}, at most {COMMISSION_VREF_MAX_MV})")
+    commission.add_argument("--limits", action="store_true",
+                            help=f"save a commissioned hip's travel limits, {msgs.HIP_LOWER_MM} mm above fully in and "
+                                 f"{msgs.HIP_STROKE_MM - msgs.HIP_UPPER_MM} mm short of fully out; nothing moves")
+    commission.add_argument("--model", type=int, choices=sorted(msgs.HIP_TRAVEL_COUNTS), help="--limits: the hip's model, from its label (SLA08-24-100-... or SLA08-24-80-...)")
+    commission.add_argument("--in", type=int, dest="fully_in", metavar="C", help="--limits: its pot count fully in")
+    commission.add_argument("--out", type=int, dest="fully_out", metavar="C", help="--limits: its pot count fully out")
     cal = commands.add_parser("cal", help="the calibration file: show it, or void one joint's record")
     _add_common(cal, sub=True)
     cal_commands = cal.add_subparsers(dest="cal_command", required=True, metavar="CAL_COMMAND")
@@ -2152,6 +2200,16 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     if args.host and args.local:
         parser.error("--host and --local exclude each other")
     if args.command == "commission":
+        hip = (args.model, args.fully_in, args.fully_out)
+        if args.limits:
+            if args.joint != 2:
+                parser.error(f"--limits is for a hip (joint 2), not joint {args.joint}")
+            if None in hip or args.actuator is not None or args.vref is not None:
+                parser.error("commission --limits needs --model, --in and --out, and takes no --type or --vref")
+        elif args.actuator is None or hip != (None, None, None):
+            parser.error("commission needs --type (--model, --in and --out belong to --limits)")
+        if args.vref is None:
+            args.vref = COMMISSION_VREF_DEFAULT_MV
         if not 1 <= args.vref <= COMMISSION_VREF_MAX_MV:
             parser.error(f"--vref must be 1..{COMMISSION_VREF_MAX_MV} mV, got {args.vref}")
         if not args.host and not args.local:
@@ -2250,6 +2308,8 @@ def main(argv: Sequence[str] | None = None, ask: Ask = input) -> int:
         if args.command == "release":
             return report_ack("release", link.timed("release"))
         if args.command == "commission":
+            if args.limits:
+                return cmd_commission_limits(link, args.leg, args.model, args.fully_in, args.fully_out, ask)
             return cmd_commission(link, args.leg, args.joint, args.actuator, args.vref, ask)
         if args.command == "stroke":
             if args.seek:
