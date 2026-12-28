@@ -183,17 +183,21 @@ def test_the_sign_is_never_taken_from_the_log(synthetic, monkeypatch):
         assert p["model_counts_centre"] == pytest.approx(-p["logged_counts"], abs=1.0)
 
 
-def test_g1_passes_a_log_the_bands_produce_and_fails_one_they_cannot(synthetic):
+def test_g1_passes_a_log_the_bands_produce_and_fails_one_they_cannot(tmp_path, monkeypatch):
     """P6b PR 4, G1: a log's own duty and VREF through 256 robots drawn by the training sampler; a row passes when the
-    log sits inside the ensemble's p5..p95. The law's centre robot's log (the synthetic YH8 knee) sits inside on every
+    log sits inside the ensemble's p5..p95. A middling robot's log (the synthetic YH8 knee) sits inside on every
     count and current row; the same log with its counts tripled, a speed no drawn robot reaches, fails each count row,
     and a row marked a known exception is still not a pass, even inside. A log marked not judged has its rows shown and
     counted neither inside nor outside. The robots' counts are the board's whole numbers from an unknown start phase,
     not a fraction from 0."""
-    root, log, _ = synthetic
     dr = _tool()
-    s = dr.joint_series(dr.read_rows(None, str(log)), 1, 3, "hall")
     da = dr._load("duty_actuator__replay", dr.DUTY_PY)
+    priors = da.motor_priors
+    # the prior centre but for the current lost to drag: its most likely value, 0.3 A, is under p5 of its 0.15-3.3 A range
+    monkeypatch.setattr(da, "motor_priors", lambda motor, role: {**priors(motor, role), "i_idle": (1.0, 0.15, 3.3)})
+    log = tmp_path / "law_log"
+    dr.make_synthetic(str(log), board="law")
+    s = dr.joint_series(dr.read_rows(None, str(log)), 1, 3, "hall")
     code = max(set(s["dac"]), key=s["dac"].count)
     entry = {"name": "law_knee", "motor": "yh8", "vref_mv": da.vref_mv_from_dac(code), "counts_per_unit": 5330.0,
              "still_counts": 1, "duty": s["duty"], "count": s["count"], "current": s["current"],

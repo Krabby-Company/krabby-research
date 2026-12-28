@@ -127,6 +127,9 @@ def triangular(u: torch.Tensor, lo: float, mode: float, hi: float) -> torch.Tens
 
 
 def _band(u, b) -> torch.Tensor:
+    """A band's draw from the uniforms ``u``: triangular, or even over the band where its ``shape`` is ``uniform``."""
+    if b.get("shape", "triangular") == "uniform":
+        return b["lo"] + (b["hi"] - b["lo"]) * u
     return triangular(u, b["lo"], b["centre"], b["hi"])
 
 

@@ -128,7 +128,7 @@ def test_motor_priors_follow_the_labels():
     assert y["k_f"][0] * (y["i_lim"][0] - y["i_idle"][0]) > 2.0 * 500.0               # the rated load under the cap
     assert y["k_f"][0] * (80.0 / 24.0 - y["i_idle"][0]) == pytest.approx(500.0)       # k_f: the label's 80 W point
     assert y["v_max"][0] * (1.0 - 500.0 / y["f_stall"][0]) == pytest.approx(0.040)
-    assert y["f_hold"][0] == 4500.0 and y["t_brk"][0] == 0.04
+    assert y["f_hold"][:3] == (800.0, 400.0, 4500.0) and y["t_brk"][0] == 0.04
     # Z5D120: 7.0 A continuous; 30 rpm and 20 N.m at the cam
     z = da.motor_priors("z5d120", "yaw")
     assert z["f_hold"][0] == da.NO_CREEP_HOLD and z["creep"][:3] == (0.0, 0.0, 0.0) and z["creep_p"][0] == 0.0

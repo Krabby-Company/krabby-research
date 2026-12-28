@@ -130,9 +130,10 @@ TODAY = {
                       "1000 mV, pct 89-90; at 0.5 / 200 mV 220 (- leg), pct 31, and 188 (+ leg), pct 14: G1's known "
                       "exception (Nick 12-21; the stroke at its current limit, which the law doesn't model; inside "
                       "only because 13 % of drawn knees can't move at that limit)",
-    ("yh8", "i_idle"): f"{G1}: running readings 0.61-0.68 A, pct 83-89; pulse readings 0.65-0.73 A, pct 86-93",
+    ("yh8", "i_idle"): f"{G1}, on the band to 0.9 A: running readings 0.61-0.68 A, pct 83-89; pulse readings 0.65-0.73 "
+                       "A, pct 86-93. The robot's front right knee, rubbing: 1.3-2.5 A over a stand's travel (P3b)",
     ("yh8", "i_lim"): "set by the VREF: 500-1000 mV on record (P3a), no VREF of record",
-    ("yh8", "f_hold"): "held its load (at least 1 kN shown, construction check)",
+    ("yh8", "f_hold"): "held its load (at least 1 kN shown, construction check); where it slips isn't measured",
     ("z5d120", "v_max"): f"{G1}: 8 and 10 counts on +-0.15 pulses at 100 mV, shown, not judged",
     ("z5d120", "i_idle"): f"{G1}: not known: it moved at VREF 100 mV, but the board read 0.62-0.99 A there against a "
                           "nominal 0.33 A limit, so G1 shows its rows and doesn't judge them (Nick 12-22)",
@@ -151,7 +152,8 @@ TODAY = {
     ("slop", "toe_in"): "not measured on the SLA08 plant",
     ("contract", "hip_pot.pot_lo"): "2 (bench SLA08)", ("contract", "hip_pot.pot_hi"): "594 (bench SLA08)",
     ("contract", "knee_hall.counts_per_mm_error"): "10.58 vs 10.62 counts/mm (bench YH8)",
-    ("contract", "knee_hall.home_error_mm"): "-2150 / -2148 / -2150 (bench YH8)",
+    ("contract", "knee_hall.home_error_mm"): "4.5 mm (the front right knee's travel by its bare rod, P3b sitting 2)",
+    ("contract", "knee_hall.limit_lo_inset_mm"): "47 mm (the front right knee held to 1000 counts, P3b sitting 2)",
     ("contract", "yaw_hall.period"): "961-1002 (old yaw calibration)",
     ("scenario", "mass_kg"): "not weighed (estimates)",
 }
@@ -275,7 +277,7 @@ def rows():
         if isinstance(node, dict):
             if "centre" in node and "lo" in node:
                 out.append(("contract (sensors, bus, IMUs)", path, node["centre"], node["lo"], node["hi"],
-                            "triangular", str(node.get("source", "")), "", ("contract", path)))
+                            node.get("shape", "triangular"), str(node.get("source", "")), "", ("contract", path)))
                 return
             if "value" in node:
                 out.append(("contract (sensors, bus, IMUs)", path, node["value"], None, None, "fixed",
@@ -325,6 +327,9 @@ def main():
              "P6b PR 4 changed two bands (Nick 12-22; their sources say why): the current reading's scale to 0.88-1.12, "
              "centre 1 (was 1-3, centre 2), and the YH8's idle current's top to 0.9 A (was 0.6). The YH8's speed band "
              "stays 40-56 mm/s; run 14's 200 mV stroke is G1's one known exception (Nick 12-21).", "",
+             "Since then (Nick 12-27, `2026-12-27_p6c_knee_range`): four of the knee's bands are wider, for a knee held to "
+             "1000 counts from its curled end and for what P3b measured on the robot: its lower limit's inset, its home "
+             "error, the YH8's idle current (it carries the leg's drag) and its hold.", "",
              "Leg slop on the SLA08 plant (P6b PR 2, 2026-12-21): `SLOP_ENV`. Stiffness, the knee / hip split, "
              "lash, toe drop and the hip pins each draw one common value per robot and a small per-leg spread about "
              "it; `low` and `high` are the common value's. No hip home offset and no slew-gate parts.", "",

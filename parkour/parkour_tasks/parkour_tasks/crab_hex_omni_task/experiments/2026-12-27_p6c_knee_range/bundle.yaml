@@ -1,0 +1,21 @@
+campaign: 2026-12-27_p6c_knee_range
+era: B
+dates: "2026-12-27..2026-12-28"
+question: Can P6c's stand network be fine-tuned to lift the simulated robot with its knees held to 94 mm from the curled end, as the
+  front right's is on the robot, and with the wider home, drag and screw-hold ranges the bench showed?
+verdict: 'Misses Nick''s bar by one robot; he accepted it as an exception (2026-12-28). On seeds 4242-4244, 238 / 230 / 241 of 256
+  robots lifted and within 1 in (at least 231 each), 5 falls in 2,880 rises (at most 9), none past 15 deg, 4 / 0 / 4 with an unloaded
+  leg (at most 9). The same network with only its knee-limit inputs switched off, not trained: 237 / 216 / 229. Its teacher: 238 / 242 / 245.
+  It sinks more in a 60 s hold than P6c''s, and training showed no gain with the front right knee weak and dragging. Not run on the robot
+  (RECORD.md).'
+plant: A15+B_hw1124_sla08
+aliases: []
+records: [RECORD.md]
+head:
+  role: stand_net_duty
+  # the tracked copy itself: the run's own folder is outside the repo
+  source: parkour/parkour_tasks/parkour_tasks/crab_hex_omni_task/experiments/2026-12-27_p6c_knee_range/head/model_ft60.pt
+  sha256: 0c0d8bc8f8af74d70f5d43ebaf80f7ce53756418bf88f091eca9ade0a1d50c6f
+  dest: head/model_ft60.pt
+  why: the fine-tune's last checkpoint, the one the bar judged; not the stand network of record (policy/)
+paths_note: false
