@@ -20,13 +20,28 @@
   "dead_zone": 21,
   "dead_zone_12_27": 21,
   "mean_play_mm": 5.02,
+  "off_asked_height_in": {
+   "mean": -0.266,
+   "mean_12_27": -0.266
+  },
   "stands_lower_in": {
    "mean": 0.0,
    "share": 0.0
   },
-  "within_1in_if_0.24in_higher": [
-   247
-  ]
+  "if_higher_by_in": {
+   "0.24": {
+    "within_1in": [
+     247
+    ],
+    "over_1in_high": 1
+   },
+   "0.48": {
+    "within_1in": [
+     245
+    ],
+    "over_1in_high": 7
+   }
+  }
  },
  "h2_pot": {
   "seeds": [
@@ -55,15 +70,32 @@
   "dead_zone": 85,
   "dead_zone_12_27": 61,
   "mean_play_mm": 5.0,
+  "off_asked_height_in": {
+   "mean": -0.24,
+   "mean_12_27": -0.236
+  },
   "stands_lower_in": {
    "mean": 0.006,
    "share": 0.463
   },
-  "within_1in_if_0.24in_higher": [
-   242,
-   226,
-   241
-  ]
+  "if_higher_by_in": {
+   "0.24": {
+    "within_1in": [
+     242,
+     226,
+     241
+    ],
+    "over_1in_high": 22
+   },
+   "0.48": {
+    "within_1in": [
+     243,
+     224,
+     236
+    ],
+    "over_1in_high": 43
+   }
+  }
  },
  "play_0_2": {
   "seeds": [
@@ -92,14 +124,113 @@
   "dead_zone": 47,
   "dead_zone_12_27": 61,
   "mean_play_mm": 1.0,
+  "off_asked_height_in": {
+   "mean": -0.474,
+   "mean_12_27": -0.236
+  },
   "stands_lower_in": {
    "mean": 0.245,
    "share": 0.796
   },
-  "within_1in_if_0.24in_higher": [
+  "if_higher_by_in": {
+   "0.24": {
+    "within_1in": [
+     237,
+     235,
+     244
+    ],
+    "over_1in_high": 3
+   },
+   "0.48": {
+    "within_1in": [
+     244,
+     242,
+     246
+    ],
+    "over_1in_high": 9
+   }
+  }
+ },
+ "play_0_2_higher": {
+  "seeds": [
+   4242,
+   4243,
+   4244
+  ],
+  "identical_rows": 0,
+  "robots": 768,
+  "within_1in": [
+   240,
    237,
-   235,
-   244
-  ]
+   246
+  ],
+  "within_1in_12_27": [
+   238,
+   230,
+   241
+  ],
+  "lost": 15,
+  "gained": 29,
+  "over_1in_low": 38,
+  "over_1in_high": 3,
+  "falls": 5,
+  "falls_12_27": 5,
+  "dead_zone": 47,
+  "dead_zone_12_27": 61,
+  "mean_play_mm": 1.0,
+  "off_asked_height_in": {
+   "mean": -0.232,
+   "mean_12_27": -0.236
+  },
+  "stands_lower_in": {
+   "mean": -0.004,
+   "share": 0.507
+  },
+  "if_higher_by_in": {
+   "0.24": {
+    "within_1in": [
+     247,
+     245,
+     243
+    ],
+    "over_1in_high": 14
+   },
+   "0.48": {
+    "within_1in": [
+     241,
+     244,
+     233
+    ],
+    "over_1in_high": 40
+   }
+  },
+  "against_play_0_2": {
+   "lost": 3,
+   "gained": 40,
+   "stands_higher_in": 0.25
+  },
+  "asked_past_training": {
+   "robots": 92,
+   "within_1in": 87,
+   "falls": 0
+  }
+ },
+ "12_27_if_higher_by_in": {
+  "0.24": {
+   "within_1in": [
+    247,
+    231,
+    242
+   ],
+   "over_1in_high": 20
+  },
+  "0.48": {
+   "within_1in": [
+    245,
+    230,
+    241
+   ],
+   "over_1in_high": 38
+  }
  }
 }

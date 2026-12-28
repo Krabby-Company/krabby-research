@@ -47,9 +47,10 @@ P6c's list still holds, except:
 
 And two results on the robot's hips (`../../2026-12-28_p6_hip_ends/RECORD.md`):
 
-5. **Nick's open decision: with 0 to 2 mm of hip play this network stands about 6 mm (0.25 in) lower than asked,** and 686 of 768 robots finish within 1 in,
-   where 693 were asked. Good hips show 0.4 to 1.5 mm with no load. Asking for 0.24 in more height would probably fix it; that is arithmetic, not run yet.
-6. **With every hip as coarse as the front left's (427 counts fully out) it holds up:** 699 of 768. But 24 more of the 768 robots would stop with a hip in its dead
+5. **Ask for 0.24 in more height than you want: add it to `rise_in`.** With 0 to 2 mm of hip play the network stands about 0.47 in (12 mm) low, and 686 of 768 robots
+   finish within 1 in, where 693 were asked. Asked for 0.24 in more, 723 do, with 5 falls, and every seed is over Nick's 231. Good hips show 0.4 to 1.5 mm of play
+   with no load. If the robot's have more, up to training's 8 mm, the extra height still does no harm: 720, by arithmetic, not a run.
+6. **With every hip as coarse as the middle right's (MRHL, 427 counts fully out; on the front left until 12-28) it holds up:** 699 of 768. But 24 more of the 768 robots would stop with a hip in its dead
    zone, since 30 counts is 13 mm on that pot.
 
 ## How it was made
