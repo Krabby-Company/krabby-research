@@ -138,9 +138,9 @@ Round 150, the last checkpoint, chosen before it was scored. `results/scores.jso
 
 ## Measured, not part of the bar (12-28, seed 4245, `results/checks.json`)
 
-**A 60 s hold, all six knees held:**
+**A 60 s hold, all six knees held.** The servo here is P6c's teacher (35/s), not the 20/s servo this network copies, which wasn't given a 60 s hold:
 
-| | Network | The label's servo |
+| | Network | P6c's teacher, 35/s |
 |---|---|---|
 | Random robots within 1 in at the end, of 256 | 230 | 249 |
 | Random robots with an unloaded leg | 4 | 1 |
@@ -154,7 +154,7 @@ Round 150, the last checkpoint, chosen before it was scored. `results/scores.jso
 
 - **The robots at the bands' centre and ends sink more than under P6c's network,** which had 550 of 704 within 1 in after 60 s. That was on seed
   4242 with the ranges before 12-27, and the edited network wasn't given a 60 s hold, so whether the training or the wider ranges did it isn't known.
-- **One robot swings itself past 15°** (224: a 23° swing, still going at the end). The servo also tips one past 15°, a different one that ends with a corner on
+- **One robot swings itself past 15°** (224: a 23° swing, still going at the end). P6c's teacher also tips one past 15°, a different one that ends with a corner on
   the table.
 - No knee comes nearer than 7.9 mm to its limit.
 
