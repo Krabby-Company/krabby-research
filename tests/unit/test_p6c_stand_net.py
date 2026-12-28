@@ -54,7 +54,7 @@ def test_a_checkpoint_loads_the_same_network_and_is_refused_by_a_run_that_differ
         sn.load(tmp_path / "m.pt", other)
 
 
-def test_a_checkpoint_from_before_12_27_loads_only_when_asked_and_only_past_the_knees_four_bands(tmp_path):
+def test_a_checkpoint_from_before_a_band_changed_loads_only_when_asked_and_only_past_that_band(tmp_path):
     sn.save(tmp_path / "m.pt", sn.StandNet(), CONFIG)
     wider = copy.deepcopy(CONFIG)
     wider["bands"]["law"]["knee"].update(i_idle=(0.3, 0.15, 3.3), f_hold=(800.0, 400.0, 4500.0))
@@ -66,6 +66,11 @@ def test_a_checkpoint_from_before_12_27_loads_only_when_asked_and_only_past_the_
     wider["bands"]["law"]["knee"]["k_f"] = (165.0, 130.0, 300.0)
     with pytest.raises(ValueError, match=r"bands\.law\.knee\.k_f"):
         sn.load(tmp_path / "m.pt", wider, knee_bands_before_12_27=True)
+    play = copy.deepcopy(CONFIG)                                            # the hip pot's play since 12-28: its own option
+    play["bands"]["contract"]["hip_pot.play_mm"] = [5.0, 0.0, 8.0]
+    sn.load(tmp_path / "m.pt", play, hip_play_before_12_28=True)
+    with pytest.raises(ValueError, match=r"hip_pot\.play_mm"):
+        sn.load(tmp_path / "m.pt", play, knee_bands_before_12_27=True)
 
 
 def test_the_switched_off_inputs_never_reach_the_duties_before_or_after_training(monkeypatch):

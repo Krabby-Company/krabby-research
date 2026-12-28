@@ -201,8 +201,8 @@ def test_the_same_pose_reads_the_same_whatever_each_legs_pot_ends_counts_per_mm_
     # see one ignored, or read from another leg
     pose = [(60.0, 20.0, 0.05), (80.0, 40.0, -0.1), (100.0, 60.0, 0.15), (120.0, 80.0, -0.2), (140.0, 100.0, 0.25),
             (160.0, 120.0, -0.25)]
-    own = [(0.0, 570.0, 10.547, 961.0), (6.0, 618.0, 10.653, 1002.0), (1.0, 610.0, 10.56, 970.0),
-           (5.0, 575.0, 10.64, 990.0), (3.0, 580.0, 10.58, 965.0), (4.0, 606.0, 10.62, 998.0)]
+    own = [(3.0, 427.0, 10.547, 961.0), (6.0, 618.0, 10.653, 1002.0), (1.0, 610.0, 10.56, 970.0),
+           (11.0, 626.0, 10.64, 990.0), (0.0, 570.0, 10.58, 965.0), (4.0, 606.0, 10.62, 998.0)]   # legs 1 and 4: H2, H3
     command = [0.9] + [0.0] * 12
     built = []
     for scales in ([(2.0, 594.0, 10.6, 981.0)] * 6, own):
@@ -368,9 +368,9 @@ def test_the_trained_ranges_compare_counts_from_their_frames_origin():
     # count direction differs from the sim's was refused (or a wrong one let through) for the same physical limits
     base = _calibration()
     moved = _moved_frames(base)
-    for name, values in oc.calibration_values(base).items():
+    for name, values in oc.calibration_values(C, base).items():
         if name not in ("knee.home_count", "yaw.centre"):
-            assert oc.calibration_values(moved)[name] == values, name
+            assert oc.calibration_values(C, moved)[name] == values, name
     filled = _filled(base)
     assert {k for k, v in filled["trained_ranges"].items() if isinstance(v, dict) and v.get("origin")} == {
         "knee.home_count", "yaw.centre"}
@@ -389,7 +389,7 @@ def test_the_trained_ranges_compare_counts_from_their_frames_origin():
 
 def _filled(cal, pad=1.0):
     contract = json.loads(json.dumps(C))
-    values = oc.calibration_values(cal)
+    values = oc.calibration_values(C, cal)
     for name, slot in contract["trained_ranges"].items():
         if isinstance(slot, dict) and not slot.get("origin"):
             slot["lo"], slot["hi"] = min(values[name]) - pad, max(values[name]) + pad

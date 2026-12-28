@@ -330,6 +330,7 @@ def main():
              "Since then (Nick 12-27, `2026-12-27_p6c_knee_range`): four of the knee's bands are wider, for a knee held to "
              "1000 counts from its curled end and for what P3b measured on the robot: its lower limit's inset, its home "
              "error, the YH8's idle current (it carries the leg's drag) and its hold.", "",
+             "And (Nick 12-28, `2026-12-28_p6_hip_ends`): the hip pot's play reaches 0 mm (was 2).", "",
              "Leg slop on the SLA08 plant (P6b PR 2, 2026-12-21): `SLOP_ENV`. Stiffness, the knee / hip split, "
              "lash, toe drop and the hip pins each draw one common value per robot and a small per-leg spread about "
              "it; `low` and `high` are the common value's. No hip home offset and no slew-gate parts.", "",

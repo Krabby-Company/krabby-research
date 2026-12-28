@@ -15,7 +15,9 @@ N_OBS, HIDDEN, N_OUT = 2635, (512, 256, 128), 12
 INPUT_CLAMP = 6.0
 #: what a checkpoint was trained with and a run must share: scoring refuses any difference
 MUST_MATCH = ("contract_version", "action_mode", "bands", "label_gain", "label_unwind_s", "outputs")
-#: the knee's bands widened on 12-27 (``2026-12-27_p6c_knee_range``): the only differences :func:`load` can be told to allow
+#: the differences :func:`load` can be told to allow: the knee's bands widened on 12-27 (``2026-12-27_p6c_knee_range``), and
+#: the hip pot's play reaches 0 since 12-28 (``2026-12-28_p6_hip_ends``)
+HIP_PLAY_12_28 = ("bands.contract.hip_pot.play_mm",)
 KNEE_BANDS_12_27 = ("bands.contract.knee_hall.home_error_mm", "bands.contract.knee_hall.limit_lo_inset_mm",
                     "bands.law.knee.f_hold", "bands.law.knee.i_idle")
 #: the inputs :func:`switch_off` takes from the network (Nick 12-27): each knee's limits, and the limit flags that never
@@ -92,10 +94,11 @@ def save(path, net: StandNet, config: dict, **extra) -> None:
     torch.save({"net": net.state_dict(), **_plain(config), **extra}, path)
 
 
-def load(path, config: dict, device="cpu", knee_bands_before_12_27: bool = False) -> tuple[StandNet, dict]:
+def load(path, config: dict, device="cpu", knee_bands_before_12_27: bool = False,
+         hip_play_before_12_28: bool = False) -> tuple[StandNet, dict]:
     """The network at ``path`` and its checkpoint; refuses one trained with anything in :data:`MUST_MATCH` other than
-    this run's ``config``, except, if told so, :data:`KNEE_BANDS_12_27`."""
-    allow = KNEE_BANDS_12_27 if knee_bands_before_12_27 else ()
+    this run's ``config``, except, if told so, :data:`KNEE_BANDS_12_27` and :data:`HIP_PLAY_12_28`."""
+    allow = (KNEE_BANDS_12_27 if knee_bands_before_12_27 else ()) + (HIP_PLAY_12_28 if hip_play_before_12_28 else ())
     ck = torch.load(path, map_location=device, weights_only=True)
     for key, value in _plain(config).items():
         diff = _difference(ck.get(key), value, key, allow)
