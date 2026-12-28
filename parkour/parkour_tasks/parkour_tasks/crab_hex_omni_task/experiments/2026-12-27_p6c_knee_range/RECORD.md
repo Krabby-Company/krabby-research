@@ -46,6 +46,11 @@ fitted to this knee.
   be measured before the robot test.
 - **The hold's shape is still a guess:** half the knees never slip, and the rest slip at most 2 mm/s for each 1,000 N too much.
 - **No drawn knee is fully blocked by drag,** but 5 % of robots get one with under 300 N of push. They count like any other.
+- **P6b's check of the bench logs (its G1), run again on these ranges: 52 of 54 judged rows inside, 1 known exception, 1
+  outside** (53, 1 and none before). The YH8's current readings, 0.61 to 0.73 A, now sit at the 23rd to 30th percentile; they were at
+  the 83rd to 93rd. The row outside is run 14's - leg at 300 mV: 262 counts/s against a 95th percentile of 261. At 200 to 300 mV most
+  drawn knees now don't move at all, because the drag takes the whole current. Training draws 1,000 mV or more. P6b's own
+  verdict file is left as it was.
 - The even draw is new in `contract_obs.py` (a band's `"shape": "uniform"`). Every other draw is what it was for a seed.
 - `../2026-12-20_p6b_bands/results/bands_final.md` is regenerated: only these four rows change.
 
