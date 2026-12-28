@@ -145,17 +145,18 @@ def replay(contract: dict, network, rec: dict) -> dict:
     return res
 
 
-def main() -> int:
+def main(export: Path = HERE) -> int:
+    """Check the export in this folder (P6c's own, unless another export's ``check_export.py`` names its folder)."""
     import onnxruntime
 
-    contract = oc.load_contract(HERE / "contract.json")
+    contract = oc.load_contract(export / "contract.json")
     print(f"python {platform.python_version()} {platform.machine()}, numpy {np.__version__}, onnxruntime "
           f"{onnxruntime.__version__}, builder {oc.__file__}")
-    sha = hashlib.sha256((HERE / "stand_net.onnx").read_bytes()).hexdigest()
+    sha = hashlib.sha256((export / "stand_net.onnx").read_bytes()).hexdigest()
     ok = sha == contract["network"]["onnx_sha256"]
     print(f"stand_net.onnx {sha[:16]} {'is' if ok else 'IS NOT'} the contract's")
-    network = load_network()
-    goldens = load_goldens()
+    network = load_network(export / "stand_net.onnx")
+    goldens = load_goldens(export / "goldens.npz")
     ok &= bool(goldens)
     for name, rec in goldens.items():
         r = replay(contract, network, rec)

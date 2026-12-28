@@ -7,7 +7,11 @@ main @ `20973483`. All in simulation; nothing here ran on the robot.
 (`../2026-12-22_p6c_stand_net`, `model_150.pt`) reads each knee's limits as inputs, and it had only seen lower limits 5 to
 20 mm from the uncurled end. This one is at 47 to 52 mm.
 
-RESULT_PLACEHOLDER
+**Result (12-28): it misses Nick's bar by one robot.** With 60 more rounds, 238 / 230 / 241 of 256 random robots finish within 1 in on
+seeds 4242 / 4243 / 4244, and each needs 231. The rest of the bar passes: 5 falls in 2,880 rises (at most 9), none past 15°, and 4 / 0 / 4
+with an unloaded leg (at most 9). Both robot sets give the same numbers. Not trained again, as the plan says.
+
+**What happens to it is Nick's decision, still open.**
 
 ## What P6c's network did with the restricted knee, untrained
 
@@ -96,3 +100,78 @@ asks for at least 231 of 256 within 1 in and at most 9 with an unloaded leg in e
 - All the falls are in the random robots, none past 15°.
 - **A weak knee is not what fails.** 38 of the 768 random robots have a knee with under 300 N of push: the edited network gets
   33 of them within 1 in, the servo 34.
+
+## The training (12-28)
+
+60 rounds in 5.1 hours, no NaN, never stopped; 101 million ticks used. `results/train_log.jsonl` has a line a round. The share of the 960
+new robots a round, with the network driving, that finish within 1 in:
+
+| Rounds | 91-94 (no training yet) | 101-110 | 111-120 | 121-130 | 131-140 | 141-150 |
+|---|---|---|---|---|---|---|
+| Within 1 in | 90.2 % | 88.5 % | 90.1 % | 90.7 % | 92.0 % | 92.5 % |
+
+- **The early check passed:** 1.7 points down at rounds 101 to 110, where 4 would have stopped the run.
+- The learning rate falls to 0 by round 150, as in P6c, and part of the rise at the end comes from that.
+
+## The trained network on the bar's robots (12-28)
+
+Round 150, the last checkpoint, chosen before it was scored. `results/scores.json`.
+
+| Driver | Within 1 in | Unloaded leg | Falls | Never lifted | Bar |
+|---|---|---|---|---|---|
+| Bar | at least 231 a seed | at most 9 a seed | at most 9 | | |
+| Limit inputs off, not trained | 237 / 216 / 229 | 4 / 3 / 4 | 7 | 0 / 3 / 4 | misses |
+| **Trained** | **238 / 230 / 241** | 4 / 0 / 4 | 5 | 1 / 2 / 4 | **misses by one** |
+| The label's servo | 238 / 242 / 245 | 0 / 0 / 0 | 9 | 16 / 11 / 10 | passes, just |
+
+- **Counted twice,** by `check_gates.bar` and from each robot's height error and lift-off. Same counts. A second run gives the same: the two robot sets are
+  identical in all 2,880 rows, because no knee reached its limit.
+- **Training gained 27 robots of 768** over the edit alone: 709 against 682. The servo gets 725.
+- **The seed that misses, 4243:** 26 robots are out: 18 low, 6 high, 2 never lifted. The nearest are 0.01 in over the line.
+- **It is as close to its teacher as P6c's network was to its own:** 5 robots a seed behind here, 6 there. What is lower is the teacher, 242 on average here and 249
+  there. P6c's teacher ran a faster loop (35/s against 20/s) and its robots had less drag, so the two teachers don't compare exactly.
+- **Luck:** a network that truly averages this one's 236 would pass the three seeds about 3 times in 4.
+- The 38 robots with a knee under 300 N of push: 34 within 1 in (33 with the edit, 34 under the servo), none falls.
+- The other 704 robots a seed: 691 / 687 / 691 within 1 in, against 685 / 684 / 684 with the edit.
+- Its duties reverse 83 times a second (median), against 91 with the edit.
+
+## Measured, not part of the bar (12-28, seed 4245, `results/checks.json`)
+
+**A 60 s hold, all six knees held:**
+
+| | Network | The label's servo |
+|---|---|---|
+| Random robots within 1 in at the end, of 256 | 230 | 249 |
+| Random robots with an unloaded leg | 4 | 1 |
+| Random robots that swing over 5° (largest) | 9 (23.1°) | 1 (9.4°) |
+| Falls, of 960 | 2 | 2 |
+| Worst tilt | **15.6°** | **17.3°** |
+| The other 704 within 1 in, at 5 / 15 / 40 / 60 s | 692 / 690 / 601 / **429** | 704 / 704 / 704 / 704 |
+| Their median height error at 60 s | -0.95 in | 0.00 in |
+| Reversals a second, median | 126 | 11 |
+| Random robots with a motor at its duty cap for 1 s or longer | 104 | 226 |
+
+- **The robots at the bands' centre and ends sink more than under P6c's network,** which had 550 of 704 within 1 in after 60 s. That was on seed
+  4242 with the ranges before 12-27, and the edited network wasn't given a 60 s hold, so whether the training or the wider ranges did it isn't known.
+- **One robot swings itself past 15°** (224: a 23° swing, still going at the end). The servo also tips one past 15°, a different one that ends with a corner on
+  the table.
+- No knee comes nearer than 7.9 mm to its limit.
+
+**The nearest thing to the 12-27 robot:** the front right knee at 3.3 A, and held to 94 mm.
+
+| Drag on that knee | Within 1 in, of 256 | Unloaded | Falls, of 960 | Worst tilt |
+|---|---|---|---|---|
+| 1.5 A | 236 | 0 | 3 | 13.7° |
+| 2.3 A | 234 | 0 | 4 | 13.5° |
+
+Before training the edited network had 234 and 237 here and the servo 242 and 239, on the hold range from before 12-27. So **training shows no gain on this case.**
+
+## Export (12-28)
+
+`export/`, built from `head/model_ft60.pt` by P6c's `record_export.py` and `build_export.py`. Its recordings are three rises with the front right
+knee held (its lower limit at 498 to 520 counts). `export/check_export.py` passes on all three: worst duty error 1.3e-05, against 1e-4 allowed. It has not run on an Orin.
+
+- **It accepts the front right's limits,** by its measured travel (498 and 1,448 counts) and by the assumed one (546 and 1,496), and refuses one
+  just outside training's: lower limits from -48 to 803 counts, upper from 1,236 to 1,603.
+- **It still refuses that knee's saved current limit:** 400 mV, where training had 1,000 to 3,000 mV.
+- **It can't see a wrong home.** So each knee's travel has to be measured first.

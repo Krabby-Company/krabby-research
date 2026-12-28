@@ -1,0 +1,123 @@
+{
+ "what": "scripts of ../2026-12-22_p6c_stand_net/scripts/net_checks.py on head/model_ft60.pt and the label's servo, seed 4245, 960 robots. Not part of the bar.",
+ "hold60_net": {
+  "driver": "net",
+  "hold_s": 60.0,
+  "knee_set": "all",
+  "fault": null,
+  "random_256": {
+   "lifted_within_1in": 230,
+   "never_lifted": 0,
+   "unloaded": 4,
+   "swing_over_5deg": 9,
+   "largest_swing_deg": 23.1,
+   "reversals_per_s_median": 125.76666666666667,
+   "at_duty_cap_1s": 104,
+   "at_current_limit_1s": 223
+  },
+  "other_704": {
+   "lifted_within_1in": 426,
+   "median_height_err_in": -0.96,
+   "within_1in_at_s": {
+    "5": 692,
+    "15": 690,
+    "40": 601,
+    "60": 429
+   },
+   "median_height_err_in_at_s": {
+    "5": -0.43,
+    "15": -0.57,
+    "40": -0.84,
+    "60": -0.95
+   }
+  },
+  "falls_of_960": 2,
+  "worst_tilt_deg": 15.6,
+  "a_knee_at_its_lower_limit": 0,
+  "smallest_knee_limit_margin_mm": 9.5
+ },
+ "hold60_teacher": {
+  "driver": "teacher",
+  "hold_s": 60.0,
+  "knee_set": "all",
+  "fault": null,
+  "random_256": {
+   "lifted_within_1in": 249,
+   "never_lifted": 7,
+   "unloaded": 1,
+   "swing_over_5deg": 1,
+   "largest_swing_deg": 9.4,
+   "reversals_per_s_median": 10.466666666666667,
+   "at_duty_cap_1s": 226,
+   "at_current_limit_1s": 240
+  },
+  "other_704": {
+   "lifted_within_1in": 704,
+   "median_height_err_in": 0.0,
+   "within_1in_at_s": {
+    "5": 704,
+    "15": 704,
+    "40": 704,
+    "60": 704
+   },
+   "median_height_err_in_at_s": {
+    "5": -0.0,
+    "15": 0.0,
+    "40": 0.0,
+    "60": 0.0
+   }
+  },
+  "falls_of_960": 2,
+  "worst_tilt_deg": 17.3,
+  "a_knee_at_its_lower_limit": 0,
+  "smallest_knee_limit_margin_mm": 7.9
+ },
+ "fr_drag_1.5": {
+  "driver": "net",
+  "hold_s": 5.0,
+  "knee_set": "fr",
+  "fault": "fr_drag_1.5",
+  "random_256": {
+   "lifted_within_1in": 236,
+   "never_lifted": 5,
+   "unloaded": 0,
+   "swing_over_5deg": 4,
+   "largest_swing_deg": 9.4,
+   "reversals_per_s_median": 66.4,
+   "at_duty_cap_1s": 144,
+   "at_current_limit_1s": 249
+  },
+  "other_704": {
+   "lifted_within_1in": 667,
+   "median_height_err_in": -0.76
+  },
+  "falls_of_960": 3,
+  "worst_tilt_deg": 13.7,
+  "a_knee_at_its_lower_limit": 0,
+  "smallest_knee_limit_margin_mm": 21.0
+ },
+ "fr_drag_2.3": {
+  "driver": "net",
+  "hold_s": 5.0,
+  "knee_set": "fr",
+  "fault": "fr_drag_2.3",
+  "random_256": {
+   "lifted_within_1in": 234,
+   "never_lifted": 6,
+   "unloaded": 0,
+   "swing_over_5deg": 4,
+   "largest_swing_deg": 10.8,
+   "reversals_per_s_median": 57.2,
+   "at_duty_cap_1s": 162,
+   "at_current_limit_1s": 253
+  },
+  "other_704": {
+   "lifted_within_1in": 654,
+   "median_height_err_in": -0.81
+  },
+  "falls_of_960": 4,
+  "worst_tilt_deg": 13.5,
+  "a_knee_at_its_lower_limit": 0,
+  "smallest_knee_limit_margin_mm": 21.5
+ }
+}
