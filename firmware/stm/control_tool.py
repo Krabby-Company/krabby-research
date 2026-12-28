@@ -87,9 +87,12 @@ step's, twice), at the actuator's end switch, on a no, and when a run ends any w
 The actuator holds a push's load with the power off, so an end without the back-off is said plainly:
 the leg counts as LOADED, and ``--release`` (the back-off alone, at that push's VREF) is the way
 out. That VREF comes from the HAL's run logs (``last_press``), so a HAL restart doesn't lose it, and
-the ladder doesn't start, or go on, while they can't be read. Nor does it start on a HAL that caps a
+the ladder doesn't start, or go on, while they can't be read. After a reset or a HAL restart a
+release has no home to go by, so it shows only that the knee moved. Nor does it start on a HAL that caps a
 routine's duty under the 1.0 a push needs. ``record full`` writes the pair picked
-from the table to the calibration file, and nothing to a board.
+from the table to the calibration file, and nothing to a board. ``record range LEG --counts N``
+(P3b2) restricts a knee that can't make its travel: from the next ``home`` on, the board stops it N
+counts from its curl end.
 
 Exit codes: 0 success; 1 a refusal, a lost link, or a routine that ended other than by its
 planned end; 2 a usage error.
@@ -1466,7 +1469,8 @@ def cmd_home(
     limits = result.get("limits")
     _say(f"home {key}: the knee is homed at count {result['home']}")
     if limits:
-        _say(f"its board limits are ON, at counts {limits[0]} and {limits[1]}")
+        held = result.get("range")
+        _say(f"its board limits are ON, at counts {limits[0]} and {limits[1]}{f' (restricted to {held} counts from its curl end)' if held else ''}")
     else:
         _say(f"its board limits are OFF: {result.get('limits_reason')}")
     if result.get("travel") is None:
@@ -1491,7 +1495,7 @@ def _record_travel(link: Link, ask: Ask, key: str, last: Mapping[str, Any]) -> i
     _say(f"travel, curl end to uncurl switch: {shown(result['travel'])}; on file: {'none' if old is None else shown(old)}")
     if not _ask_choice(ask, f"Write this travel to joint {key}'s record in the calibration file? [y/n] ", _YES):
         _say("not written. The limits now on came from this run's stroke; the next plain home uses what is on file"
-             + (" (none, so it leaves them off)" if old is None else ""))
+             + (" (none, so it leaves them off)" if old is None and result.get("range") is None else ""))
         return 0
     record = {k: result.get(k) for k in ("travel", "vref_mv", "duty")} | {"run": last.get("run")}
     ack = link.request("calibration_record", timeout=CAL_WRITE_ACK_S, section="joints", key=key, record={"curl_stroke": record})
@@ -1673,14 +1677,21 @@ def cmd_press_release(link: Link, leg: int, ask: Ask = input) -> int:
         f"leg {leg}'s last push was at {push['vref_mv']} mV (run {push['run']} in {push['log']}), and "
         f"{'was' if push['backed_off'] else 'was NOT'} backed off since"
     )
-    if not _ask_choice(ask, f"Back leg {leg}'s knee off 150 counts at {push['vref_mv']} mV and duty 1.0, with nobody beside the leg? [y/n] ", _YES):
+    if not _ask_choice(ask, f"Back leg {leg}'s knee off, 150 counts or more, at {push['vref_mv']} mV and duty 1.0, with nobody beside the leg? [y/n] ", _YES):
         _say(f"{label}: not started")
         if not push["backed_off"]:
             _say_loaded(leg, "its last push wasn't backed off")
         return 1
-    good, _result = _run_press(link, leg, {"vref_mv": push["vref_mv"], "release": True}, label)
+    good, result = _run_press(link, leg, {"vref_mv": push["vref_mv"], "release": True}, label)
     if not good:
         return 1
+    if result.get("home") is None:
+        _say(
+            f"{label}: the knee came back {result['back_off']['counts']} counts, but it isn't homed, so whether it is clear of "
+            f"its stop isn't known. Leg {leg} still counts as LOADED, even with the power off. Nobody touches it. Its board limits "
+            f"are OFF. Look from outside its swing, and if nothing is in its way, run home {leg} next", err=True,
+        )
+        return 0
     _say(f"{label}: the leg is backed off. Its board limits are OFF: run home {leg} next")
     return 0
 
@@ -1718,6 +1729,24 @@ def cmd_record_full(link: Link, vref_mv: int, ask: Ask = input) -> int:
     record = {k: v for k, v in ((doc.get("types") or {}).get("yh8") or {}).items() if k not in ("date", "commit", "run_log")}
     record.update(full_vref_mv=vref_mv, full_duty=1.0, full=push)
     return _write_record(link, ask, "types", "yh8", record)
+
+
+def cmd_record_range(link: Link, leg: int, counts: int, ask: Ask = input) -> int:
+    """Restrict a knee to *counts* from its curl end (P3b2): written into its record in the calibration
+    file. No board is told: the leg's next home puts the limits on."""
+    doc = _calibration_doc(link)
+    if isinstance(doc, str):
+        _say(f"record range: {doc}", err=True)
+        return 1
+    key = f"{leg}.3"
+    scale = ((doc.get("types") or {}).get("yh8") or {}).get("counts_per_mm")
+    old = ((doc.get("joints") or {}).get(key) or {}).get("curl_range")
+    old = old.get("counts") if isinstance(old, dict) else old  # whatever a hand edit left there
+    _say(f"joint {key}'s range from its curl end: {counts} counts{f' ({counts / scale:.1f} mm)' if scale else ''}; on file: {'none' if old is None else old}")
+    code = _write_record(link, ask, "joints", key, {"curl_range": {"counts": counts}})
+    if code == 0:
+        _say(f"the board's limits haven't changed: run home {leg} to put these on")
+    return code
 
 
 def _positive(name: str, value: Any) -> float:
@@ -2090,6 +2119,10 @@ def build_parser() -> argparse.ArgumentParser:
     full = record_commands.add_parser("full", help="the knee's full pair, from a push of the ladder (P3b): the file only, no board")
     _add_common(full, sub=True)
     full.add_argument("--vref", type=int, metavar="MV", required=True, help=f"the push's VREF, mV (1 to {PRESS_VREF_MAX_MV}); the duty is 1.0")
+    rrange = record_commands.add_parser("range", help="how far from its curl end a knee may go (P3b2): the file only, no board")
+    _add_common(rrange, sub=True)
+    rrange.add_argument("leg", type=int, choices=range(1, 7), metavar="LEG", help="1 to 6")
+    rrange.add_argument("--counts", type=int, metavar="N", required=True, help=f"hall counts, {msgs.CURL_RANGE_MIN} to {msgs.CURL_RANGE_MAX}")
     rtype = record_commands.add_parser("type", help="a type's scale (two ways, within 2%%) and seek pair")
     _add_common(rtype, sub=True)
     rtype.add_argument("actuator", choices=sorted(COMMISSION_TYPES), metavar="TYPE")
@@ -2159,6 +2192,8 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         parser.error("press needs --host ALIAS (through ssh, whose link the HAL watches) or --local")
     if args.command == "record" and args.record_command == "full" and not 1 <= args.vref <= PRESS_VREF_MAX_MV:
         parser.error(f"--vref must be 1..{PRESS_VREF_MAX_MV} mV, got {args.vref}")
+    if args.command == "record" and args.record_command == "range" and not msgs.curl_range_ok(args.counts):
+        parser.error(f"--counts must be {msgs.CURL_RANGE_MIN}..{msgs.CURL_RANGE_MAX}, got {args.counts}")
     if args.command == "run":
         if not (math.isfinite(args.duration) and args.duration > 0):
             parser.error(f"--duration must be a finite number of seconds above 0, got {args.duration!r}")
@@ -2230,6 +2265,8 @@ def main(argv: Sequence[str] | None = None, ask: Ask = input) -> int:
         if args.command == "record":
             if args.record_command == "full":
                 return cmd_record_full(link, args.vref, ask)
+            if args.record_command == "range":
+                return cmd_record_range(link, args.leg, args.counts, ask)
             if args.record_command == "unit":
                 return cmd_record_unit(link, args.label, args.run, args.rod_minus, args.rod_plus, ask)
             return cmd_record_type(

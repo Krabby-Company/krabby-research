@@ -1078,7 +1078,7 @@ class Home(Stroke):
     ``vref_mv`` (1..1000) makes it a speed run, below. The joint must be commissioned as a YH8,
     whose recorded seek pair gives the VREF and the duty.
 
-    - **Start.** The hip's pot must read 10..250, and any travel on file must be usable. A refusal
+    - **Start.** The hip's pot must read 10..250, and any travel or range on file must be usable. A refusal
       here changes nothing (``changed`` false), so a home held stays held. Then the home is dropped,
       and only then the board's travel limits go off, so any end from here on leaves the knee not
       homed.
@@ -1094,8 +1094,10 @@ class Home(Stroke):
     - **The hip** must stay in range and within 15 counts of its start on every tick that drives,
       and once more before the home is accepted. The tick that sees otherwise sends zero.
     - **At the end** the VREF goes back, then with a travel (this run's, else the one on file) the
-      board's limits go on, 50 counts inside each end. With none they stay off (``limits`` null).
-      Setting the home is the last thing it does, so a homed knee with a travel has its limits on.
+      board's limits go on, 50 counts inside each end. A ``curl_range`` on file (P3b2: a knee that
+      can't make its travel) puts them on without a travel, and moves the lower one in: it is never
+      further than that range from the home. With neither they stay off (``limits`` null). Setting the
+      home is the last thing it does, so a homed knee with a travel or a range has its limits on.
     - **A speed run** (``vref_mv``) curls, and strokes if asked, at that VREF. A harder curl ends
       deeper, so it checks no last home and no travel band, sets no home, reports no travel and
       leaves the limits off.
@@ -1124,7 +1126,8 @@ class Home(Stroke):
         self.span = msgs.CURL_TRAVEL_MAX  # a leg past 110% of it latches
         self._result: dict[str, Any] = {
             "ok": False, "reason": "not run", "joint": self.key, "stroke": self.stroke, "speed_only": self.speed_only,
-            "changed": False, "legs": [], "home": None, "travel": None, "limits": None, "limits_reason": "not turned off",
+            "changed": False, "legs": [], "home": None, "travel": None, "range": None, "limits": None,
+            "limits_reason": "not turned off",
         }
         self._now = 0.0
         self._state: dict[str, Any] = {}
@@ -1208,6 +1211,20 @@ class Home(Stroke):
                 f"{msgs.CURL_TRAVEL_MIN}..{msgs.CURL_TRAVEL_MAX}: run home --stroke and record it again"
             )
         return travel
+
+    def _recorded_range(self) -> int | None:
+        """The range the knee's calibration record restricts it to, or None if it has none."""
+        record = self.ctx.calibration.joints[(self.leg, self.joint)].record
+        if "curl_range" not in record:
+            return None
+        found = record["curl_range"]
+        counts = found.get("counts") if isinstance(found, Mapping) else None
+        if not msgs.curl_range_ok(counts):
+            raise _Refused(
+                f"joint {self.key}'s curl_range in the calibration file has counts {counts!r}, not an integer "
+                f"{msgs.CURL_RANGE_MIN}..{msgs.CURL_RANGE_MAX}: record the range again"
+            )
+        return counts
 
     # -- the legs --
 
@@ -1295,6 +1312,7 @@ class Home(Stroke):
         try:
             self._check_hip()
             on_file = None if self.stroke or self.speed_only else self._recorded_travel()
+            counts = None if self.speed_only else self._recorded_range()
         except _Refused as exc:
             result["reason"] = str(exc)
             return
@@ -1315,10 +1333,11 @@ class Home(Stroke):
             result.update(ok=True, reason="a speed run: no home set", limits_reason="a speed run leaves them off")
             return
         limits, span = None, travel if travel is not None else on_file
-        if span is None:
+        lowers = ([] if span is None else [home - span + LIMIT_INSET_COUNTS]) + ([] if counts is None else [home - counts])
+        if not lowers:
             result["limits_reason"] = "no travel is recorded for this knee (home --stroke measures it)"
         else:
-            limits = [home - span + LIMIT_INSET_COUNTS, home - LIMIT_INSET_COUNTS]
+            limits = [max(lowers), home - LIMIT_INSET_COUNTS]
             result["reason"] = "setting the board's limits"
             why = yield from self._set_limits(*limits)
             if why:
@@ -1326,7 +1345,7 @@ class Home(Stroke):
                 return
             result["limits_reason"] = None
         self.ctx.set_knee_home(self.leg, home)
-        result.update(ok=True, reason=f"homed at {home}", home=home, last_home=home, travel=travel, limits=limits)
+        result.update(ok=True, reason=f"homed at {home}", home=home, last_home=home, travel=travel, limits=limits, range=counts)
 
     def _set_limits(self, lower: int, upper: int) -> Iterator[Grid]:
         """SET the board's limits and turn them on; why not, or None. The board refuses a SET that
@@ -1349,10 +1368,12 @@ class Home(Stroke):
 
 PRESS_VREF_MAX_MV = 3000  # the ceiling Nick set for the knee
 PUSH_DUTY = 1.0  # the push's and the back-off's
-PUSH_S = 1.0  # neither drives longer than this
+PUSH_S = 1.0  # a push drives no longer than this, nor does a back-off above STROKE_VREF_MAX_MV
+SLOW_BACK_OFF_S = 5.0  # a back-off at or under it (a home drives there for longer): 2.5 s at 400 mV on a dragging knee
 PUSH_WINDOW_S = 0.3  # a push's current is the median over its last this long
-PUSH_GIVE_COUNTS = 100  # over this far past the home, the leg is giving
-BACK_OFF_COUNTS = 150  # a back-off that covers this has let the load go
+PUSH_GIVE_COUNTS = 200  # over this far past the home, the leg is giving
+CURL_PAST_COUNTS = 100  # a push's own curl over this far past the home: the home was short
+BACK_OFF_COUNTS = 150  # a knee this far under its home has let the load go
 PRESS_REST_S = 15.0  # at least this long between presses of a leg
 TICK_S = 0.020  # the bus owner's tick
 
@@ -1368,20 +1389,23 @@ class Press(Home):
       knee isn't homed; and when the hip's pot is outside a home's range.
     - **The curl** is a home's, at the seek pair with the board's limits off. It never moves the home:
       over 80 counts short of it, over 100 past it, or an end as at a switch, is refused.
-    - **The push** stops in the tick that sees the count over 100 past the home, or the hip out of
+    - **The push** stops in the tick that sees the count over 200 past the home, or the hip out of
       range or moved 15 counts. Then it backs off, puts back what it changed, and latches.
       Its current is the median over its last 0.3 s; at or under the switch threshold, the actuator's
       own end switch cut it (``end_class`` "switch").
-    - **The back-off** drives - at the push's own VREF and duty 1.0 until the count shows 150, for at
-      most 1 s. The hip isn't watched: letting the load go may move it. Short of 150 it latches there,
+    - **The back-off** drives - at the push's own VREF and duty 1.0 until the count is 150 under where
+      the push ended and 150 under the home: the home is itself pressed, and a push can end past it. It
+      goes 150 at a time, each for at most 1 s, or 5 s at a VREF of 1000 or less, where a dragging knee
+      is slow. The hip isn't watched: letting the load go may move it. Short of that it latches there,
       with the VREF as it is, so the joint stays masked to the sticks.
     - **At the end** the VREF goes back, and the board's limits go on again if they were on. The home
       is kept.
     - **A release** needs no home and leaves the limits off. The hip's pot doesn't stop it: it is the
-      only way out for a loaded leg.
+      only way out for a loaded leg. With no home (a board reset, a HAL restart) it can only show 150
+      counts of movement, not that the knee is under its stop.
 
     ``backed_off`` in the result is what the tool and the next press go by, so it holds at every tick:
-    false from before the push first drives until the count has shown the 150, then true. A release,
+    false from before the push first drives until the count has shown that, then true. A release,
     and a push refused because the leg is loaded, start with it false; any other push with null.
     ``pushed`` says whether this run's push drove.
     """
@@ -1444,12 +1468,12 @@ class Press(Home):
 
     # -- the legs --
 
-    def _full(self, sign: int, done: Callable[[], bool]) -> Iterator[Grid]:
-        """Drive at duty 1.0 until *done* or, counted from this tick, PUSH_S; what each driven tick
+    def _full(self, sign: int, done: Callable[[], bool], limit_s: float = PUSH_S) -> Iterator[Grid]:
+        """Drive at duty 1.0 until *done* or, counted from this tick, *limit_s*; what each driven tick
         led to, as (time, count, current). The caller's next yield is the zero that ends it."""
         t0, samples = self._now, []
         # The last drive sent still runs until the next tick, so that one has to fit too.
-        while not done() and self._now + TICK_S <= t0 + PUSH_S + 1e-6:
+        while not done() and self._now + TICK_S <= t0 + limit_s + 1e-6:
             yield Stroke._grid(self, sign * PUSH_DUTY)  # not Home's: its hip check would skip the back-off
             samples.append((self._now, self._count(), self._current()))
         return t0, samples
@@ -1484,16 +1508,24 @@ class Press(Home):
         return why
 
     def _back_off(self) -> Iterator[Grid]:
-        """Drive - until the count shows BACK_OFF_COUNTS; latches when it doesn't in PUSH_S."""
-        start = self._count()
-        t0, _samples = yield from self._full(-1, lambda: start - self._count() >= BACK_OFF_COUNTS)
-        end = self._count()
+        """Drive - until the count is BACK_OFF_COUNTS under both where it starts and the home, if there is
+        one. In drives of BACK_OFF_COUNTS, each with its own time limit; latches when one falls short."""
+        start, home, t0 = self._count(), self._result["home"], self._now
+        target = (start if home is None else min(start, home)) - BACK_OFF_COUNTS
+        limit_s = SLOW_BACK_OFF_S if self.push_mv <= STROKE_VREF_MAX_MV else PUSH_S
+        while True:
+            goal = max(target, self._count() - BACK_OFF_COUNTS)
+            began, _samples = yield from self._full(-1, lambda: self._count() <= goal, limit_s)
+            end = self._count()
+            if end <= target or end > goal:
+                break
+            yield from self._zero_for(SETTLE_S)
         self._result["back_off"] = {
             "start": start, "end": end, "counts": start - end, "t0": round(t0, 6), "t1": round(self._now, 6),
         }
-        if start - end < BACK_OFF_COUNTS:
+        if end > target:
             self._result["reason"] += (
-                f": the count shows {start - end} of {BACK_OFF_COUNTS} after {self._now - t0:.2f} s at {self.push_mv} mV. "
+                f": the count shows {start - end} of {start - target}, the last drive {self._now - began:.2f} s at {self.push_mv} mV. "
                 "The leg may still be loaded"
             )
             raise RoutineLatch(self._result["reason"])
@@ -1511,7 +1543,7 @@ class Press(Home):
             raise _Refused(why)
         threshold = yield from self._threshold()
         end = (yield from self._curl(threshold))["end"]
-        if not -HOME_SHORT_COUNTS <= end - home <= PUSH_GIVE_COUNTS:
+        if not -HOME_SHORT_COUNTS <= end - home <= CURL_PAST_COUNTS:
             raise _Refused(
                 f"the curl ended at {end}, {abs(end - home)} counts {'short of' if end < home else 'past'} the home ({home}): "
                 f"look at what is in the leg's way, then run home {self.leg}"

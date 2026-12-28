@@ -9,8 +9,9 @@ log's folder, or null when the log was down):
   core reads only ``saved_vref_mv`` here, the VREF commissioning saved as the boot default
   (P3a decision 2), for the commissioned-joint mask (A4). P3a's commissioning (PR 2) writes
   the rest. A knee's record may also hold ``curl_stroke`` (P3b): its ``travel`` in hall counts
-  from the curl end to the uncurl switch, with its own ``date``, ``commit`` and ``run_log``. It
-  sits inside the record, so a void or a new commissioning removes it.
+  from the curl end to the uncurl switch, with its own ``date``, ``commit`` and ``run_log``; and
+  ``curl_range`` (P3b2): the ``counts`` from the curl end the knee is restricted to, for one that
+  can't make its travel. Both sit inside the record, so a void or a new commissioning removes them.
 - ``types``, keyed by actuator type (``"sla08"``, ``"yh8"``): the scale and the seek pair.
 - ``units``, keyed by the label written on each SLA08 (``"H1"``): its pot ends, in counts and mm.
 

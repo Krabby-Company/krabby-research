@@ -14,8 +14,9 @@ JSON object a line on the control socket (the tool):
   confirm; acked once the write is done), and P3a's record and strokes' two (A8):
   ``calibration_record`` (with ``section`` ``types`` or ``units``, ``key`` and ``record``: write that
   record, replacing any there, through the same propose and confirm; the tool sends it only after
-  the operator's yes. P3b: with ``section`` ``joints``, only ``{"curl_stroke": {...}}`` for a knee
-  (``"<leg>.3"``) that has a record: it is set inside that record, the rest kept) and
+  the operator's yes. P3b: with ``section`` ``joints``, only ``{"curl_stroke": {...}}`` or
+  ``{"curl_range": {...}}`` for a knee (``"<leg>.3"``) that has a record: it is set inside that
+  record, the rest kept) and
   ``routine_results`` (with ``runs``, a list of run numbers: its ack's ``data.results`` holds how
   each of those routines ended, from the bus owner's last 64), and P3b's ``last_press`` (with
   ``leg``: its ack's ``data.push`` is that leg's newest ``press`` that pushed, read back from the
@@ -77,6 +78,9 @@ NEEDS_SEND_TIME = ("release", "routine_start")
 # A knee's travel from its curl end to its uncurl switch, in hall counts (P3b): the ``home``
 # routine takes no other, and ``calibration_record`` writes no other.
 CURL_TRAVEL_MIN, CURL_TRAVEL_MAX = 1479, 1638
+# A range set for a knee that can't make that travel (P3b2), in counts from its curl end: under any
+# full travel, and with room between the two limits it puts on the board.
+CURL_RANGE_MIN, CURL_RANGE_MAX = 300, CURL_TRAVEL_MIN - 1
 _KNEE_KEY = re.compile(r"[1-6]\.3")
 
 
@@ -96,15 +100,25 @@ def curl_travel_ok(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and CURL_TRAVEL_MIN <= value <= CURL_TRAVEL_MAX
 
 
-def _is_curl_stroke(key: Any, record: Any) -> bool:
-    """Whether a ``joints`` write is the one the link takes: a knee's ``curl_stroke``, nothing beside
-    it, its ``travel`` in the band. Everything else in a joint's record is commissioning's."""
+def curl_range_ok(value: Any) -> bool:
+    """Whether *value* is an integer range a knee may be restricted to, both ends allowed."""
+    return isinstance(value, int) and not isinstance(value, bool) and CURL_RANGE_MIN <= value <= CURL_RANGE_MAX
+
+
+def _is_knee_write(key: Any, record: Any) -> bool:
+    """Whether a ``joints`` write is one the link takes: a knee's ``curl_stroke`` with its ``travel``
+    in the band, or its ``curl_range`` with usable ``counts``, nothing beside it. Everything else in a
+    joint's record is commissioning's."""
     if not isinstance(key, str) or not _KNEE_KEY.fullmatch(key):
         return False
-    if not isinstance(record, dict) or set(record) != {"curl_stroke"}:
+    if not isinstance(record, dict) or len(record) != 1:
         return False
-    stroke = record["curl_stroke"]
-    return isinstance(stroke, dict) and curl_travel_ok(stroke.get("travel"))
+    (into, value), = record.items()
+    if not isinstance(value, dict):
+        return False
+    if into == "curl_stroke":
+        return curl_travel_ok(value.get("travel"))
+    return into == "curl_range" and curl_range_ok(value.get("counts"))
 
 
 def check_cmd(msg: dict[str, Any]) -> str | None:
@@ -129,11 +143,12 @@ def check_cmd(msg: dict[str, Any]) -> str | None:
                 return f"malformed: {name}'s {key} must be an integer 1..{top}"
     if name == "calibration_record":
         if msg.get("section") == "joints":
-            if _is_curl_stroke(msg.get("key"), msg.get("record")):
+            if _is_knee_write(msg.get("key"), msg.get("record")):
                 return None
             return (
                 "malformed: calibration_record writes only a knee's curl_stroke in joints, its travel an "
-                f"integer {CURL_TRAVEL_MIN}..{CURL_TRAVEL_MAX}"
+                f"integer {CURL_TRAVEL_MIN}..{CURL_TRAVEL_MAX}, or its curl_range, its counts an integer "
+                f"{CURL_RANGE_MIN}..{CURL_RANGE_MAX}"
             )
         if msg.get("section") not in RECORD_SECTIONS:
             return f"malformed: calibration_record's section must be one of {list(RECORD_SECTIONS)}"
