@@ -11,7 +11,8 @@ main @ `20973483`. All in simulation; nothing here ran on the robot.
 seeds 4242 / 4243 / 4244, and each needs 231. The rest of the bar passes: 5 falls in 2,880 rises (at most 9), none past 15°, and 4 / 0 / 4
 with an unloaded leg (at most 9). Both robot sets give the same numbers. Not trained again, as the plan says.
 
-**What happens to it is Nick's decision, still open.**
+**Nick accepted it as an exception to the bar (12-28).** It stays on record as a miss. Accepting it doesn't make it the stand network of record, and
+its export still has to pass on an Orin (P6f) before it drives the robot.
 
 ## What P6c's network did with the restricted knee, untrained
 
@@ -70,7 +71,7 @@ have and moved the duties by up to 1.9 on average (1.0 is full throttle). Now it
 
 ### The fine-tune
 
-`train.py --start model_150.pt --first-round 91 --rounds 150`: P6c's rounds 91 to 150 again (the learning rates, the holds, the
+`train.py --start model_150.pt --first-round 91 --rounds 150 --score-every 150 --seed 200000`, run at `4e27211f`: P6c's rounds 91 to 150 again (the learning rates, the holds, the
 network driving throughout) on new robots from the new ranges, with P6c's input scaling kept. P6c had 90 rounds of
 data stored by then and this run starts with none, so the first 4 rounds only collect, until the buffer is full.
 
@@ -175,3 +176,13 @@ knee held (its lower limit at 498 to 520 counts). `export/check_export.py` passe
   just outside training's: lower limits from -48 to 803 counts, upper from 1,236 to 1,603.
 - **It still refuses that knee's saved current limit:** 400 mV, where training had 1,000 to 3,000 mV.
 - **It can't see a wrong home.** So each knee's travel has to be measured first.
+
+## What it means
+
+- **The held limit itself costs nothing.** What P6c's network got wrong was reading a limit it had never seen, and switching those inputs off fixes that.
+- **Training bought margin over that edit, not a pass.** It closed about 60 % of the edit's gap to the servo (27 robots of 43).
+- **Longer training has little room,** though it wasn't tried: the servo it copies is only 7 to 14 robots a seed above the bar.
+- **Try instead:** a better teacher for weak, dragging knees, since that is the ceiling here (it never lifts 37 of the 768 random robots), and the sinking in
+  long holds, which is this network's largest loss against P6c's.
+
+The runs' raw outputs stay on the training desktop in `~/krabby/p6c-knee-range-runs`.
