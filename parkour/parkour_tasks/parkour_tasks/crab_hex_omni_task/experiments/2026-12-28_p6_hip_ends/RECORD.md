@@ -65,7 +65,7 @@ python ../2026-12-27_p6c_knee_range/scripts/summarize.py results/scores.json OUT
 | Every hip with H2's pot | 232 / 227 / 240 | **699** | 6 | 6 / 0 / 2 | 49 / 11 | 85 |
 | Play 0 to 2 mm | 230 / 221 / 235 | **686** | 4 | 5 / 0 / 1 | 71 / 0 | 47 |
 
-- **Nick's own bar is 231 in each seed,** and none of the three rows meets it: seed 4243 has 230, 227 and 221. The network was already accepted as an exception for
+- **Nick's own bar is 231 in each seed,** and none of the three rows meets it: seed 4243 has 230, 227 and 221, and little play also gives 230 on 4242. The network was already accepted as an exception for
   that seed. The plan judged these runs on the total.
 - No fall passes 15°.
 - **H2's pot:** 21 robots drop out of the 1 in and 11 come in, which could be chance. The robots stand no lower (0.006 in). 24 more of them would stop with a hip
