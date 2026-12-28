@@ -64,7 +64,7 @@ def _inside(ends, lo_mm=30.0, hi_mm=190.0):
 def test_the_current_export_judges_a_hip_in_mm_between_its_own_ends(ends, limits, refusal):
     contract = check.oc.load_contract(KNEE_RANGE / "contract.json")
     calibration = copy.deepcopy(check.load_goldens(KNEE_RANGE / "goldens.npz")["plain"]["calibration"])
-    calibration["joints"]["1"]["H"].update(pot_lo=ends[0], pot_hi=ends[1], limit_lo=limits[0], limit_hi=limits[1])
+    calibration["joints"]["6"]["H"].update(pot_lo=ends[0], pot_hi=ends[1], limit_lo=limits[0], limit_hi=limits[1])
     if refusal is None:
         check.oc.ContractBuilder(contract, calibration)
     else:
