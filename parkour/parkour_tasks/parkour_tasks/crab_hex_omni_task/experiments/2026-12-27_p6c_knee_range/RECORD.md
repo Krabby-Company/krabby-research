@@ -70,3 +70,24 @@ data stored by then and this run starts with none, so the first 4 rounds only co
 `check_rise.py --knee-set fr|all` scores robots whose front right knee, or all six, may uncurl to 94 mm from the curled end (a
 true 52 mm from the uncurled end) and no further. The other knees' lower limits come from the range before 12-27. Home, drag
 and hold come from the new ranges. Each seed draws the same robots as without the option.
+
+## Before training: three drivers on the bar's robots (12-28)
+
+`scripts/run_scores.sh` and `scripts/summarize.py`; `results/baselines.json`. Seeds 4242 / 4243 / 4244, 960 robots each. The bar
+asks for at least 231 of 256 within 1 in and at most 9 with an unloaded leg in each seed, and at most 9 falls in all.
+
+| Driver | Robot set | Within 1 in | Unloaded leg | Falls | Bar |
+|---|---|---|---|---|---|
+| The label's servo, which the network copies | both | 238 / 242 / 245 | 0 / 0 / 0 | 9 | passes, just |
+| P6c's network as it was | front right held | 224 / 217 / 224 | 3 / 4 / 3 | 5 | misses |
+| P6c's network as it was | all six held | 209 / 208 / 211 | 6 / 5 / 2 | 6 | misses |
+| The same with its limit inputs off | both | 237 / 216 / 229 | 4 / 3 / 4 | 7 | misses |
+
+- **The two sets are one test for a driver that can't see the limits.** The servo and the edited network score exactly the same on
+  both, robot by robot: no knee ever reached its limit, so holding it changed nothing. Only P6c's network as it was tells
+  them apart.
+- **The bar is tight here even for the servo.** It passes with the most falls allowed, and 37 of the 768 random robots never lift
+  under it.
+- All the falls are in the random robots, none past 15°.
+- **A weak knee is not what fails.** 38 of the 768 random robots have a knee with under 300 N of push: the edited network gets
+  33 of them within 1 in, the servo 34.
