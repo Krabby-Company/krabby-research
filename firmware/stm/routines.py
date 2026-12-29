@@ -718,11 +718,11 @@ class Stroke(Routine):
     ``commission,stroke,zero_hold``). The joint must be commissioned: its record gives the type
     and the feedback count (the pot for an SLA08, the hall count for a YH8).
 
-    ``mode: "stroke"`` (``vref_mv`` 1..1000, ``duty`` above 0 to 1.0, at most one of ``to_count``
-    and ``minus_only``, optional ``span_counts``): SETs the joint's VREF and waits for the board's
-    STATUS to show it, reads the channel's no-drive current for 0.3 s (its floor), drives - to its
-    end, then + to its end, or + until the count reaches ``to_count``, or (``minus_only``) stops at
-    the - end. At a normal end it SETs the VREF commissioning saved back.
+    ``mode: "stroke"`` (``vref_mv`` 1..1000, or 2500 for a hip's lift, below, ``duty`` above 0 to
+    1.0, at most one of ``to_count`` and ``minus_only``, optional ``span_counts``): SETs the joint's
+    VREF and waits for the board's STATUS to show it, reads the channel's no-drive current for 0.3 s
+    (its floor), drives - to its end, then + to its end, or + until the count reaches ``to_count``,
+    or (``minus_only``) stops at the - end. At a normal end it SETs the VREF commissioning saved back.
 
     ``mode: "seek"`` (``ref``: the reference stroke's run, travel, end classes and + end count):
     from the reference stroke's + end, at duty 0.5, steps the VREF 200, 300, ... mV, one stroke
@@ -752,6 +752,10 @@ class Stroke(Routine):
     - **Limits:** a leg past 110% of the expected span latches (``RoutineLatch``); the owner's
       time limit latches. A pot reading 0 (an open wiper; nothing inhibits a - drive then) ends
       the stroke at once.
+    - **A hip's lift** (P3b): ``minus_only`` on a hip, above 1000 mV. Only the board's inner limit
+      stops it short of the actuator's own end, so it is refused, with nothing changed, unless the
+      board answers that it holds that limit, on, as the hip's record gives it. A stall is then never
+      the - end: it ends not ok, and may leave the leg loaded.
 
     A did-not-move, stuck, at-a-board-limit or pot-0 leg ends a stroke (the routine's planned end,
     its result saying so); in the seek search it scores the step not clean and the search goes on.
@@ -782,8 +786,9 @@ class Stroke(Routine):
         self.ref: dict[str, Any] | None = None
         if self.mode == "stroke":
             vref = args.get("vref_mv")
-            if isinstance(vref, bool) or not isinstance(vref, int) or not 1 <= vref <= STROKE_VREF_MAX_MV:
-                raise ValueError(f"vref_mv must be an integer 1..{STROKE_VREF_MAX_MV} (P3a's stroke cap), got {vref!r}")
+            most = msgs.HIP_LIFT_VREF_MAX_MV if self.joint == ids.JOINT_H and args.get("minus_only") is True else STROKE_VREF_MAX_MV
+            if isinstance(vref, bool) or not isinstance(vref, int) or not 1 <= vref <= most:
+                raise ValueError(f"vref_mv must be an integer 1..{most}, got {vref!r}")
             self.vref_mv = vref
             duty = args.get("duty")
             if isinstance(duty, bool) or not isinstance(duty, (int, float)) or not math.isfinite(duty) or not 0.0 < duty <= 1.0:
@@ -1028,11 +1033,43 @@ class Stroke(Routine):
 
     # -- mode: stroke --
 
+    def _limit_not_held(self) -> Iterator[Grid]:
+        """Why the board isn't shown to hold the inner limit in this hip's record, or None."""
+        record = self.ctx.calibration.joints[(self.leg, self.joint)]
+        ends = record.record.get("hip_limits")
+        set_them = f"set the hip's limits first (commission {self.leg} {self.joint} --limits)"
+        if self.type != HIP_TYPE or not isinstance(ends, Mapping):
+            return f"joint {self.key} has no hip's limits on file: {set_them}"
+        try:
+            lower, _upper = msgs.hip_limits(ends.get("model"), ends.get("pot_lo"), ends.get("pot_hi"))
+            fields = record_fields(record)
+        except ValueError as exc:
+            return f"{exc}: {set_them}"
+        want = {
+            "feedback_source": COMMISSION_TYPES[HIP_TYPE][1],
+            "output_reversed": fields.get("output_reversed"),  # the wrong way round, - would drive it out
+            "normalized_limits": 0,
+            "lower_limit": lower,
+            "travel_limits_enabled": 1,
+        }
+        for name, value in want.items():
+            reply = yield from self._ask(_GET, self.joint, _field(name))
+            if not reply.ok or reply.value != value:
+                return f"{name} is {reply.value} on the board ({reply.result_name}), not {value}: {set_them}"
+        return None
+
     def _stroke(self) -> Iterator[Grid]:
         self._result.update(
             type=self.type, feedback=self.feedback, vref_mv=self.vref_mv, duty=self.duty,
             to_count=self.to_count, minus_only=self.minus_only, span_counts=self.span, reason="setting the VREF",
         )
+        lift = self.vref_mv > STROKE_VREF_MAX_MV
+        if lift:
+            self._result["reason"] = "checking the board's limits"
+            why = yield from self._limit_not_held()
+            if why:
+                self._result.update(reason=why, put_back="not needed (nothing was changed)")
+                return
         why = yield from self._set_vref(self.vref_mv)
         if why:
             self._result["reason"] = why
@@ -1059,6 +1096,10 @@ class Stroke(Routine):
         )
         if minus["outcome"] != "end":
             self._result.update(reason=f"- leg: {minus['outcome']}")
+        elif lift:
+            self._result.update(
+                reason=f"stalled at {minus['end']} ({minus['end_ma']} mA), short of the board's limit: take the leg as loaded"
+            )
         elif self.minus_only and minus.get("at_start"):
             self._result.update(
                 reason=f"- leg didn't leave its start ({minus['end_ma']} mA): already at the - end, or not driving"

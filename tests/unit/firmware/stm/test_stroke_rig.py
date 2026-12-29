@@ -162,8 +162,13 @@ def put_back(b: Hal, joint: int) -> bool:
 def test_the_argument_check():
     ok = {"mode": "stroke", "leg": 1, "joint": 2, "vref_mv": 1000, "duty": 0.3}
     Stroke(ok)  # Nick's first M2 stroke, at P1's dose
+    lift = {**ok, "vref_mv": 2500, "minus_only": True}
+    Stroke(lift)
     for bad, why in (
         ({**ok, "vref_mv": 1001}, "vref_mv must be an integer 1..1000"),
+        ({**ok, "vref_mv": 1001, "to_count": 5}, "vref_mv must be an integer 1..1000"),
+        ({**lift, "vref_mv": 2501}, "vref_mv must be an integer 1..2500"),
+        *(({**lift, "vref_mv": 1001, "joint": joint}, "vref_mv must be an integer 1..1000") for joint in (1, 3)),
         ({**ok, "vref_mv": 1000.0}, "vref_mv must be an integer"),
         ({**ok, "duty": 0.0}, "duty must be"),
         ({**ok, "duty": 1.01}, "duty must be"),
@@ -179,8 +184,10 @@ def test_the_argument_check():
     ):
         with pytest.raises(ValueError, match=why):
             Stroke(bad)
-    with pytest.raises(SystemExit):
-        tool.parse_args(["--local", "stroke", "1", "2", "--vref", "1001", "--duty", "0.3"])
+    for joint, vref, end in (("2", "1001", []), ("2", "1001", ["--to-count", "5"]), ("2", "2501", ["--minus-only"]), ("3", "1001", ["--minus-only"])):
+        with pytest.raises(SystemExit):
+            tool.parse_args(["--local", "stroke", "1", joint, "--vref", vref, "--duty", "0.3", *end])
+    assert tool.parse_args(["--local", "stroke", "1", "2", "--vref", "2500", "--duty", "0.5", "--minus-only"]).vref == 2500
     with pytest.raises(SystemExit):
         tool.parse_args(["--local", "stroke", "1", "2", "--seek", "--ref-run", "3", "--vref", "500"])
     args = tool.parse_args(["--local", "stroke", "1", "2", "--vref", "1000", "--duty", "0.3"])
@@ -1853,6 +1860,85 @@ def test_a_push_then_a_stop_mid_push_and_its_release_on_the_rig(tmp_path, monkey
         assert let_go(b) == 0
         assert knee.held_ma == 0 and last(b)["args"] == {"leg": 1, "vref_mv": 1000, "release": True}
         assert b.mode() == "teleop"
+
+
+# --- a hip's lift: inward, over the stroke's cap, to the board's inner limit (P3b) ------------
+
+# A hip with its limits on the board as commissioning saves them, and in its record.
+HIP_FIELDS = {"feedback_source": 0, "output_reversed": 0, "current_vref_mv": SAVED_VREF_MV, "normalized_limits": 0,
+              "lower_limit": 98, "upper_limit": 545, "travel_limits_enabled": 1}
+
+
+class Hip(JointModel):
+    """A hip under its leg's weight: it moves only from 4.5 A. Its board stops it at the limits in its RAM."""
+
+    def __init__(self) -> None:
+        super().__init__(replace(PRESETS["hip"], pot_low=5, pot_span=617, no_load_ma=4500), x=0.27)
+        self.ctx: Any = None
+
+    @property
+    def lower(self) -> bool:
+        ram = self.ctx.ram[2]
+        return bool(ram[ENABLED]) and self.pot <= ram[LOWER]
+
+    def step(self, duty, dt, vref_mv):
+        super().step(0.0 if self.lower and duty < 0 else duty, dt, vref_mv)
+
+
+@pytest.fixture
+def hip_plant(plant, tmp_path) -> Callable[..., Hal]:
+    """Leg 1's hip hanging its leg at pot 172; *board* and *record* change what each holds."""
+
+    def make(board: Any = None, record: Any = None) -> Hal:
+        file = doc()
+        file["joints"]["1.2"] = {**joint_record("sla08"), "fields": HIP_FIELDS, "hip_limits": HIP_100, **(record or {})}
+        path = tmp_path / "calibration.json"
+        path.write_text(json.dumps(file))
+        b = plant(models={2: Hip()}, path=path)
+        b.ctx.ram[2] = {ids.config_field_index(2, name): v for name, v in {**HIP_FIELDS, **(board or {})}.items()}
+        b.joints[2].ctx = b.ctx
+        return b
+
+    return make
+
+
+def test_a_hips_lift_stops_at_the_boards_limit(hip_plant):
+    b = hip_plant()
+    assert stroke(b, 2, 1500, 0.5, minus_only=True) == 1
+    result = last(b)["result"]
+    assert result["reason"] == "- leg: at a board limit" and len(result["legs"]) == 1
+    assert 90 <= result["final_count"] <= 98 and put_back(b, 2)
+
+
+@pytest.mark.parametrize("board, record, why", [
+    ({"travel_limits_enabled": 0}, {}, "travel_limits_enabled"),
+    ({"lower_limit": 0}, {}, "lower_limit"),
+    ({"normalized_limits": 1}, {}, "normalized_limits"),
+    ({"output_reversed": 1}, {}, "output_reversed"),
+    ({"feedback_source": 1}, {}, "feedback_source"),
+    ({}, {"hip_limits": None}, "set the hip's limits"),
+    ({}, {"hip_limits": {**HIP_100, "pot_hi": 431}}, "set the hip's limits"),
+    ({}, {"fields": None}, "output_reversed"),
+    ({}, {"type": "yh8", "feedback": "hall"}, "set the hip's limits"),
+])
+def test_a_hips_lift_is_refused_unless_its_board_holds_its_limits(hip_plant, board, record, why):
+    b = hip_plant(board, record)
+    x, ram = b.joints[2].x, dict(b.ctx.ram[2])
+    assert stroke(b, 2, 1001, 0.5, minus_only=True) == 1
+    result = last(b)["result"]
+    assert why in result["reason"] and not result["ok"] and "legs" not in result
+    assert b.joints[2].x == x and b.ctx.ram[2] == ram and all(op == ids.CONFIG_OP_GET for op, *_ in b.ctx.requests)
+
+
+@pytest.mark.parametrize("jam", [None, 0.2])
+def test_a_hips_lift_that_stalls_is_not_at_its_end(hip_plant, jam):
+    """At 1100 mV it can't move the leg; at 1500 it meets a jam on the way."""
+    b = hip_plant()
+    b.joints[2].jam_x = jam
+    assert stroke(b, 2, 1100 if jam is None else 1500, 0.5, minus_only=True) == 1
+    result = last(b)["result"]
+    assert "stalled" in result["reason"] and "loaded" in result["reason"] and not result["ok"] and "low_end" not in result
+    assert result["legs"][0]["stalled_s"] <= 1.05 and put_back(b, 2)
 
 
 # --- the rehearsal: sitting 1's tool commands, end to end --------------------------------------
