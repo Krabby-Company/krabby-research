@@ -1875,14 +1875,19 @@ class Hip(JointModel):
     def __init__(self) -> None:
         super().__init__(replace(PRESETS["hip"], pot_low=5, pot_span=617, no_load_ma=4500), x=0.27)
         self.ctx: Any = None
+        self.holds = True  # whether the board's inner limit works
+        self.sag = 0.0  # how far the leg's weight takes it back out when the board cuts the drive, in counts
 
     @property
     def lower(self) -> bool:
         ram = self.ctx.ram[2]
-        return bool(ram[ENABLED]) and self.pot <= ram[LOWER]
+        return self.holds and bool(ram[ENABLED]) and self.pot <= ram[LOWER]
 
     def step(self, duty, dt, vref_mv):
-        super().step(0.0 if self.lower and duty < 0 else duty, dt, vref_mv)
+        cut = self.lower and duty < 0
+        super().step(0.0 if cut else duty, dt, vref_mv)
+        if cut:
+            self.x += self.sag / self.params.pot_span
 
 
 @pytest.fixture
@@ -1902,12 +1907,15 @@ def hip_plant(plant, tmp_path) -> Callable[..., Hal]:
     return make
 
 
-def test_a_hips_lift_stops_at_the_boards_limit(hip_plant):
+@pytest.mark.parametrize("sag", [0, 1.0])
+def test_a_hips_lift_stops_at_the_boards_limit(hip_plant, sag):
+    """Also when the leg sags a count back each time the board cuts the drive, and no reading shows the limit."""
     b = hip_plant()
+    b.joints[2].sag = sag
     assert stroke(b, 2, 1500, 0.5, minus_only=True) == 1
     result = last(b)["result"]
     assert result["reason"] == "- leg: at a board limit" and len(result["legs"]) == 1
-    assert 90 <= result["final_count"] <= 98 and put_back(b, 2)
+    assert 90 <= result["final_count"] <= 99 and put_back(b, 2)
 
 
 @pytest.mark.parametrize("board, record, why", [
@@ -1930,12 +1938,13 @@ def test_a_hips_lift_is_refused_unless_its_board_holds_its_limits(hip_plant, boa
     assert b.joints[2].x == x and b.ctx.ram[2] == ram and all(op == ids.CONFIG_OP_GET for op, *_ in b.ctx.requests)
 
 
-@pytest.mark.parametrize("jam", [None, 0.2])
-def test_a_hips_lift_that_stalls_is_not_at_its_end(hip_plant, jam):
-    """At 1100 mV it can't move the leg; at 1500 it meets a jam on the way."""
+@pytest.mark.parametrize("vref, change", [(1100, {}), (1500, {"jam_x": 0.2}), (1500, {"holds": False})])
+def test_a_hips_lift_that_stalls_is_not_at_its_end(hip_plant, vref, change):
+    """It can't move the leg; it meets a jam on the way; the board's limit doesn't hold, and it runs on to its own end."""
     b = hip_plant()
-    b.joints[2].jam_x = jam
-    assert stroke(b, 2, 1100 if jam is None else 1500, 0.5, minus_only=True) == 1
+    for name, value in change.items():
+        setattr(b.joints[2], name, value)
+    assert stroke(b, 2, vref, 0.5, minus_only=True) == 1
     result = last(b)["result"]
     assert "stalled" in result["reason"] and "loaded" in result["reason"] and not result["ok"] and "low_end" not in result
     assert result["legs"][0]["stalled_s"] <= 1.05 and put_back(b, 2)

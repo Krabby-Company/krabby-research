@@ -766,6 +766,7 @@ class Stroke(Routine):
 
     name = "stroke"
     max_limit_s = 1800.0  # the seek search's ~16 strokes at duty 0.5
+    lift_to: int | None = None  # a hip's lift: the board's inner limit, once it is checked
 
     def __init__(self, args: Mapping[str, Any]) -> None:
         super().__init__(args)
@@ -973,7 +974,9 @@ class Stroke(Routine):
                 end_ma = _median(window)
                 end_class = "switch" if end_ma <= threshold else "mechanical"
                 joint = self._joint_reading()
-                if joint.get("lower") or joint.get("upper"):
+                # A lift's leg can sag a count back off the limit each time the board cuts the drive,
+                # so a reading may not show it: this close is at it.
+                if joint.get("lower") or joint.get("upper") or (self.lift_to is not None and abs(count - self.lift_to) <= self.tol):
                     outcome = AT_LIMIT
                 elif not left_start:
                     # Never left its start. On the - leg that may be the joint already at its -
@@ -1056,6 +1059,7 @@ class Stroke(Routine):
             reply = yield from self._ask(_GET, self.joint, _field(name))
             if not reply.ok or reply.value != value:
                 return f"{name} is {reply.value} on the board ({reply.result_name}), not {value}: {set_them}"
+        self.lift_to = lower
         return None
 
     def _stroke(self) -> Iterator[Grid]:
@@ -1098,7 +1102,7 @@ class Stroke(Routine):
             self._result.update(reason=f"- leg: {minus['outcome']}")
         elif lift:
             self._result.update(
-                reason=f"stalled at {minus['end']} ({minus['end_ma']} mA), short of the board's limit: take the leg as loaded"
+                reason=f"stalled at {minus['end']} ({minus['end_ma']} mA), not at the board's limit: take the leg as loaded"
             )
         elif self.minus_only and minus.get("at_start"):
             self._result.update(
