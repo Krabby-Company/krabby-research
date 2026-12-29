@@ -11,7 +11,10 @@ log's folder, or null when the log was down):
   the rest. A knee's record may also hold ``curl_stroke`` (P3b): its ``travel`` in hall counts
   from the curl end to the uncurl switch, with its own ``date``, ``commit`` and ``run_log``; and
   ``curl_range`` (P3b2): the ``counts`` from the curl end the knee is restricted to, for one that
-  can't make its travel. Both sit inside the record, so a void or a new commissioning removes them.
+  can't make its travel. A hip's may hold ``hip_limits`` (its ``model``, its pot's ``pot_lo`` fully in
+  and ``pot_hi`` fully out, and the board limits ``limit_lo`` and ``limit_hi`` worked out from them)
+  and ``commissioned``, the stamp its commissioning wrote before the limits were set. All of these
+  sit inside the record, so a void or a new commissioning removes them.
 - ``types``, keyed by actuator type (``"sla08"``, ``"yh8"``): the scale and the seek pair.
 - ``units``, keyed by the label written on each SLA08 (``"H1"``): its pot ends, in counts and mm.
 

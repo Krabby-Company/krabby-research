@@ -184,6 +184,7 @@ class ZeroHold(Routine):
 
 # Each actuator type's feedback (``feedback_source``: 0 the pot, 1 the hall count).
 COMMISSION_TYPES: dict[str, tuple[str, int]] = {"sla08": ("pot", 0), "yh8": ("hall", 1)}
+HIP_TYPE = "sla08"  # the hips' actuator, read on its pot
 COMMISSION_VREF_DEFAULT_MV = 500
 COMMISSION_VREF_MAX_MV = 1000  # A6's cap (and A7's)
 PULSE_DUTY = 0.3
@@ -229,7 +230,8 @@ def record_fields(record: calfile.JointRecord) -> dict[str, int]:
 
 class Commission(Routine):
     """Commission one joint (P3a A6), in two phases the tool runs with the operator between
-    them (one registered name, so the allow-list needs only ``commission``):
+    them, and a third for a hip's travel limits (one registered name, so the allow-list needs only
+    ``commission``):
 
     - ``phase: "pulse"`` sets the type's feedback source, the reversal asked for, travel limits
       off and the commissioning VREF (``vref_mv``, default 500, at most 1000), waits for the
@@ -246,13 +248,24 @@ class Commission(Routine):
       LOADs the saved page back and GETs each field, and refuses unless each is the value it
       set. Only then does it write the joint's record. The boot-default VREF it saves is the
       type's ``seek_vref_mv`` if the file records one, else the commissioning VREF.
+    - ``phase: "limits"`` (P3b's hip plan) saves a commissioned hip's travel limits, so its board
+      stops it short of both ends from its next boot on. Its arguments are ``leg``, ``joint`` (2),
+      the hip's ``model`` (100 or 80), its two end counts ``pot_lo`` and ``pot_hi``, and the
+      ``limit_lo`` and ``limit_hi`` the operator confirmed: refused unless they are what
+      ``control_msgs.hip_limits`` works out from the ends. It drives nothing. It LOADs, which drops
+      a homed knee's limits (they are in RAM only) so they aren't saved with the hip's; checks every
+      commissioned joint of the board, this hip included, against its record; then sets, SAVEs and
+      reads back as ``save`` does. The hip's record then holds the limits in its ``fields`` and the
+      model, ends and limits in ``hip_limits``, and ``commissioned`` keeps the ``date``, ``commit``
+      and ``run_log`` commissioning stamped. Voiding or commissioning the hip again removes them.
 
-    Both phases refuse a joint that has a record (void it first: ``cal void``), and a calibration
-    file that is unset or bad (the record couldn't be written). So a joint being commissioned is
-    always uncommissioned and masked to the sticks, whatever its RAM config is left as when a
-    routine is stopped. A refusal is the routine's planned end with ``ok`` false and the reason in
-    its result; one after the routine's first SET LOADs the board's config back first. A pulse
-    refusal leaves nothing saved, and a save refusal leaves the joint without a record.
+    ``pulse`` and ``save`` refuse a joint that has a record (void it first: ``cal void``), and every
+    phase a calibration file that is unset or bad (the record couldn't be written). So a joint being
+    commissioned is always uncommissioned and masked to the sticks, whatever its RAM config is left
+    as when a routine is stopped. A refusal is the routine's planned end with ``ok`` false and the
+    reason in its result; one after the routine's first SET LOADs the board's config back first. A
+    pulse refusal leaves nothing saved, a save refusal leaves the joint without a record, and a limits
+    refusal leaves the hip's record as it was.
     """
 
     name = "commission"
@@ -260,23 +273,34 @@ class Commission(Routine):
     commissioning = True
 
     def __init__(self, args: Mapping[str, Any]) -> None:
-        unknown = set(args) - {"phase", "leg", "joint", "type", "vref_mv", "reversed", "moved", "plus_extends", "boot_vref_mv"}
+        self.phase = args.get("phase")
+        if self.phase not in ("pulse", "save", "limits"):
+            raise ValueError(f"phase must be 'pulse', 'save' or 'limits', got {self.phase!r}")
+        limits = self.phase == "limits"
+        unknown = set(args) - {"phase", "leg", "joint"} - (
+            {"model", "pot_lo", "pot_hi", "limit_lo", "limit_hi"} if limits
+            else {"type", "vref_mv", "reversed", "moved", "plus_extends", "boot_vref_mv"}
+        )
         if unknown:
             raise ValueError(f"unknown argument(s) {sorted(unknown)}")
         super().__init__(args)
-        self.phase = args.get("phase")
-        if self.phase not in ("pulse", "save"):
-            raise ValueError(f"phase must be 'pulse' or 'save', got {self.phase!r}")
         self.leg = _int_arg(args, "leg", ids.LEG_IDS)
-        self.joint = _int_arg(args, "joint", ids.JOINT_IDS)
-        self.type = args.get("type")
+        self.joint = _int_arg(args, "joint", (ids.JOINT_H,) if limits else ids.JOINT_IDS)
+        self.type = HIP_TYPE if limits else args.get("type")
         if self.type not in COMMISSION_TYPES:
             raise ValueError(f"type must be one of {sorted(COMMISSION_TYPES)}, got {self.type!r}")
         self.feedback, self.feedback_source = COMMISSION_TYPES[self.type]
         self.vref_mv = _int_arg(args, "vref_mv", range(1, COMMISSION_VREF_MAX_MV + 1), COMMISSION_VREF_DEFAULT_MV)
         self.reversed = _int_arg(args, "reversed", (0, 1), 0)
         self.key = calfile.joint_key(self.leg, self.joint)
-        if self.phase == "save":
+        if limits:
+            self.hip = {k: args.get(k) for k in ("model", "pot_lo", "pot_hi", "limit_lo", "limit_hi")}
+            want = msgs.hip_limits(self.hip["model"], self.hip["pot_lo"], self.hip["pot_hi"])
+            if (self.hip["limit_lo"], self.hip["limit_hi"]) != want:
+                raise ValueError(
+                    f"limits: these ends give {want[0]} and {want[1]}, not the {self.hip['limit_lo']} and {self.hip['limit_hi']} you confirmed"
+                )
+        elif self.phase == "save":
             if args.get("moved") != self.key:
                 raise ValueError(f"save: the joint the operator saw move must be {self.key!r}, got {args.get('moved')!r}")
             if args.get("plus_extends") is not True:
@@ -290,13 +314,14 @@ class Commission(Routine):
         self._state: dict[str, Any] = {}
 
     def commissioning_joints(self) -> frozenset[tuple[int, int]]:
-        return frozenset({(self.leg, self.joint)})
+        # The limits phase drives nothing and refuses a board showing NO_CONFIG: it needs no exception.
+        return frozenset() if self.phase == "limits" else frozenset({(self.leg, self.joint)})
 
     def bind(self, ctx: RoutineContext) -> None:
         super().bind(ctx)
         if self.leg not in ctx.boards:
             raise ValueError(f"board {self.leg} isn't present and fresh (boards {list(ctx.boards)})")
-        self._program = self._pulse() if self.phase == "pulse" else self._save()
+        self._program = {"pulse": self._pulse, "save": self._save, "limits": self._limits}[self.phase]()
 
     def tick(self, now: float, elapsed: float, state: dict[str, Any]) -> Grid | None:
         self._now, self._state = now, state
@@ -314,11 +339,18 @@ class Commission(Routine):
     def _fail(self, reason: str) -> None:
         self._result.update(ok=False, reason=reason)
 
-    def _refuse_start(self) -> str | None:
-        """Why this joint can't be commissioned now, before any config request; or None."""
+    def _refuse_file(self) -> str | None:
+        """Why the calibration file couldn't take a record now, or None."""
         state = self.ctx.calibration_state
         if state in ("unset", "bad"):
             return f"the calibration file is {state}, so no record could be written (cal show)"
+        return None
+
+    def _refuse_start(self) -> str | None:
+        """Why this joint can't be commissioned now, before any config request; or None."""
+        why = self._refuse_file()
+        if why:
+            return why
         if (self.leg, self.joint) in self.ctx.calibration.joints:
             return (
                 f"joint {self.key} has a record: void it first (cal void {self.leg} {self.joint}), "
@@ -505,17 +537,9 @@ class Commission(Routine):
             return self._fail(f"{'DEFAULTS' if no_config else 'LOAD'} before the save: {reply.result_name}")
         # 2. The board's other joints match their records (a SAVE writes the whole page).
         self._result["reason"] = "checking the board's other joints"
-        for k, want in others.items():
-            for name, value in want.items():
-                reply = yield from self._ask(_GET, k, _field(name))
-                if not reply.ok:
-                    return self._fail(f"GET {name} on joint {self.leg}.{k}: {reply.result_name}")
-                if reply.value != value:
-                    return self._fail(
-                        f"joint {self.leg}.{k}'s {name} is {reply.value} on the board but {value} in its "
-                        f"record, and a SAVE writes the whole board: void its record (cal void {self.leg} {k}) "
-                        "and commission it again"
-                    )
+        why = yield from self._check_joints(others)
+        if why:
+            return self._fail(why)
         # 3. Set, SAVE, and read the saved page back.
         fields = {
             "feedback_source": self.feedback_source,
@@ -523,26 +547,9 @@ class Commission(Routine):
             "travel_limits_enabled": 0,
             "current_vref_mv": saved_vref,
         }
-        self._result.update(fields=fields, saved_vref_mv=saved_vref, reason="setting the config")
-        why = yield from self._set_fields(fields)
-        if why:
-            return (yield from self._put_back(why))
-        self._result["reason"] = "saving"
-        reply = yield from self._ask(ids.CONFIG_OP_SAVE)
-        if not reply.ok:
-            return self._fail(f"SAVE: {reply.result_name}")
-        reply = yield from self._ask(ids.CONFIG_OP_LOAD)
-        if not reply.ok:
-            return self._fail(f"LOAD after the SAVE: {reply.result_name}")
-        readback, wrong = {}, []
-        for name, value in fields.items():
-            reply = yield from self._ask(_GET, self.joint, _field(name))
-            readback[name] = reply.value if reply.ok else None
-            if not reply.ok or reply.value != value:
-                wrong.append(f"{name} reads {readback[name]} ({reply.result_name}), set {value}")
-        self._result["readback"] = readback
-        if wrong:
-            return self._fail("read-back after the SAVE: " + "; ".join(wrong) + " (no record written)")
+        self._result.update(saved_vref_mv=saved_vref)
+        if not (yield from self._save_fields(fields)):
+            return
         # 4. The record.
         pulse = previous.get("result") or {}
         record = {
@@ -558,10 +565,59 @@ class Commission(Routine):
                 for p in pulse.get("pulses") or []
             ],
         }
+        yield from self._write_record(record, f"commission {self.key} ({self.type})")
+
+    # -- what save and limits share --
+
+    def _check_joints(self, joints: Mapping[int, Mapping[str, int]]) -> Iterator[Grid]:
+        """GET each joint's fields (joint -> name -> the value its record holds): the first that differs
+        on the board, or None."""
+        for k, want in joints.items():
+            for name, value in want.items():
+                reply = yield from self._ask(_GET, k, _field(name))
+                if not reply.ok:
+                    return f"GET {name} on joint {self.leg}.{k}: {reply.result_name}"
+                if reply.value != value:
+                    return (
+                        f"joint {self.leg}.{k}'s {name} is {reply.value} on the board but {value} in its "
+                        f"record, and a SAVE writes the whole board: void its record (cal void {self.leg} {k}) "
+                        "and commission it again"
+                    )
+        return None
+
+    def _save_fields(self, fields: Mapping[str, int]) -> Iterator[Grid]:
+        """SET this joint's *fields*, SAVE the board, LOAD the saved page back and GET each one: True if
+        every one reads as set, else the result says why not."""
+        self._result.update(fields=dict(fields), reason="setting the config")
+        why = yield from self._set_fields(fields)
+        if why:
+            yield from self._put_back(why)
+            return False
+        self._result["reason"] = "saving"
+        reply = yield from self._ask(ids.CONFIG_OP_SAVE)
+        if not reply.ok:
+            yield from self._put_back(f"SAVE: {reply.result_name}")
+            return False
+        reply = yield from self._ask(ids.CONFIG_OP_LOAD)
+        if not reply.ok:
+            self._fail(f"LOAD after the SAVE: {reply.result_name}")
+            return False
+        readback, wrong = {}, []
+        for name, value in fields.items():
+            reply = yield from self._ask(_GET, self.joint, _field(name))
+            readback[name] = reply.value if reply.ok else None
+            if not reply.ok or reply.value != value:
+                wrong.append(f"{name} reads {readback[name]} ({reply.result_name}), set {value}")
+        self._result["readback"] = readback
+        if wrong:
+            self._fail("read-back after the SAVE: " + "; ".join(wrong) + " (no record written)")
+            return False
+        return True
+
+    def _write_record(self, record: dict[str, Any], what: str) -> Iterator[Grid]:
+        """Write this joint's record, the last thing a save does; the result says how it went."""
         self._result["reason"] = "writing the record"
-        future = self.ctx.write_calibration(
-            [calfile.Change("joints", self.key, record)], what=f"commission {self.key} ({self.type})"
-        )
+        future = self.ctx.write_calibration([calfile.Change("joints", self.key, record)], what=what)
         while not future.done():
             yield ZERO_GRID
         written = future.result()
@@ -569,6 +625,53 @@ class Commission(Routine):
         if not written.ok:
             return self._fail(f"the record wasn't written: {written.reason}")
         self._result.update(ok=True, reason="saved", record=record)
+
+    # -- phase 3: a hip's travel limits --
+
+    def _limits(self) -> Iterator[Grid]:
+        self._result.update(hip_limits=dict(self.hip), reason="checking its record")
+        joints = self.ctx.calibration.joints
+        hip = joints.get((self.leg, self.joint))
+        why = self._refuse_file()
+        if why is None and (hip is None or hip.record.get("type") != self.type):
+            why = f"joint {self.key} isn't a commissioned hip ({self.type}): commission it first"
+        if why is None and (self._board().get("node_flags") or {}).get("NO_CONFIG"):
+            why = f"board {self.leg} shows NO_CONFIG, so it doesn't hold what its records say: void them and commission its joints again"
+        if why:
+            return self._fail(why)
+        try:
+            records = {k: record_fields(joints[(self.leg, k)]) for k in ids.JOINT_IDS if (self.leg, k) in joints}
+        except ValueError as exc:
+            return self._fail(f"the calibration file: {exc}")
+        # What commissioning saved for the hip stays as it is. Its limits are what this phase sets.
+        kept = {name: records[self.joint].get(name) for name in ("feedback_source", "output_reversed", "current_vref_mv")}
+        if kept["feedback_source"] != self.feedback_source or None in kept.values():
+            return self._fail(f"joint {self.key}'s record doesn't hold what commissioning saves for a hip: void it and commission it again")
+        records[self.joint] = kept
+        # The LOAD first: a SAVE writes the whole board, and a homed knee's limits are in its RAM.
+        self._result["reason"] = "resetting the board's config to what it boots with"
+        reply = yield from self._ask(ids.CONFIG_OP_LOAD)
+        if not reply.ok:
+            return self._fail(f"LOAD before the save: {reply.result_name}")
+        self._result["reason"] = "checking the board's joints"
+        why = yield from self._check_joints(records)
+        if why:
+            return self._fail(why)
+        saved = yield from self._save_fields({
+            **kept,
+            "normalized_limits": 0,  # with it on, the board would read the limits on another scale
+            "lower_limit": self.hip["limit_lo"],
+            "upper_limit": self.hip["limit_hi"],
+            "travel_limits_enabled": 1,
+        })
+        if not saved:
+            return
+        if self.ctx.calibration.joints.get((self.leg, self.joint)) != hip:
+            return self._fail("its record changed while the board was saving (voided?), so nothing was written to it")
+        record = {k: v for k, v in calfile.plain(hip.record).items() if k not in calfile.PROVENANCE}
+        record.setdefault("commissioned", {k: hip.record[k] for k in calfile.PROVENANCE})
+        record.update(fields=self._result["fields"], hip_limits=dict(self.hip))
+        yield from self._write_record(record, f"limits of {self.key}")
 
 
 # --- strokes and the seek search (P3a A7, A8) -----------------------------------------------
@@ -1059,8 +1162,9 @@ class Stroke(Routine):
 # --- a knee's home (P3b) ---------------------------------------------------------------------
 
 HOME_TYPE = "yh8"  # the knees' actuator, read on its hall count
-HIP_POT_MIN, HIP_POT_MAX = 10, 250  # the hip pots where the knee's whole stroke is clear
-HIP_MOVED_COUNTS = 15  # a hip this far from where it started has moved
+HIP_POT_MIN = 10  # a hip's pot under this can't be told from a broken wire
+HIP_OUT_MAX_MM = 80  # the knee's whole stroke is clear with the hip at most this far above fully in
+HIP_MOVED_MM = 5  # a hip this far from where it started has moved
 HOME_MOVED_COUNTS = 150  # a curl shorter than this backs off this far and curls again
 HOME_SHORT_COUNTS = 80  # a curl over this short of an earlier one met something
 LIMIT_INSET_COUNTS = 50  # the board's travel limits sit this far inside each end
@@ -1078,7 +1182,8 @@ class Home(Stroke):
     ``vref_mv`` (1..1000) makes it a speed run, below. The joint must be commissioned as a YH8,
     whose recorded seek pair gives the VREF and the duty.
 
-    - **Start.** The hip's pot must read 10..250, and any travel or range on file must be usable. A refusal
+    - **Start.** The hip must have its ends on file (``commission``'s limits phase), its pot must read at
+      least 10 and at most 80 mm above fully in, and any travel or range on file must be usable. A refusal
       here changes nothing (``changed`` false), so a home held stays held. Then the home is dropped,
       and only then the board's travel limits go off, so any end from here on leaves the knee not
       homed.
@@ -1091,8 +1196,8 @@ class Home(Stroke):
       home accepted since the board booted. A deeper one is fine. The last home outlives the drop:
       it is ``ctx.knee_home`` at the start, else the ``last_home`` in the previous routine's result
       when that was a home of this leg on the same ``reboots`` count, and every result carries it.
-    - **The hip** must stay in range and within 15 counts of its start on every tick that drives,
-      and once more before the home is accepted. The tick that sees otherwise sends zero.
+    - **The hip** must stay in range and move less than 5 mm from its start on every tick that drives,
+      both in mm between its own two ends, and once more before the home is accepted. The tick that sees otherwise sends zero.
     - **At the end** the VREF goes back, then with a travel (this run's, else the one on file) the
       board's limits go on, 50 counts inside each end. A ``curl_range`` on file (P3b2: a knee that
       can't make its travel) puts them on without a travel, and moves the lower one in: it is never
@@ -1132,6 +1237,7 @@ class Home(Stroke):
         self._now = 0.0
         self._state: dict[str, Any] = {}
         self._hip_start = 0
+        self._hip_ends = (0, 0)  # its own pot counts fully in and fully out, from its record
 
     def bind(self, ctx: RoutineContext) -> None:
         super().bind(ctx)
@@ -1168,12 +1274,32 @@ class Home(Stroke):
 
     # -- the checks (each raises _Refused) --
 
+    def _read_hip_ends(self) -> None:
+        """The hip's own ends, from its record: what ``_check_hip`` measures it by."""
+        hip = calfile.joint_key(self.leg, ids.JOINT_H)
+        record = self.ctx.calibration.joints.get((self.leg, ids.JOINT_H))
+        ends = None if record is None else record.record.get("hip_limits")
+        set_them = f"set the hip's limits first (commission {self.leg} {ids.JOINT_H} --limits)"
+        if not isinstance(ends, Mapping):
+            raise _Refused(f"the hip ({hip}) has no ends on file, so how far out it is isn't known: {set_them}")
+        try:
+            msgs.hip_limits(ends.get("model"), ends.get("pot_lo"), ends.get("pot_hi"))
+        except ValueError as exc:
+            raise _Refused(f"the hip's ends in the calibration file ({hip}) aren't usable: {exc}. {set_them}") from None
+        self._hip_ends = (ends["pot_lo"], ends["pot_hi"])
+
     def _check_hip(self) -> None:
         pot = self._joint_reading(ids.JOINT_H).get("pot")
         hip = calfile.joint_key(self.leg, ids.JOINT_H)
-        if pot is None or not HIP_POT_MIN <= pot <= HIP_POT_MAX:
-            raise _Refused(f"the hip's pot ({hip}) reads {pot}, not {HIP_POT_MIN}..{HIP_POT_MAX}, where the knee's stroke is clear")
-        if abs(pot - self._hip_start) >= HIP_MOVED_COUNTS:
+        fully_in, fully_out = self._hip_ends
+        travel = fully_out - fully_in
+        if pot is None or pot < HIP_POT_MIN or (pot - fully_in) * msgs.HIP_STROKE_MM > HIP_OUT_MAX_MM * travel:
+            out = "" if pot is None else f" ({(pot - fully_in) * msgs.HIP_STROKE_MM / travel:.1f} mm above fully in)"
+            raise _Refused(
+                f"the hip's pot ({hip}) reads {pot}{out}: the knee's stroke is clear only from {HIP_POT_MIN} counts to "
+                f"{HIP_OUT_MAX_MM} mm above fully in"
+            )
+        if abs(pot - self._hip_start) * msgs.HIP_STROKE_MM >= HIP_MOVED_MM * travel:
             raise _Refused(f"the hip ({hip}) moved: its pot reads {pot}, and read {self._hip_start} at the start")
 
     def _check_last_home(self, end: int) -> None:
@@ -1310,6 +1436,7 @@ class Home(Stroke):
         self._hip_start = self._joint_reading(ids.JOINT_H).get("pot")
         result.update(last_home=last, reboots=reboots, hip_pot=self._hip_start)
         try:
+            self._read_hip_ends()
             self._check_hip()
             on_file = None if self.stroke or self.speed_only else self._recorded_travel()
             counts = None if self.speed_only else self._recorded_range()
@@ -1386,11 +1513,11 @@ class Press(Home):
 
     - **A push is refused at its start,** with nothing changed, when the routine before it was a press
       of this leg that wasn't backed off, or a press of this leg that ended under 15 s ago; when the
-      knee isn't homed; and when the hip's pot is outside a home's range.
+      knee isn't homed; and when the hip has no ends on file or is outside a home's range.
     - **The curl** is a home's, at the seek pair with the board's limits off. It never moves the home:
       over 80 counts short of it, over 100 past it, or an end as at a switch, is refused.
     - **The push** stops in the tick that sees the count over 200 past the home, or the hip out of
-      range or moved 15 counts. Then it backs off, puts back what it changed, and latches.
+      range or moved 5 mm. Then it backs off, puts back what it changed, and latches.
       Its current is the median over its last 0.3 s; at or under the switch threshold, the actuator's
       own end switch cut it (``end_class`` "switch").
     - **The back-off** drives - at the push's own VREF and duty 1.0 until the count is 150 under where
@@ -1400,8 +1527,8 @@ class Press(Home):
       with the VREF as it is, so the joint stays masked to the sticks.
     - **At the end** the VREF goes back, and the board's limits go on again if they were on. The home
       is kept.
-    - **A release** needs no home and leaves the limits off. The hip's pot doesn't stop it: it is the
-      only way out for a loaded leg. With no home (a board reset, a HAL restart) it can only show 150
+    - **A release** needs no home and leaves the limits off. Nothing about the hip stops it, neither its
+      pot nor having no ends on file: it is the only way out for a loaded leg. With no home (a board reset, a HAL restart) it can only show 150
       counts of movement, not that the knee is under its stop.
 
     ``backed_off`` in the result is what the tool and the next press go by, so it holds at every tick:
@@ -1436,6 +1563,7 @@ class Press(Home):
         self._now = 0.0
         self._state: dict[str, Any] = {}
         self._hip_start = 0
+        self._hip_ends = (0, 0)  # its own pot counts fully in and fully out, from its record
 
     def bind(self, ctx: RoutineContext) -> None:
         super().bind(ctx)
@@ -1464,6 +1592,7 @@ class Press(Home):
                 raise _Refused(f"the last press of leg {self.leg} ended {age:.1f} s ago: wait {PRESS_REST_S:g} s between them")
             if self._result["home"] is None:
                 raise _Refused(f"the knee ({self.key}) isn't homed this boot: run home {self.leg} first")
+            self._read_hip_ends()
             self._check_hip()
 
     # -- the legs --

@@ -82,6 +82,15 @@ CURL_TRAVEL_MIN, CURL_TRAVEL_MAX = 1479, 1638
 # full travel, and with room between the two limits it puts on the board.
 CURL_RANGE_MIN, CURL_RANGE_MAX = 300, CURL_TRAVEL_MIN - 1
 _KNEE_KEY = re.compile(r"[1-6]\.3")
+# A hip's travel limits (P3b's hip plan), worked out in mm on the line between that hip's own two end
+# counts. The SLA08 comes in two models, told apart by the counts its pot reads over the stroke: the
+# 100 mm/s one and the 80 mm/s one (all six measured 2026-12-28).
+HIP_STROKE_MM = 200
+HIP_TRAVEL_COUNTS = {100: 616, 80: 425}
+HIP_TRAVEL_OFF_PERCENT = 5  # ends further than this off their model's travel are refused
+HIP_FULLY_IN_MAX = 20  # no hip reads over this fully in
+HIP_LOWER_MM = 30  # the board stops a hip this far above fully in,
+HIP_UPPER_MM = HIP_STROKE_MM - 25  # and 25 mm short of fully out
 
 
 def send_time(value: Any) -> float | None:
@@ -103,6 +112,25 @@ def curl_travel_ok(value: Any) -> bool:
 def curl_range_ok(value: Any) -> bool:
     """Whether *value* is an integer range a knee may be restricted to, both ends allowed."""
     return isinstance(value, int) and not isinstance(value, bool) and CURL_RANGE_MIN <= value <= CURL_RANGE_MAX
+
+
+def hip_limits(model: Any, fully_in: Any, fully_out: Any) -> tuple[int, int]:
+    """The board's lower and upper limit, in counts, for a hip of *model* (100 or 80) that reads
+    *fully_in* and *fully_out* at its ends; ``ValueError`` when no hip of that model has those ends."""
+    for name, value in (("model", model), ("fully in", fully_in), ("fully out", fully_out)):
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError(f"the hip's {name} must be an integer, got {value!r}")
+    if model not in HIP_TRAVEL_COUNTS:
+        raise ValueError(f"the hip's model must be one of {sorted(HIP_TRAVEL_COUNTS)}, got {model}")
+    if not 0 <= fully_in <= HIP_FULLY_IN_MAX:
+        raise ValueError(f"a hip reads 0 to {HIP_FULLY_IN_MAX} counts fully in, not {fully_in}")
+    travel, usual = fully_out - fully_in, HIP_TRAVEL_COUNTS[model]
+    if abs(travel - usual) * 100 > HIP_TRAVEL_OFF_PERCENT * usual:
+        raise ValueError(
+            f"{fully_in} to {fully_out} is {travel} counts of travel, over {HIP_TRAVEL_OFF_PERCENT}% off the {usual} of a {model}"
+        )
+    lower, upper = (round(fully_in + mm * travel / HIP_STROKE_MM) for mm in (HIP_LOWER_MM, HIP_UPPER_MM))
+    return lower, upper
 
 
 def _is_knee_write(key: Any, record: Any) -> bool:
