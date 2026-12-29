@@ -73,8 +73,9 @@ joint gets zero until it is commissioned again.
 ``--to-count``, or (``--minus-only``) stop at the - end, so the rod can be callipered there. It
 prints the floor and the switch threshold it used, each leg's counts, end class and current, and
 the run log's span (``run_log_reader <dir> stroke --run N`` reads the traces). A VREF above
-1000 mV is refused. For an SLA08, once the type is recorded, it also prints sitting 2's unit
-check. ``stroke --seek --ref-run N`` runs A8's seek search against the scale stroke N, from its
+1000 mV is refused, but for a hip's lift: ``--minus-only`` on joint 2 goes to 2500 mV, and only
+while the board holds the hip's travel limits. For an SLA08, once the type is recorded, it also
+prints sitting 2's unit check. ``stroke --seek --ref-run N`` runs A8's seek search against the scale stroke N, from its
 + end. ``record type`` writes a type's scale (refused unless its two ways agree within 2%) and
 seek pair; ``record unit`` an SLA08's pot ends under its label (refused if it fails sitting 2's
 check). Both read the strokes by run number from the HAL (``routine_results``: its last 64
@@ -1129,7 +1130,7 @@ def cmd_cal_void(link: Link, leg: int, joint: int, ask: Ask = input) -> int:
 
 # --- strokes, the seek search and record (P3a A7, A8) -----------------------------------------
 
-STROKE_VREF_MAX_MV = 1000  # routines.STROKE_VREF_MAX_MV: P3a's stroke cap
+STROKE_VREF_MAX_MV = 1000  # routines.STROKE_VREF_MAX_MV: a hip's lift has its own (msgs)
 STROKE_LIMIT_S = 120.0  # a stroke's default time limit (--limit)
 SEEK_LIMIT_S = 900.0  # the seek search's (about 16 strokes at duty 0.5)
 STROKE_MAX_LIMIT_S = 1800.0  # routines.Stroke.max_limit_s
@@ -2135,7 +2136,8 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(stroke, sub=True)
     stroke.add_argument("leg", type=int, choices=range(1, 7), metavar="LEG")
     stroke.add_argument("joint", type=int, choices=range(1, 4), metavar="JOINT")
-    stroke.add_argument("--vref", type=int, metavar="MV", help=f"the stroke's VREF, mV (at most {STROKE_VREF_MAX_MV})")
+    stroke.add_argument("--vref", type=int, metavar="MV", help=f"the stroke's VREF, mV (at most {STROKE_VREF_MAX_MV}, or "
+                        f"{msgs.HIP_LIFT_VREF_MAX_MV} for a hip with --minus-only)")
     stroke.add_argument("--duty", type=float, metavar="D", help="the stroke's duty, above 0 to 1.0")
     end = stroke.add_mutually_exclusive_group()
     end.add_argument("--to-count", type=int, metavar="C", help="drive + only until the count reaches C")
@@ -2225,8 +2227,9 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
                 parser.error("stroke needs --vref MV and --duty D")
             if args.ref_run is not None:
                 parser.error("--ref-run belongs to stroke --seek")
-            if not 1 <= args.vref <= STROKE_VREF_MAX_MV:
-                parser.error(f"--vref must be 1..{STROKE_VREF_MAX_MV} mV in P3a, got {args.vref}")
+            most = msgs.HIP_LIFT_VREF_MAX_MV if args.joint == 2 and args.minus_only else STROKE_VREF_MAX_MV
+            if not 1 <= args.vref <= most:
+                parser.error(f"--vref must be 1..{most} mV, got {args.vref}")
             if not (math.isfinite(args.duty) and 0 < args.duty <= 1.0):
                 parser.error(f"--duty must be above 0 and at most 1.0, got {args.duty!r}")
             if args.expect_counts is not None and args.expect_counts <= 0:

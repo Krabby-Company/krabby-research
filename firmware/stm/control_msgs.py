@@ -91,6 +91,9 @@ HIP_TRAVEL_OFF_PERCENT = 5  # ends further than this off their model's travel ar
 HIP_FULLY_IN_MAX = 20  # no hip reads over this fully in
 HIP_LOWER_MM = 30  # the board stops a hip this far above fully in,
 HIP_UPPER_MM = HIP_STROKE_MM - 25  # and 25 mm short of fully out
+# The most a hip's inward stroke may have, to lift its leg (Nick, 2026-12-28). Every other stroke
+# stops at 1000 mV. By that day's readings it is about 8.8 A, against the motor's 10 A maximum.
+HIP_LIFT_VREF_MAX_MV = 2500
 
 
 def send_time(value: Any) -> float | None:
