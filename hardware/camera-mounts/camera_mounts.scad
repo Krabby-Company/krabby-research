@@ -9,7 +9,7 @@
 // ZED end, rear 60 deg down; see README).
 //
 // Where they screw on: the sides to the flat underside of the belly, the rear to the back wall, the ZED to the
-// top deck's front edge.
+// outside of the front wall.
 //
 // Frame of the rear and ZED mounts: the plywood face they sit on is the plane z = 0 and the mount sits on
 // z >= 0, so +z points out of the robot. +y is up, and looking at the mount from outside, +x is to your right.
@@ -20,12 +20,13 @@
 //   openscad -D 'part="side_right"' -o side_right.stl camera_mounts.scad
 //   openscad -D 'part="rear"'       -o rear.stl       camera_mounts.scad
 //   openscad -D 'part="zed"'        -o zed.stl        camera_mounts.scad
+//   openscad -D 'part="zed_wide"'   -o zed_wide.stl   camera_mounts.scad
 // Add -D window=true (and a _window file name) for the version with a window under the screen.
 // "left" and "right" are as seen from behind the robot looking toward the ZED end.
 // The part is exported in the mount frame, which is also its print orientation: plywood face on the bed.
 // show_camera = true adds a grey camera and USB-plug envelope (preview only).
 
-part = "side_left";   // "side_left" | "side_right" | "rear" | "zed"
+part = "side_left";   // "side_left" | "side_right" | "rear" | "zed" | "zed_wide"
 show_camera = false;
 window = false;       // rear only. true: open a window under the LCD, straight up through the wedge
 
@@ -94,7 +95,13 @@ zed_quarter_d = 6.8;  // 1/4" clearance
 zed_quarter_head = 12.5;
 zed_m3_d = 3.4;
 zed_m3_head = 6.8;
-zed_o = [0, -6, 20];  // the 1/4" hole's centre on the seat face: low enough that a hex key passes under the plywood
+zed_o = [0, -6, 20];  // the 1/4" hole's centre on the seat face: low enough that a hex key passes under an 18.5 mm sheet's edge
+
+// Long-eared version, for the outside of a solid wall: the wood screws sit past the ZED's ends, so the ZED is
+// screwed to the mount first and the pair then goes on the wall. The rib stiffens the long strip under the ZED.
+zed_wide_hx = 98;     // ear hole from the centre: 10 mm past the ZED's end, room for a screwdriver
+zed_rib_t = 4;
+zed_rib_h = 12;
 
 // ---------------- geometry helpers ----------------
 function Rx(a) = [[1, 0, 0], [0, cos(a), -sin(a)], [0, sin(a), cos(a)]];
@@ -252,8 +259,8 @@ module zed_local() {   // preview only
   color("black", 0.4) translate([-plug_w / 2, zed_back + zed_boss, 10.5 - plug_h / 2]) cube([plug_w, plug_len, plug_h]);
 }
 
-module zed_mount() {
-  hx = zed_seat_x / 2 + ear_gap;
+module zed_mount(wide = false) {
+  hx = wide ? zed_wide_hx : zed_seat_x / 2 + ear_gap;
   module screw(x, d, head) translate([x, 0, 0]) {
     translate([0, 0, -zed_plate - 1]) cylinder(d = d, h = zed_plate + 2);
     translate([0, 0, -zed_plate - 60]) cylinder(d = head, h = 60);   // head and hex key, open below the plywood
@@ -265,6 +272,7 @@ module zed_mount() {
         zed_placed() translate([-zed_seat_x / 2, zed_seat_v[0], -zed_plate]) cube([zed_seat_x, zed_seat_v[1] - zed_seat_v[0], zed_plate]);
       }
       hull() for (x = [-hx, hx]) translate([x, 0, 0]) cylinder(d = ear_w, h = ear_t);
+      if (wide) translate([-(hx - 10), -ear_w / 2, 0]) cube([2 * (hx - 10), zed_rib_t, zed_rib_h]);
     }
     for (x = [-hx, hx]) ear_hole_cut(x);
     zed_placed() {
@@ -283,6 +291,7 @@ module the_part() {
   else if (part == "side_right") side_mount();
   else if (part == "rear") mount(pitch_rear, 0, true);
   else if (part == "zed") zed_mount();
+  else if (part == "zed_wide") zed_mount(wide = true);
   else assert(false, str("unknown part ", part));
 }
 
@@ -299,7 +308,7 @@ function zed_pts() = [for (p = concat(
     box_pts([-zed_seat_x / 2, zed_seat_x / 2], zed_seat_v, [-zed_plate, 0]),
     box_pts([-zed_l / 2, zed_l / 2], [-zed_front, zed_back], [0, zed_h]))) Rx(pitch_zed - 90) * p + zed_o];
 zed_lens = Rx(pitch_zed - 90) * [0, -zed_front, zed_h / 2] + zed_o;
-if (part == "zed") echo(str("REPORT zed lens-face centre (up from strip centre, out)=", zed_lens[1], ", ", zed_lens[2],
+if (part == "zed" || part == "zed_wide") echo(str("REPORT zed lens-face centre (up from strip centre, out)=", zed_lens[1], ", ", zed_lens[2],
   " lowest_y=", min([for (p = zed_pts()) p[1]]), " highest_y=", max([for (p = zed_pts()) p[1]]),
   " reach_z=", max([for (p = zed_pts()) p[2]]), " camera_min_z=", min([for (p = zed_pts()) p[2]])));
 r = report(pitch_rear, 0, true);
