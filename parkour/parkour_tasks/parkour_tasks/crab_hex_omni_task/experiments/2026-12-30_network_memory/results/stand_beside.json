@@ -1,0 +1,178 @@
+{
+ "varied robots, 60 s": {
+  "robots": 2372,
+  "more than 1 in off": 1046,
+  "guess: no error": 55.9,
+  "guess: the error at lift-off": 60.5,
+  "designs": {
+   "short": {
+    "all": 76.3,
+    "on those more than 1 in off": 71.6
+   },
+   "short_latch": {
+    "all": 97.5,
+    "on those more than 1 in off": 97.1
+   },
+   "stand_today": {
+    "all": 76.7,
+    "on those more than 1 in off": 69.4
+   },
+   "walker_today": {
+    "all": 97.3,
+    "on those more than 1 in off": 97.3
+   },
+   "gru": {
+    "all": 99.8,
+    "on those more than 1 in off": 99.8
+   },
+   "gru_latch": {
+    "all": 98.9,
+    "on those more than 1 in off": 98.8
+   },
+   "slow_gru": {
+    "all": 99.7,
+    "on those more than 1 in off": 99.7
+   },
+   "delta_latch": {
+    "all": 98.7,
+    "on those more than 1 in off": 98.4
+   },
+   "attn_pins": {
+    "all": 96.5,
+    "on those more than 1 in off": 95.6
+   }
+  }
+ },
+ "network driving, 110 s": {
+  "robots": 848,
+  "more than 1 in off": 66,
+  "guess: no error": 92.2,
+  "guess: the error at lift-off": 76.9,
+  "designs": {
+   "short": {
+    "all": 72.9,
+    "on those more than 1 in off": 31.8
+   },
+   "short_latch": {
+    "all": 93.8,
+    "on those more than 1 in off": 80.8
+   },
+   "stand_today": {
+    "all": 78.9,
+    "on those more than 1 in off": 36.4
+   },
+   "walker_today": {
+    "all": 93.2,
+    "on those more than 1 in off": 76.8
+   },
+   "gru": {
+    "all": 97.2,
+    "on those more than 1 in off": 88.4
+   },
+   "gru_latch": {
+    "all": 94.9,
+    "on those more than 1 in off": 86.9
+   },
+   "slow_gru": {
+    "all": 96.7,
+    "on those more than 1 in off": 88.4
+   },
+   "delta_latch": {
+    "all": 93.3,
+    "on those more than 1 in off": 82.3
+   },
+   "attn_pins": {
+    "all": 92.9,
+    "on those more than 1 in off": 85.9
+   }
+  }
+ },
+ "set-point robots, 60 s": {
+  "robots": 660,
+  "more than 1 in off": 304,
+  "guess: no error": 53.9,
+  "guess: the error at lift-off": 65.9,
+  "designs": {
+   "short": {
+    "all": 97.6,
+    "on those more than 1 in off": 97.8
+   },
+   "short_latch": {
+    "all": 99.4,
+    "on those more than 1 in off": 99.6
+   },
+   "stand_today": {
+    "all": 96.6,
+    "on those more than 1 in off": 95.5
+   },
+   "walker_today": {
+    "all": 99.3,
+    "on those more than 1 in off": 99.6
+   },
+   "gru": {
+    "all": 100.0,
+    "on those more than 1 in off": 100.0
+   },
+   "gru_latch": {
+    "all": 99.9,
+    "on those more than 1 in off": 100.0
+   },
+   "slow_gru": {
+    "all": 99.9,
+    "on those more than 1 in off": 99.9
+   },
+   "delta_latch": {
+    "all": 99.5,
+    "on those more than 1 in off": 99.7
+   },
+   "attn_pins": {
+    "all": 96.8,
+    "on those more than 1 in off": 98.4
+   }
+  }
+ },
+ "varied robots in the set-point recording, 60 s": {
+  "robots": 214,
+  "more than 1 in off": 90,
+  "guess: no error": 57.9,
+  "guess: the error at lift-off": 57.0,
+  "designs": {
+   "short": {
+    "all": 74.5,
+    "on those more than 1 in off": 66.3
+   },
+   "short_latch": {
+    "all": 96.4,
+    "on those more than 1 in off": 95.9
+   },
+   "stand_today": {
+    "all": 75.2,
+    "on those more than 1 in off": 63.7
+   },
+   "walker_today": {
+    "all": 95.8,
+    "on those more than 1 in off": 95.9
+   },
+   "gru": {
+    "all": 99.5,
+    "on those more than 1 in off": 99.6
+   },
+   "gru_latch": {
+    "all": 98.3,
+    "on those more than 1 in off": 98.1
+   },
+   "slow_gru": {
+    "all": 99.8,
+    "on those more than 1 in off": 99.6
+   },
+   "delta_latch": {
+    "all": 98.6,
+    "on those more than 1 in off": 97.4
+   },
+   "attn_pins": {
+    "all": 97.0,
+    "on those more than 1 in off": 95.2
+   }
+  }
+ }
+}

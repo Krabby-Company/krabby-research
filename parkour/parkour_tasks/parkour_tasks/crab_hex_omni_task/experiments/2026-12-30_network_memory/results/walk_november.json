@@ -1,0 +1,92 @@
+[
+ {
+  "teacher": "record",
+  "terrain": "ledge_down",
+  "seed": 1,
+  "november": "hw1124_H19/rt/lr/RT9_a3b201c1_rt_ledge_down_b2/rt_ledge_down_b2__omni/seed001/2026-11-28_20-55-32",
+  "walks": 100,
+  "succeeded_then": 75,
+  "succeeds_now": 75,
+  "same_outcome": 100
+ },
+ {
+  "teacher": "record",
+  "terrain": "ledge_down",
+  "seed": 2,
+  "november": "hw1124_H19/rt/lr/RT9_a3b201c1_rt_ledge_down_b2/rt_ledge_down_b2__omni/seed002/2026-11-28_20-59-34",
+  "walks": 100,
+  "succeeded_then": 77,
+  "succeeds_now": 77,
+  "same_outcome": 100
+ },
+ {
+  "teacher": "record",
+  "terrain": "ledge_down",
+  "seed": 3,
+  "november": "hw1124_H19/rt/lr/RT6_a3b201c1_rt_ledge_down_b2/rt_ledge_down_b2__omni/seed003/2026-11-28_18-12-06",
+  "walks": 100,
+  "succeeded_then": 80,
+  "succeeds_now": 80,
+  "same_outcome": 100
+ },
+ {
+  "teacher": "record",
+  "terrain": "pits",
+  "seed": 3,
+  "november": "hw1124_H19/rt/lr/RT6_a3b201c1_rt_pits_b2/rt_pits_b2__omni/seed003/2026-11-28_18-23-41",
+  "walks": 100,
+  "succeeded_then": 46,
+  "succeeds_now": 46,
+  "same_outcome": 100
+ },
+ {
+  "teacher": "record",
+  "terrain": "slopes",
+  "seed": 3,
+  "november": "hw1124_H19/rt/lr/RT6_a3b201c1_rt_slopes_b2/rt_slopes_b2__omni/seed003/2026-11-28_17-34-30",
+  "walks": 100,
+  "succeeded_then": 100,
+  "succeeds_now": 100,
+  "same_outcome": 100
+ },
+ {
+  "teacher": "rough",
+  "terrain": "ledge_down",
+  "seed": 1,
+  "november": "rough_terrain/lr/RTSW_6d1f29be_rt_ledge_down_b2/rt_ledge_down_b2__omni/seed001/2026-11-11_12-09-25",
+  "walks": 100,
+  "succeeded_then": 56,
+  "succeeds_now": 56,
+  "same_outcome": 100
+ },
+ {
+  "teacher": "rough",
+  "terrain": "ledge_down",
+  "seed": 2,
+  "november": "rough_terrain/lr/RTSW_6d1f29be_rt_ledge_down_b2/rt_ledge_down_b2__omni/seed002/2026-11-11_12-13-01",
+  "walks": 100,
+  "succeeded_then": 62,
+  "succeeds_now": 62,
+  "same_outcome": 100
+ },
+ {
+  "teacher": "rough",
+  "terrain": "slopes",
+  "seed": 1,
+  "november": "rough_terrain/lr/RTSW_6d1f29be_rt_slopes_b2/rt_slopes_b2__omni/seed001/2026-11-11_11-59-38",
+  "walks": 100,
+  "succeeded_then": 94,
+  "succeeds_now": 94,
+  "same_outcome": 100
+ },
+ {
+  "teacher": "rough",
+  "terrain": "slopes",
+  "seed": 2,
+  "november": "rough_terrain/lr/RTSW_6d1f29be_rt_slopes_b2/rt_slopes_b2__omni/seed002/2026-11-11_12-04-31",
+  "walks": 100,
+  "succeeded_then": 93,
+  "succeeds_now": 93,
+  "same_outcome": 100
+ }
+]

@@ -1,0 +1,265 @@
+{
+ "robots": 2295,
+ "enough_robots": true,
+ "yardstick": 82.9,
+ "yardstick_seeds": [
+  82.5,
+  83.4,
+  82.9
+ ],
+ "leak_check": {
+  "today_less_short_lost_60": 0.5,
+  "ok": true
+ },
+ "designs": {
+  "short": {
+   "expected": 94.2,
+   "double": 86.2,
+   "lost": 76.3,
+   "worst": "lost",
+   "against_yardstick": -6.64,
+   "standard_error": 0.79,
+   "passes": false,
+   "seeds": {
+    "0": {
+     "expected": 94.6,
+     "double": 86.6,
+     "lost": 76.3
+    },
+    "1": {
+     "expected": 94.3,
+     "double": 86.1,
+     "lost": 76.3
+    },
+    "2": {
+     "expected": 93.8,
+     "double": 85.9,
+     "lost": 76.3
+    }
+   }
+  },
+  "short_latch": {
+   "expected": 98.0,
+   "double": 96.6,
+   "lost": 97.5,
+   "worst": "double",
+   "against_yardstick": 13.64,
+   "standard_error": 0.73,
+   "passes": true,
+   "seeds": {
+    "0": {
+     "expected": 98.3,
+     "double": 97.0,
+     "lost": 97.8
+    },
+    "1": {
+     "expected": 97.8,
+     "double": 96.6,
+     "lost": 97.2
+    },
+    "2": {
+     "expected": 98.1,
+     "double": 96.1,
+     "lost": 97.6
+    }
+   }
+  },
+  "stand_today": {
+   "expected": 93.7,
+   "double": 84.9,
+   "lost": 76.8,
+   "worst": "lost",
+   "against_yardstick": -6.14,
+   "standard_error": 0.69,
+   "passes": false,
+   "seeds": {
+    "0": {
+     "expected": 94.0,
+     "double": 84.8,
+     "lost": 76.8
+    },
+    "1": {
+     "expected": 93.0,
+     "double": 84.5,
+     "lost": 76.8
+    },
+    "2": {
+     "expected": 93.9,
+     "double": 85.3,
+     "lost": 76.8
+    }
+   }
+  },
+  "walker_today": {
+   "expected": 98.0,
+   "double": 96.5,
+   "lost": 97.3,
+   "worst": "double",
+   "against_yardstick": 13.54,
+   "standard_error": 0.7,
+   "passes": true,
+   "seeds": {
+    "0": {
+     "expected": 98.0,
+     "double": 96.9,
+     "lost": 97.1
+    },
+    "1": {
+     "expected": 97.9,
+     "double": 96.2,
+     "lost": 97.3
+    },
+    "2": {
+     "expected": 98.0,
+     "double": 96.3,
+     "lost": 97.3
+    }
+   }
+  },
+  "gru": {
+   "expected": 99.8,
+   "double": 99.7,
+   "lost": 99.8,
+   "worst": "double",
+   "against_yardstick": 16.79,
+   "standard_error": 0.71,
+   "passes": true,
+   "seeds": {
+    "0": {
+     "expected": 99.8,
+     "double": 99.8,
+     "lost": 99.8
+    },
+    "1": {
+     "expected": 99.8,
+     "double": 99.7,
+     "lost": 99.7
+    },
+    "2": {
+     "expected": 99.9,
+     "double": 99.7,
+     "lost": 99.7
+    }
+   }
+  },
+  "gru_latch": {
+   "expected": 99.2,
+   "double": 98.9,
+   "lost": 98.9,
+   "worst": "lost",
+   "against_yardstick": 15.93,
+   "standard_error": 0.71,
+   "passes": true,
+   "seeds": {
+    "0": {
+     "expected": 99.4,
+     "double": 99.3,
+     "lost": 99.0
+    },
+    "1": {
+     "expected": 99.3,
+     "double": 99.0,
+     "lost": 99.0
+    },
+    "2": {
+     "expected": 98.9,
+     "double": 98.5,
+     "lost": 98.6
+    }
+   }
+  },
+  "slow_gru": {
+   "expected": 99.8,
+   "double": 99.7,
+   "lost": 99.7,
+   "worst": "double",
+   "against_yardstick": 16.75,
+   "standard_error": 0.71,
+   "passes": true,
+   "seeds": {
+    "0": {
+     "expected": 99.7,
+     "double": 99.7,
+     "lost": 99.6
+    },
+    "1": {
+     "expected": 99.9,
+     "double": 99.6,
+     "lost": 99.7
+    },
+    "2": {
+     "expected": 99.8,
+     "double": 99.8,
+     "lost": 99.8
+    }
+   }
+  },
+  "delta_latch": {
+   "expected": 99.0,
+   "double": 98.3,
+   "lost": 98.8,
+   "worst": "double",
+   "against_yardstick": 15.38,
+   "standard_error": 0.7,
+   "passes": true,
+   "seeds": {
+    "0": {
+     "expected": 99.1,
+     "double": 98.7,
+     "lost": 98.8
+    },
+    "1": {
+     "expected": 98.9,
+     "double": 97.7,
+     "lost": 98.6
+    },
+    "2": {
+     "expected": 99.0,
+     "double": 98.5,
+     "lost": 98.9
+    }
+   }
+  },
+  "attn_pins": {
+   "expected": 97.1,
+   "double": 95.8,
+   "lost": 96.5,
+   "worst": "double",
+   "against_yardstick": 12.84,
+   "standard_error": 0.7,
+   "passes": true,
+   "seeds": {
+    "0": {
+     "expected": 96.9,
+     "double": 96.1,
+     "lost": 96.3
+    },
+    "1": {
+     "expected": 96.9,
+     "double": 95.5,
+     "lost": 96.3
+    },
+    "2": {
+     "expected": 97.4,
+     "double": 95.8,
+     "lost": 96.9
+    }
+   }
+  }
+ },
+ "pass": [
+  "short_latch",
+  "walker_today",
+  "gru",
+  "gru_latch",
+  "slow_gru",
+  "delta_latch",
+  "attn_pins"
+ ],
+ "simplest_that_passes": "short_latch",
+ "clearly_better_than_it": [
+  "gru",
+  "gru_latch",
+  "slow_gru"
+ ]
+}
