@@ -1,4 +1,4 @@
-**Run on 2026-12-30 and 31. Results: [RECORD.md](RECORD.md).** Step 5 didn't run, by step 4's rule. Step 6 (timing on the Orin) hasn't been asked for yet.
+**Run on 2026-12-30 and 31. Results: [RECORD.md](RECORD.md).** The rule below picked Short + record. On 12-31 Nick made the longer GRU the primary candidate instead, for its clearly better stand results. Step 5 didn't run, by step 4's rule. Step 6 (timing on the Orin) hasn't been asked for yet.
 
 **Approved by Nick, 2026-12-30:** "run the revised screen. run both tests before a PR and only open a single PR. prefer a solution that works for both to keep stand and walking networks structurally identical". The last two are new; they changed the designs, the pick rule and the approval section below.
 - **Changed by Nick later that day:** plan 2 doesn't wait for real camera recordings. "Lets go with the simulated depth cameras for now and we can run a short follow up once we have the real recordings to check that they match within the simulated domain randomization bands". This replaces his 12-23 decision to wait for them. Nothing in this screen changes.

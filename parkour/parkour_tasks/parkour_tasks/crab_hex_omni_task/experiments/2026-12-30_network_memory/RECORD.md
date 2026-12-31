@@ -5,9 +5,9 @@ All in simulation. No driving network was trained, and nothing ran on the robot.
 
 **Outcome (12-31): worked for the stand, stopped early for the walker.**
 
-- **The shared candidate is Short + record:** the last 1 s, plus four saved moments (the start of the rise, lift-off, the end of the rise, and the last good camera reading). It is the simplest design that passes the stand's test. **Nothing yet shows that it helps the walker.**
+- **The primary candidate is the longer GRU, by Nick's decision on 12-31.** It is today's walker memory trained through 6.4 s instead of 2.4 s, so it would keep the two networks alike. On the stand it knows its height to 1 inch on at least 99.7 % of robots in every case. **Nothing yet shows that it helps the walker.**
+- **Short + record is second:** the last 1 s, plus four saved moments (the start of the rise, lift-off, the end of the rise, and the last good camera reading). It is the simplest design that passes the stand's test, so the plan's rule picked it. Nick put the GRU first because its stand results are clearly better, by 3.1 points on the worst case.
 - **Today's stand memory fails, but only when both cameras are lost.** It then knows its height to 1 inch on 76.8 % of robots, against 97.5 % for Short + record and 99.8 % for the longer GRU. While the cameras work it does well enough to pass (93.7 %).
-- **The longer GRU is clearly better on the stand,** by 3.1 points on its worst case. It is today's walker memory trained through 6.4 s instead of 2.4 s, so it would also keep the two networks alike. By the plan's rule it is shown beside the pick, not picked, because the walker's memory test didn't run.
 - **Seeing the ground is worth nothing we could count to either walking teacher.** So the walker's memory test (step 5) didn't run, by the plan's rule, and the walker's training (plan 3) waits for the duty walker.
 - **The memory running out is part of the stand's slow drift at most:** keeping the rise removed 40 to 45 % of it, short of the half the plan asked for.
 
@@ -92,20 +92,22 @@ Reported beside it, deciding nothing (cameras lost):
 
 ## The pick
 
-| | Stand, worst case | Walker | By the plan's rule |
-|---|---|---|---|
-| **Short + record** | 96.6 % | not tested | **the shared candidate** |
-| Longer GRU | 99.7 % | not tested | shown beside it: better on the stand by 3.1 points |
+| | Stand, worst case | Walker | By the plan's rule | Nick's decision, 12-31 |
+|---|---|---|---|---|
+| **Longer GRU** | 99.7 % | not tested | shown beside the pick: better on the stand by 3.1 points | **primary, for both networks** |
+| Short + record | 96.6 % | not tested | the shared candidate | second |
 
+- **Why the order changed:** the plan's rule takes the simplest design that passes. Nick chose the one with the clearly better stand results. No number changed.
 - Slow GRU (99.7 %) and Longer GRU + record (98.9 %) are clearly better on the stand too. The first is no better than the longer GRU, and the second is worse and more complex.
-- **I'd train both designs in plan 2.** This test can't say which one stands better, and the second costs about 27 GPU hours. The plan's recommendation stays the shared pick, so adding the second is Nick's choice.
+- **Both go on to training, on both networks, with today's network as the baseline,** also Nick's decisions of 12-31. This test can't say which one stands or walks better.
 
 ## Next: plan 2, the stand's training (a draft, not approved)
 
 **Question:** does the stand hold its height longer with one of these memories than with today's, once it has the depth cameras?
 
 1. **Fix the simulated cameras** where they're wrong today, then put in the ranges Nick approved on 12-30.
-2. **Train** today's memory with depth against Short + record with depth: two seeds each, about 54 GPU hours. With the longer GRU as well, about 82.
+2. **Train** the longer GRU and Short + record, both with depth, against today's memory with depth: two seeds each, about 82 GPU hours if a run takes as long as today's.
+   - Today's network as it is, without cameras, is scored beside them. That needs no training.
    - The record is written from what the Orin can read: the command's own start and end, and the lift-off seen in the legs' currents, with a random timing error.
    - Some robots lose their cameras after lift-off, and some never have them. This screen didn't cover the second.
    - The penalty against hunting is tried again here, as Nick asked on 12-25.
@@ -114,12 +116,12 @@ Reported beside it, deciding nothing (cameras lost):
 
 ## Next: plan 3, the walker's training (a draft, not approved)
 
-**It waits for the duty walker.** Then, in this order, each step deciding whether the next one runs:
+**This draft waits for the duty walker,** by the plan's rule. On 12-31, after seeing these results, Nick asked for the walker's training to start as well, so its plan has to settle which walker it trains. The draft's order, each step deciding whether the next one runs:
 
 1. **This ground test again,** on the duty walker's own teacher: about 2 GPU hours with these scripts.
 2. **The memory test** (step 5 of this plan), if some terrain counts: about 14 hours. Its recorder isn't written yet.
 3. **One student trained blind,** about 11 hours. If it comes within 0.07 of a sighted one, stop.
-4. **The walker's memory today,** with its missing gradient clipping fixed, against the shared pick: two seeds each, about 43 hours, or 64 with a second pick. The winner then gets a longer run.
+4. **The walker's memory today,** with its missing gradient clipping fixed, against the longer GRU and Short + record: two seeds each, about 64 hours. The winner then gets a longer run.
 
 **My proposal if step 1 finds nothing again:** the walker takes whichever memory the stand ends up with, so that the two stay alike, and only has to walk no worse with it.
 

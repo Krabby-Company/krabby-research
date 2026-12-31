@@ -6,8 +6,8 @@ question: Which memory should the stand and walking networks use once they see t
 verdict: 'Stand: the simplest memory that passes is the last 1 s plus a record of four saved moments (98.0 % of unseen robots know their height within
   1 in after 60 s, 97.5 % with both cameras lost after lift-off; today''s memory 93.7 and 76.8 %). A GRU trained through 6.4 s is clearly
   better (99.8 and 99.8 %). Walker: the true ground scan was worth nothing countable to either teacher on drops, slopes or pits (at most
-  +0.055, 0.15 asked), so its memory test did not run and nothing yet shows the pick helps the walker. Nothing trained to drive; not run
-  on the robot (RECORD.md).'
+  +0.055, 0.15 asked), so its memory test did not run and nothing yet shows either helps the walker. The GRU is the primary candidate for
+  both networks (Nick, 12-31), the record second. Nothing trained to drive; not run on the robot (RECORD.md).'
 plant: A15+B_hw1124_sla08 (stand), A15+B_hw1124 and A15+B_350lb (walkers)
 aliases: []
 records: [RECORD.md, PLAN.md]
