@@ -1,0 +1,193 @@
+{
+ "flat_ground": {
+  "record": {
+   "true": 1.0,
+   "flat": 1.0,
+   "worth": 0.0,
+   "lower_95": 0.0,
+   "upper_95": 0.0,
+   "seeds": {
+    "true": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "flat": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "largest_mean_change": 0.0069,
+   "ok": true
+  },
+  "rough": {
+   "true": 1.0,
+   "flat": 1.0,
+   "worth": 0.0,
+   "lower_95": 0.0,
+   "upper_95": 0.0,
+   "seeds": {
+    "true": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "flat": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "largest_mean_change": 0.0069,
+   "ok": true
+  }
+ },
+ "swap_ok": true,
+ "rows": {
+  "record/ledge_down": {
+   "true": 0.755,
+   "flat": 0.748,
+   "worth": 0.007,
+   "lower_95": -0.052,
+   "upper_95": 0.067,
+   "seeds": {
+    "true": [
+     0.75,
+     0.77,
+     0.8,
+     0.7
+    ],
+    "flat": [
+     0.76,
+     0.78,
+     0.74,
+     0.71
+    ]
+   },
+   "largest_mean_change": 0.0408,
+   "result": "does not count"
+  },
+  "record/slopes": {
+   "true": 0.998,
+   "flat": 0.993,
+   "worth": 0.005,
+   "lower_95": -0.005,
+   "upper_95": 0.015,
+   "seeds": {
+    "true": [
+     1.0,
+     0.99,
+     1.0,
+     1.0
+    ],
+    "flat": [
+     1.0,
+     0.99,
+     0.99,
+     0.99
+    ]
+   },
+   "largest_mean_change": 0.0722,
+   "result": "does not count"
+  },
+  "record/pits": {
+   "true": 0.492,
+   "flat": 0.57,
+   "worth": -0.077,
+   "lower_95": -0.146,
+   "upper_95": -0.009,
+   "seeds": {
+    "true": [
+     0.46,
+     0.54,
+     0.46,
+     0.51
+    ],
+    "flat": [
+     0.63,
+     0.49,
+     0.59,
+     0.57
+    ]
+   },
+   "largest_mean_change": 0.0234,
+   "result": "does not count"
+  },
+  "rough/ledge_down": {
+   "true": 0.583,
+   "flat": 0.527,
+   "worth": 0.055,
+   "lower_95": -0.014,
+   "upper_95": 0.124,
+   "seeds": {
+    "true": [
+     0.56,
+     0.62,
+     0.58,
+     0.57
+    ],
+    "flat": [
+     0.54,
+     0.58,
+     0.54,
+     0.45
+    ]
+   },
+   "largest_mean_change": 0.0319,
+   "result": "does not count"
+  },
+  "rough/slopes": {
+   "true": 0.94,
+   "flat": 0.922,
+   "worth": 0.017,
+   "lower_95": -0.018,
+   "upper_95": 0.053,
+   "seeds": {
+    "true": [
+     0.94,
+     0.93,
+     0.97,
+     0.92
+    ],
+    "flat": [
+     0.94,
+     0.93,
+     0.95,
+     0.87
+    ]
+   },
+   "largest_mean_change": 0.0695,
+   "result": "does not count"
+  },
+  "rough/pits": {
+   "true": 0.535,
+   "flat": 0.565,
+   "worth": -0.03,
+   "lower_95": -0.099,
+   "upper_95": 0.039,
+   "seeds": {
+    "true": [
+     0.56,
+     0.54,
+     0.5,
+     0.54
+    ],
+    "flat": [
+     0.6,
+     0.54,
+     0.5,
+     0.62
+    ]
+   },
+   "largest_mean_change": 0.0207,
+   "result": "does not count"
+  }
+ },
+ "counts": [],
+ "step_5_runs": false
+}
